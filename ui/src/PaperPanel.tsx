@@ -1,0 +1,48 @@
+// Paper trading panel: fake money only. Nothing here can place a real order.
+import { useEffect, useState } from "react";
+import { equity, newAccount, PaperAccount, placeOrder, unrealizedPnl } from "./paper";
+
+const KEY = "ct-paper-v1";
+const f = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+export function PaperPanel({ symbol, prices }: { symbol: string; prices: Record<string, number> }) {
+  const [acc, setAcc] = useState<PaperAccount>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(KEY) ?? "") as PaperAccount;
+    } catch {
+      return newAccount();
+    }
+  });
+  const [qty, setQty] = useState("0.01");
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => localStorage.setItem(KEY, JSON.stringify(acc)), [acc]);
+
+  const trade = (side: "buy" | "sell") => {
+    const r = placeOrder(acc, symbol, side, Number(qty), prices[symbol] ?? 0, { feeBps: 10, slippageBps: 5 }, Date.now());
+    if ("error" in r) setMsg(r.error);
+    else {
+      setAcc(r.account);
+      setMsg(null);
+    }
+  };
+  const eq = equity(acc, prices);
+  const pnl = eq - acc.startCash;
+  return (
+    <div className="panel paper">
+      <h3>Paper trading <span className="dim">(FAKE money, simulated only)</span></h3>
+      <div className="small">Equity {f(eq)} <span className={pnl >= 0 ? "up" : "down"}>({pnl >= 0 ? "+" : ""}{f(pnl)})</span> | cash {f(acc.cash)} | fees {f(acc.feesPaid)}</div>
+      <div className="alert-form">
+        <input value={qty} onChange={(e) => setQty(e.target.value)} />
+        <button onClick={() => trade("buy")}>Buy {symbol.replace("USDT", "")}</button>
+        <button onClick={() => trade("sell")}>Sell / short</button>
+        <button className="link" onClick={() => setAcc(newAccount())}>reset</button>
+      </div>
+      {msg && <div className="warn">{msg}</div>}
+      {acc.positions.map((p) => (
+        <div key={p.symbol} className="small">{p.symbol} {p.qty > 0 ? "long" : "short"} {Math.abs(p.qty)} @ {f(p.avgPrice)}{" "}
+          <span className={unrealizedPnl(p, prices[p.symbol] ?? p.avgPrice) >= 0 ? "up" : "down"}>{f(unrealizedPnl(p, prices[p.symbol] ?? p.avgPrice))}</span></div>
+      ))}
+      <p className="dim small">Fills at market +5 bps slippage, 10 bps fee. No leverage. Never sends real orders.</p>
+    </div>
+  );
+}
