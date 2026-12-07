@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { AlertContext } from "./alerts";
+import { AlertsPanel } from "./AlertsPanel";
 import { BacktestPanel } from "./BacktestPanel";
 import { CandleChart } from "./CandleChart";
 import { DerivativesPanel } from "./DerivativesPanel";
@@ -48,6 +50,18 @@ export default function App() {
 
   const signal = useMemo(() => evaluate(candles.map((c) => c.close)), [candles]);
 
+  const alertCtx: AlertContext = useMemo(() => {
+    const t = live.tickers[symbol];
+    const chg = t ? ((Number(t.c) - Number(t.o)) / Number(t.o)) * 100 : null;
+    return {
+      symbol,
+      price: live.lastPrice ?? (t ? Number(t.c) : null),
+      change24hPct: chg,
+      fundingRate: null, // funding alerts use the panel below; engine funding comes later
+      verdict: signal?.verdict ?? null,
+    };
+  }, [live.tickers, live.lastPrice, signal, symbol]);
+
   return (
     <div className="app">
       <header>
@@ -59,6 +73,7 @@ export default function App() {
         <div className="col-left">
           <Watchlist symbols={SYMBOLS} tickers={live.tickers} selected={symbol} onSelect={setSymbol} />
           <SignalPanel signal={signal} price={live.lastPrice ?? candles[candles.length - 1]?.close ?? null} />
+          <AlertsPanel ctx={alertCtx} />
         </div>
         <div className="col-main">
           <div className="toolbar">
