@@ -2,8 +2,8 @@
 
 Each module goes in `terminal/` and gets its own tests in `tests/`.
 
-1. **Backtester**: replay the signal rules on past data and report win rate, drawdown and return.
-   (A starting point exists in the momentum-strategy-backtester repo.)
+1. **Backtester**: DONE (terminal/backtester.py, ui/src/backtest.ts + Backtest panel).
+   Replays the rules on past data with fees, slippage and a walk-forward check.
 2. **Multi-exchange data**: add Coinbase and Kraken, compare prices, spot arbitrage gaps.
 3. **Order book and trades**: depth chart, big-trade tape, buy/sell pressure.
 4. **Derivatives data**: funding rates, open interest, liquidations.
