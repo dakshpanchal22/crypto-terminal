@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BacktestPanel } from "./BacktestPanel";
 import { CandleChart } from "./CandleChart";
+import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook, SignalPanel, TradesTape, Watchlist } from "./Panels";
 import { evaluate } from "./signals";
 import { Candle, ENGINE_HTTP } from "./types";
@@ -74,6 +75,7 @@ export default function App() {
         <div className="col-right">
           <OrderBook depth={live.depth} />
           <TradesTape trades={live.trades} />
+          <DerivativesPanel symbol={symbol} />
         </div>
       </div>
     </div>
