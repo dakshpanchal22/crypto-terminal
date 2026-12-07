@@ -1,0 +1,79 @@
+import { useEffect, useMemo, useState } from "react";
+import { CandleChart } from "./CandleChart";
+import { OrderBook, SignalPanel, TradesTape, Watchlist } from "./Panels";
+import { evaluate } from "./signals";
+import { Candle, ENGINE_HTTP } from "./types";
+import { useEngine } from "./useEngine";
+
+const SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"]; // keep in sync with engine/src/binance.rs
+const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
+
+export default function App() {
+  const [symbol, setSymbol] = useState("BTCUSDT");
+  const [interval, setIntervalValue] = useState("5m");
+  const [history, setHistory] = useState<Candle[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const live = useEngine(symbol);
+
+  // Load candle history from the engine whenever the symbol or interval changes.
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    fetch(`${ENGINE_HTTP}/api/candles?symbol=${symbol}&interval=${interval}&limit=300`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`engine answered ${r.status}`))))
+      .then((c: Candle[]) => !cancelled && setHistory(c))
+      .catch((e) => !cancelled && setError(String(e)));
+    // Refresh every 20 seconds so new candles appear.
+    const t = setInterval(() => {
+      fetch(`${ENGINE_HTTP}/api/candles?symbol=${symbol}&interval=${interval}&limit=300`)
+        .then((r) => r.json())
+        .then((c: Candle[]) => !cancelled && setHistory(c))
+        .catch(() => {});
+    }, 20000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [symbol, interval]);
+
+  // Make the newest candle "live" by using the latest trade price as its close.
+  const candles = useMemo(() => {
+    if (history.length === 0 || live.lastPrice === null) return history;
+    const last = history[history.length - 1];
+    const p = live.lastPrice;
+    return [...history.slice(0, -1), { ...last, close: p, high: Math.max(last.high, p), low: Math.min(last.low, p) }];
+  }, [history, live.lastPrice]);
+
+  const signal = useMemo(() => evaluate(candles.map((c) => c.close)), [candles]);
+
+  return (
+    <div className="app">
+      <header>
+        <b>CRYPTO TERMINAL</b>
+        <span className="dim"> research only, no trading</span>
+        <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? "engine connected" : "engine offline: start it with cargo run"}</span>
+      </header>
+      <div className="grid">
+        <div className="col-left">
+          <Watchlist symbols={SYMBOLS} tickers={live.tickers} selected={symbol} onSelect={setSymbol} />
+          <SignalPanel signal={signal} price={live.lastPrice ?? candles[candles.length - 1]?.close ?? null} />
+        </div>
+        <div className="col-main">
+          <div className="toolbar">
+            <b>{symbol}</b>
+            {INTERVALS.map((i) => (
+              <button key={i} className={i === interval ? "active" : ""} onClick={() => setIntervalValue(i)}>{i}</button>
+            ))}
+            <span className="dim small"> orange EMA20, blue EMA50, grey Bollinger</span>
+          </div>
+          {error && <div className="warn">Could not load candles: {error}</div>}
+          <CandleChart candles={candles} />
+        </div>
+        <div className="col-right">
+          <OrderBook depth={live.depth} />
+          <TradesTape trades={live.trades} />
+        </div>
+      </div>
+    </div>
+  );
+}
