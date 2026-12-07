@@ -11,6 +11,7 @@ A research terminal for crypto markets, with a Rust data engine and a React mult
 - A readable signal breakdown for trend, RSI, MACD and Bollinger rules
 - Illustrative stop and target levels using a 2:1 reward-to-risk example
 - A backtester (browser panel + Python CLI) that replays the rules on history with fees, slippage and a walk-forward check
+- A derivatives panel: funding rates and open interest across Binance, OKX, Bitget and Bybit (venues that block your region show "unavailable", the rest still work)
 - Binance symbols and candle intervals from 1 minute to 1 day
 
 ## Two ways to run it
@@ -113,6 +114,16 @@ It reports strategy return next to buy & hold, max drawdown, win rate, profit
 factor, Sharpe ratio and trade count, then the same numbers per slice. Past
 results do not promise future results.
 
+### Derivatives (funding and open interest)
+
+The Derivatives panel (right column) shows perpetual-futures funding rates and
+open interest per venue. Positive funding means longs pay shorts (the crowd is
+long); negative means shorts pay longs. Command line:
+
+```bash
+python -m terminal.derivatives BTCUSDT
+```
+
 ### Settings you may want to change
 
 - Engine port: `PORT=9000 cargo run --release`. Then start the UI with `VITE_ENGINE_HTTP=http://127.0.0.1:9000 VITE_ENGINE_WS=ws://127.0.0.1:9000/ws npm run dev`.
@@ -155,11 +166,14 @@ ui/src/indicators.ts   TypeScript: EMA, RSI, MACD, Bollinger
 ui/src/signals.ts      TypeScript: the four signal rules
 ui/src/backtest.ts     TypeScript: backtester (fees, slippage, walk-forward)
 ui/src/BacktestPanel.tsx React: backtest panel under the chart
+ui/src/derivatives.ts  TypeScript: funding + open interest per venue
+ui/src/DerivativesPanel.tsx React: derivatives panel (right column)
 app.py                 Streamlit user interface
 terminal/data.py       Binance public market data
 terminal/indicators.py EMA, SMA, RSI, MACD and Bollinger calculations
 terminal/signals.py    explainable rule-based signals
 terminal/backtester.py Python backtester with a command-line report
+terminal/derivatives.py Funding rates and open interest across venues
 terminal/charts.py     Plotly charts
 tests/                 automated pytest checks
 docs/ROADMAP.md        planned project work
