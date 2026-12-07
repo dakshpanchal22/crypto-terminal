@@ -1,0 +1,32 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #06090d; color: #d6e0ea; font: 13px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+header { display: flex; gap: 12px; align-items: center; padding: 8px 14px; background: #0b0f14; border-bottom: 1px solid #27323d; }
+header b { color: #f5a623; letter-spacing: 1px; }
+.status { margin-left: auto; }
+.grid { display: grid; grid-template-columns: 300px 1fr 300px; gap: 8px; padding: 8px; height: calc(100vh - 42px); }
+.col-left, .col-right, .col-main { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+.panel { background: #0b0f14; border: 1px solid #27323d; padding: 8px 10px; }
+.panel h3 { margin: 0 0 6px; font-size: 12px; color: #f5a623; text-transform: uppercase; letter-spacing: .5px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: #7a8794; font-weight: normal; }
+td, th { padding: 3px 2px; }
+tbody tr { cursor: pointer; }
+tbody tr:hover, tr.sel { background: #17212b; }
+.r { text-align: right; }
+.up { color: #26a69a; } .down { color: #ef5350; } .dim { color: #7a8794; } .small { font-size: 11px; }
+.toolbar { display: flex; gap: 6px; align-items: center; }
+button { background: #111922; color: #d6e0ea; border: 1px solid #27323d; padding: 3px 9px; cursor: pointer; font: inherit; }
+button.active { background: #f5a623; color: #000; }
+.chart { flex: 1; min-height: 420px; border: 1px solid #27323d; }
+.ob-row { position: relative; display: flex; justify-content: space-between; padding: 1px 4px; }
+.ob-row .bar { position: absolute; right: 0; top: 0; bottom: 0; opacity: .18; }
+.bar.bid { background: #26a69a; } .bar.ask { background: #ef5350; }
+.ob-row span { position: relative; }
+.spread { text-align: center; color: #7a8794; padding: 3px 0; border-top: 1px dashed #27323d; border-bottom: 1px dashed #27323d; margin: 2px 0; }
+.tape-row { display: flex; justify-content: space-between; padding: 1px 2px; }
+.verdict { font-size: 20px; font-weight: bold; margin: 4px 0; }
+.rules { list-style: none; padding: 0; margin: 8px 0; }
+.rules li { margin-bottom: 6px; }
+.warn { background: #2a1d0a; border: 1px solid #6b4a14; color: #f0c36b; padding: 6px 8px; font-size: 11px; }
+@media (max-width: 1000px) { .grid { grid-template-columns: 1fr; height: auto; } }
