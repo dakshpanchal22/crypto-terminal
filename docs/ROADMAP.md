@@ -11,7 +11,7 @@ Each module goes in `terminal/` and gets its own tests in `tests/`.
 5. **Alerts**: PARTIALLY DONE (terminal/alerts.py, ui/src/alerts.ts + panel).
    Price, 24h move, funding and signal rules, edge-triggered, browser notifications.
    External delivery (Telegram/email) still to do.
-6. **Paper trading**: fake-money portfolio to test ideas live with no risk.
+6. **Paper trading**: DONE (terminal/paper.py, ui/src/paper.ts + panel). Fake money only.
 7. **News and on-chain**: headlines and wallet flows next to the chart.
 8. **Risk tools**: position-size calculator, portfolio exposure.
 
