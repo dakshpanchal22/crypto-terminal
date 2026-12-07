@@ -60,3 +60,6 @@ button.active { background: #f5a623; color: #000; }
 .alert-rules li { display: flex; gap: 8px; align-items: center; padding: 2px 0; border-bottom: 1px solid #22262d; }
 .alert-log { margin-top: 6px; font-size: 12px; }
 .alert-row { padding: 2px 0; border-bottom: 1px solid #1b1f26; }
+
+/* Paper panel */
+.paper input { width: 70px; background: #14171c; border: 1px solid #2a2e35; color: #ddd; padding: 3px 6px; border-radius: 3px; }
