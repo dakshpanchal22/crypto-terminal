@@ -10,6 +10,7 @@ A research terminal for crypto markets, with a Rust data engine and a React mult
 - RSI, MACD and volume charts
 - A readable signal breakdown for trend, RSI, MACD and Bollinger rules
 - Illustrative stop and target levels using a 2:1 reward-to-risk example
+- A backtester (browser panel + Python CLI) that replays the rules on history with fees, slippage and a walk-forward check
 - Binance symbols and candle intervals from 1 minute to 1 day
 
 ## Two ways to run it
@@ -92,6 +93,26 @@ cd ui && npm test            # TypeScript tests
 pytest                       # Python tests (see the Python section)
 ```
 
+### Backtesting
+
+The backtester replays the signal rules on past candles and counts the costs
+real trading would charge: an exchange fee and slippage on every order. It also
+splits history into sequential slices (walk-forward) so one lucky stretch
+cannot hide a bad strategy.
+
+In the browser: open the Backtest panel under the chart, set fee/slippage in
+basis points (10 bps = 0.1%), pick the number of slices and press Run.
+
+On the command line:
+
+```bash
+python -m terminal.backtester BTCUSDT --interval 1h --limit 1000 --fee-bps 10 --slippage-bps 5 --folds 4
+```
+
+It reports strategy return next to buy & hold, max drawdown, win rate, profit
+factor, Sharpe ratio and trade count, then the same numbers per slice. Past
+results do not promise future results.
+
 ### Settings you may want to change
 
 - Engine port: `PORT=9000 cargo run --release`. Then start the UI with `VITE_ENGINE_HTTP=http://127.0.0.1:9000 VITE_ENGINE_WS=ws://127.0.0.1:9000/ws npm run dev`.
@@ -132,10 +153,13 @@ ui/src/Panels.tsx      React: watchlist, order book, trades, signal panel
 ui/src/CandleChart.tsx React: candlestick chart (lightweight-charts)
 ui/src/indicators.ts   TypeScript: EMA, RSI, MACD, Bollinger
 ui/src/signals.ts      TypeScript: the four signal rules
+ui/src/backtest.ts     TypeScript: backtester (fees, slippage, walk-forward)
+ui/src/BacktestPanel.tsx React: backtest panel under the chart
 app.py                 Streamlit user interface
 terminal/data.py       Binance public market data
 terminal/indicators.py EMA, SMA, RSI, MACD and Bollinger calculations
 terminal/signals.py    explainable rule-based signals
+terminal/backtester.py Python backtester with a command-line report
 terminal/charts.py     Plotly charts
 tests/                 automated pytest checks
 docs/ROADMAP.md        planned project work
@@ -164,5 +188,5 @@ See `docs/ROADMAP.md` for the project's next steps.
 
 ## Status and honesty notes
 - Prices, candles, trades and order book come from Binance public data. If Binance is blocked on your network, the engine tries alternate hosts, then keeps retrying.
-- There is no backtester yet. Until signals are tested on history, treat them as ideas, not predictions. A backtester is the next planned module.
+- The backtester measures the rules on past data, but a good backtest still does not promise future profit. Treat signals as ideas, not predictions.
 - Research tool only. No trading, no API keys, no accounts.
