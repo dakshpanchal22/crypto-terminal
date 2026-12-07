@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertContext } from "./alerts";
 import { AlertsPanel } from "./AlertsPanel";
+import { PaperPanel } from "./PaperPanel";
+import { fetchDerivatives } from "./derivatives";
 import { BacktestPanel } from "./BacktestPanel";
 import { CandleChart } from "./CandleChart";
 import { DerivativesPanel } from "./DerivativesPanel";
@@ -18,6 +20,15 @@ export default function App() {
   const [history, setHistory] = useState<Candle[]>([]);
   const [error, setError] = useState<string | null>(null);
   const live = useEngine(symbol);
+  const [funding, setFunding] = useState<number | null>(null);
+  useEffect(() => {
+    let c = false;
+    const load = () => fetchDerivatives(symbol).then((r) => { if (!c) setFunding(r.find((x) => x.fundingRate !== null)?.fundingRate ?? null); });
+    setFunding(null);
+    load();
+    const t = setInterval(load, 60000);
+    return () => { c = true; clearInterval(t); };
+  }, [symbol]);
 
   // Load candle history from the engine whenever the symbol or interval changes.
   useEffect(() => {
@@ -57,10 +68,10 @@ export default function App() {
       symbol,
       price: live.lastPrice ?? (t ? Number(t.c) : null),
       change24hPct: chg,
-      fundingRate: null, // funding alerts use the panel below; engine funding comes later
+      fundingRate: funding,
       verdict: signal?.verdict ?? null,
     };
-  }, [live.tickers, live.lastPrice, signal, symbol]);
+  }, [live.tickers, live.lastPrice, signal, symbol, funding]);
 
   return (
     <div className="app">
@@ -74,6 +85,7 @@ export default function App() {
           <Watchlist symbols={SYMBOLS} tickers={live.tickers} selected={symbol} onSelect={setSymbol} />
           <SignalPanel signal={signal} price={live.lastPrice ?? candles[candles.length - 1]?.close ?? null} />
           <AlertsPanel ctx={alertCtx} />
+          <PaperPanel symbol={symbol} prices={Object.fromEntries([...Object.entries(live.tickers).map(([k, t]) => [k, Number(t.c)]), ...(live.lastPrice ? [[symbol, live.lastPrice]] : [])])} />
         </div>
         <div className="col-main">
           <div className="toolbar">
