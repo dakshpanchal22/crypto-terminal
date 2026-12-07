@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { BacktestPanel } from "./BacktestPanel";
 import { CandleChart } from "./CandleChart";
 import { OrderBook, SignalPanel, TradesTape, Watchlist } from "./Panels";
 import { evaluate } from "./signals";
@@ -68,6 +69,7 @@ export default function App() {
           </div>
           {error && <div className="warn">Could not load candles: {error}</div>}
           <CandleChart candles={candles} />
+          <BacktestPanel symbol={symbol} interval={interval} />
         </div>
         <div className="col-right">
           <OrderBook depth={live.depth} />
