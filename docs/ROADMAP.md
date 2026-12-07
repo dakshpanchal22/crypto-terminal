@@ -8,7 +8,9 @@ Each module goes in `terminal/` and gets its own tests in `tests/`.
 3. **Order book and trades**: depth chart, big-trade tape, buy/sell pressure.
 4. **Derivatives data**: PARTIALLY DONE (terminal/derivatives.py, ui/src/derivatives.ts + panel).
    Funding rates and open interest across Binance, OKX, Bitget and Bybit. Liquidations still to do.
-5. **Alerts**: notify (Telegram or email) when a rule fires.
+5. **Alerts**: PARTIALLY DONE (terminal/alerts.py, ui/src/alerts.ts + panel).
+   Price, 24h move, funding and signal rules, edge-triggered, browser notifications.
+   External delivery (Telegram/email) still to do.
 6. **Paper trading**: fake-money portfolio to test ideas live with no risk.
 7. **News and on-chain**: headlines and wallet flows next to the chart.
 8. **Risk tools**: position-size calculator, portfolio exposure.
