@@ -12,6 +12,7 @@ A research terminal for crypto markets, with a Rust data engine and a React mult
 - Illustrative stop and target levels using a 2:1 reward-to-risk example
 - A backtester (browser panel + Python CLI) that replays the rules on history with fees, slippage and a walk-forward check
 - A derivatives panel: funding rates and open interest across Binance, OKX, Bitget and Bybit (venues that block your region show "unavailable", the rest still work)
+- Alerts: price, 24h move, funding and signal rules, checked locally and edge-triggered (fire once per crossing), with optional browser notifications
 - Binance symbols and candle intervals from 1 minute to 1 day
 
 ## Two ways to run it
@@ -124,6 +125,17 @@ long); negative means shorts pay longs. Command line:
 python -m terminal.derivatives BTCUSDT
 ```
 
+### Alerts
+
+The Alerts panel (left column) watches rules like "price above 50000" or
+"signal becomes LEAN LONG" and fires once per crossing. Enable browser
+notifications to get them even when the tab is in the background; alerts only
+run while the tab is open. Command line (one-shot, cron-friendly):
+
+```bash
+python -m terminal.alerts BTCUSDT --price-above 50000 --funding-above 0.0001
+```
+
 ### Settings you may want to change
 
 - Engine port: `PORT=9000 cargo run --release`. Then start the UI with `VITE_ENGINE_HTTP=http://127.0.0.1:9000 VITE_ENGINE_WS=ws://127.0.0.1:9000/ws npm run dev`.
@@ -168,12 +180,15 @@ ui/src/backtest.ts     TypeScript: backtester (fees, slippage, walk-forward)
 ui/src/BacktestPanel.tsx React: backtest panel under the chart
 ui/src/derivatives.ts  TypeScript: funding + open interest per venue
 ui/src/DerivativesPanel.tsx React: derivatives panel (right column)
+ui/src/alerts.ts       TypeScript: edge-triggered alert engine
+ui/src/AlertsPanel.tsx React: alerts panel (left column)
 app.py                 Streamlit user interface
 terminal/data.py       Binance public market data
 terminal/indicators.py EMA, SMA, RSI, MACD and Bollinger calculations
 terminal/signals.py    explainable rule-based signals
 terminal/backtester.py Python backtester with a command-line report
 terminal/derivatives.py Funding rates and open interest across venues
+terminal/alerts.py     Alert rule engine with a one-shot CLI
 terminal/charts.py     Plotly charts
 tests/                 automated pytest checks
 docs/ROADMAP.md        planned project work
