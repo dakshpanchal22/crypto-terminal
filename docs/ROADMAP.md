@@ -6,7 +6,8 @@ Each module goes in `terminal/` and gets its own tests in `tests/`.
    Replays the rules on past data with fees, slippage and a walk-forward check.
 2. **Multi-exchange data**: add Coinbase and Kraken, compare prices, spot arbitrage gaps.
 3. **Order book and trades**: depth chart, big-trade tape, buy/sell pressure.
-4. **Derivatives data**: funding rates, open interest, liquidations.
+4. **Derivatives data**: PARTIALLY DONE (terminal/derivatives.py, ui/src/derivatives.ts + panel).
+   Funding rates and open interest across Binance, OKX, Bitget and Bybit. Liquidations still to do.
 5. **Alerts**: notify (Telegram or email) when a rule fires.
 6. **Paper trading**: fake-money portfolio to test ideas live with no risk.
 7. **News and on-chain**: headlines and wallet flows next to the chart.
