@@ -43,3 +43,9 @@ button.active { background: #f5a623; color: #000; }
 .bt-metrics td, .bt-folds td, .bt-folds th { padding: 3px 8px; border-bottom: 1px solid #22262d; }
 .bt-folds th { text-align: left; color: #888; font-weight: 500; }
 .backtest .equity { display: block; }
+
+/* Derivatives panel */
+.deriv-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.deriv-table td, .deriv-table th { padding: 3px 6px; border-bottom: 1px solid #22262d; }
+.deriv-table th { text-align: left; color: #888; font-weight: 500; }
+.deriv p { margin: 4px 0; }
