@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { LiquidationsPanel } from "./LiquidationsPanel";
+import { SpotPanel } from "./SpotPanel";
 import { Logo } from "./Logo";
 import { AlertContext } from "./alerts";
 import { AlertsPanel } from "./AlertsPanel";
@@ -112,6 +113,7 @@ export default function App() {
           <TradesTape trades={live.trades} />
           <DerivativesPanel symbol={symbol} />
           <LiquidationsPanel symbol={symbol} />
+          <SpotPanel symbol={symbol} />
         </div>
       </div>
       <footer className="dim small">Krypto Shesha, co-powered by Shesha Fintech and AI. Research tool. Public market data only. No real orders, ever. Paper trading uses fake money.</footer>
