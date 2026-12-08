@@ -10,6 +10,7 @@ export const PROVIDERS: Provider[] = [
   { id: "geckoterminal", name: "GeckoTerminal", category: "dex", pingUrl: "https://api.geckoterminal.com/api/v2/networks", note: "DEX pools and tokens: asset profiles and the DEX tab." },
   { id: "dexscreener", name: "DexScreener", category: "dex", pingUrl: "https://api.dexscreener.com/token-boosts/latest/v1", note: "DEX pairs. Listed for health only; not used yet." },
   { id: "defillama", name: "DefiLlama", category: "defi", pingUrl: "https://api.llama.fi/tvl/ethereum", note: "TVL, protocols, chains. Feeds the DeFi tab (snapshot taken at deploy)." },
+  { id: "deribit", name: "Deribit", category: "exchange", pingUrl: "https://www.deribit.com/api/v2/public/get_time", note: "Options chain, futures curve, volatility index, funding history. Feeds the Options tab (BTC and ETH only).", },
   { id: "okx", name: "OKX", category: "exchange", pingUrl: "https://www.okx.com/api/v5/public/time", note: "Spot and derivatives public data (used by Screener, Spot, Derivatives)." },
   { id: "coinbase", name: "Coinbase Exchange", category: "exchange", pingUrl: "https://api.exchange.coinbase.com/time", note: "Public market data." },
   { id: "binance-spot", name: "Binance spot (data-api.binance.vision)", category: "exchange", pingUrl: "https://data-api.binance.vision/api/v3/ping", note: "Used by the chart, watchlist, order book and trades." },
