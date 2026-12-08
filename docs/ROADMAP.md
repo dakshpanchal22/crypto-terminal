@@ -14,5 +14,6 @@ Each module goes in `terminal/` and gets its own tests in `tests/`.
 6. **Paper trading**: DONE (terminal/paper.py, ui/src/paper.ts + panel). Fake money only.
 7. **News and on-chain**: news DONE (terminal/news.py, ui/src/news.ts + panel, headlines only). On-chain wallet flows still to do.
 8. **Risk tools**: DONE (terminal/risk.py, ui/src/risk.ts + panel). Position-size calculator and paper-account exposure.
+9. **Screener and heatmap**: DONE (terminal/screener.py, ui/src/screener.ts + panel). OKX spot USDT pairs, presets, volume floor, heatmap.
 
 Live auto-trading with real money is intentionally NOT on the list.
