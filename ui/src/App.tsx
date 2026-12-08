@@ -20,6 +20,7 @@ export default function App() {
   const [history, setHistory] = useState<Candle[]>([]);
   const [error, setError] = useState<string | null>(null);
   const live = useEngine(symbol);
+  const [tab, setTab] = useState<"chart" | "backtest">("chart");
   const [funding, setFunding] = useState<number | null>(null);
   useEffect(() => {
     let c = false;
@@ -96,8 +97,12 @@ export default function App() {
             <span className="dim small"> orange EMA20, blue EMA50, grey Bollinger</span>
           </div>
           {error && <div className="warn">Could not load candles: {error}</div>}
-          <CandleChart candles={candles} />
-          <BacktestPanel symbol={symbol} interval={interval} />
+          <div className="tabs">
+            <button className={tab === "chart" ? "active" : ""} onClick={() => setTab("chart")}>Chart</button>
+            <button className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>Backtest</button>
+          </div>
+          {tab === "chart" && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <CandleChart candles={candles} />)}
+          {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
         </div>
         <div className="col-right">
           <OrderBook depth={live.depth} />
@@ -105,6 +110,7 @@ export default function App() {
           <DerivativesPanel symbol={symbol} />
         </div>
       </div>
+      <footer className="dim small">Research tool. Public market data only. No real orders, ever. Paper trading uses fake money.</footer>
     </div>
   );
 }
