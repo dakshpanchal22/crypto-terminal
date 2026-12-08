@@ -13,6 +13,6 @@ Each module goes in `terminal/` and gets its own tests in `tests/`.
    External delivery (Telegram/email) still to do.
 6. **Paper trading**: DONE (terminal/paper.py, ui/src/paper.ts + panel). Fake money only.
 7. **News and on-chain**: headlines and wallet flows next to the chart.
-8. **Risk tools**: position-size calculator, portfolio exposure.
+8. **Risk tools**: DONE (terminal/risk.py, ui/src/risk.ts + panel). Position-size calculator and paper-account exposure.
 
 Live auto-trading with real money is intentionally NOT on the list.
