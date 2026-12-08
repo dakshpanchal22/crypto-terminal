@@ -1,0 +1,146 @@
+// Asset profile data: live public API calls with a short cache, normalised into a view model.
+// Every section the spec lists is reported as available, partial or unavailable, with its source.
+
+import { HttpError } from "./http";
+
+export type Supply = { circulating: number | null; total: number | null; max: number | null };
+export type ProfileView = {
+  id: string; name: string; symbol: string; rank: number | null;
+  priceUsd: number | null; change24hPct: number | null; marketCapUsd: number | null; fdvUsd: number | null; volume24hUsd: number | null;
+  athUsd: number | null; atlUsd: number | null; supply: Supply;
+  categories: string[]; genesisDate: string | null; description: string;
+  homepage: string | null; explorers: string[]; repos: string[];
+  platforms: { network: string; address: string }[];
+  lastUpdated: string | null;
+};
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const usd = (o: unknown): number | null => (o && typeof o === "object" ? num((o as Record<string, unknown>).usd) : null);
+const strList = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, max) : []);
+
+/** Strip HTML tags from provider text so it can be shown as plain text. */
+export function plainText(html: string): string {
+  return html.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+}
+
+export function toProfileView(raw: unknown): ProfileView | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, any>; // provider JSON, validated field by field below
+  if (typeof r.id !== "string") return null;
+  const m = (r.market_data ?? {}) as Record<string, any>;
+  const links = (r.links ?? {}) as Record<string, any>;
+  const platforms: { network: string; address: string }[] = [];
+  if (r.platforms && typeof r.platforms === "object") {
+    for (const [network, address] of Object.entries(r.platforms as Record<string, unknown>)) {
+      if (network && typeof address === "string" && address) platforms.push({ network, address });
+    }
+  }
+  const home = strList(links.homepage, 3)[0] ?? null;
+  return {
+    id: r.id, name: String(r.name ?? r.id), symbol: String(r.symbol ?? "").toUpperCase(), rank: num(r.market_cap_rank),
+    priceUsd: usd(m.current_price), change24hPct: num(m.price_change_percentage_24h), marketCapUsd: usd(m.market_cap), fdvUsd: usd(m.fully_diluted_valuation),
+    volume24hUsd: usd(m.total_volume), athUsd: usd(m.ath), atlUsd: usd(m.atl),
+    supply: { circulating: num(m.circulating_supply), total: num(m.total_supply), max: num(m.max_supply) },
+    categories: strList(r.categories, 12), genesisDate: typeof r.genesis_date === "string" ? r.genesis_date : null,
+    description: plainText(String(r.description?.en ?? "")).slice(0, 1200),
+    homepage: home, explorers: strList(links.blockchain_site, 5), repos: strList(links.repos_url?.github, 3),
+    platforms, lastUpdated: typeof r.last_updated === "string" ? r.last_updated : null,
+  };
+}
+
+export type SectionStatus = "available" | "partial" | "unavailable";
+export type Section = { n: number; title: string; status: SectionStatus; source: string; note: string };
+export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean };
+
+/** The 16 sections the spec asks for, each with an honest status. Pure, so it is tested. */
+export function profileSections(c: SectionCtx): Section[] {
+  const p = c.profile;
+  const have = (b: boolean, partial = false): SectionStatus => (b ? "available" : partial ? "partial" : "unavailable");
+  const hasMarket = !!p && (p.priceUsd !== null || p.marketCapUsd !== null);
+  const S = (n: number, title: string, status: SectionStatus, source: string, note = ""): Section => ({ n, title, status, source: status === "unavailable" ? "none" : source, note });
+  return [
+    S(1, "Overview", have(!!p), "CoinGecko", p ? "" : "Profile could not be loaded."),
+    S(2, "Market data", have(hasMarket), "CoinGecko", hasMarket ? "Aggregated by the provider, not independently verified." : "No market data returned."),
+    S(3, "Price history", have(c.priceHistoryPoints > 1), "CoinGecko", c.priceHistoryPoints > 1 ? `${c.priceHistoryPoints} daily points, provider-aggregated.` : "No price history returned."),
+    S(4, "Chart", have(c.priceHistoryPoints > 1, false), "CoinGecko", "Line chart of provider price history. Not exchange candles."),
+    S(5, "Exchanges", "unavailable", "none", "Per-exchange listings are not built yet (planned)."),
+    S(6, "DEX pools", c.poolCount === null ? "unavailable" : c.poolCount > 0 ? "available" : "partial", "GeckoTerminal", c.poolCount === null ? (c.poolsTried ? "Pool lookup failed or the network is not covered." : "Needs a contract address on a supported network.") : c.poolCount > 0 ? `${c.poolCount} pools found.` : "No pools found for this contract."),
+    S(7, "Supply information", have(!!p && (p.supply.circulating !== null || p.supply.total !== null), false), "CoinGecko", ""),
+    S(8, "Holder distribution", "unavailable", "none", "Needs an on-chain indexer. Not built."),
+    S(9, "On-chain activity", "unavailable", "none", "Needs per-chain adapters. Not built."),
+    S(10, "Token contract", have(!!p && p.platforms.length > 0), "CoinGecko", p && p.platforms.length ? "Addresses only. Permissions, proxy and mint checks are not built." : "No contract address (native coin or unknown)."),
+    S(11, "Network information", have(!!p && p.platforms.length > 0, false), "CoinGecko", "Network ids only."),
+    S(12, "Historical events", "unavailable", "none", "Not built."),
+    S(13, "News", "unavailable", "none", "Per-asset news is not built."),
+    S(14, "Protocol relationships", "unavailable", "none", "Not built."),
+    S(15, "Data quality", "partial", "Krypto Shesha", "Shows fetch time and source. No cross-source reconciliation yet."),
+    S(16, "Source attribution", "available", "Krypto Shesha", "Listed below."),
+  ];
+}
+
+// ---- network access (browser) ----
+
+const TTL = 5 * 60 * 1000;
+export async function cachedJson<T>(url: string, ttlMs = TTL): Promise<{ data: T; fetchedAt: number; cached: boolean }> {
+  const k = "ks.cache.v1:" + url;
+  try {
+    const hit = sessionStorage.getItem(k);
+    if (hit) {
+      const o = JSON.parse(hit) as { t: number; d: T };
+      if (Date.now() - o.t < ttlMs) return { data: o.d, fetchedAt: o.t, cached: true };
+    }
+  } catch { /* ignore cache errors */ }
+  const r = await fetch(url);
+  if (!r.ok) throw new HttpError(r.status, url);
+  const data = (await r.json()) as T;
+  const t = Date.now();
+  try { sessionStorage.setItem(k, JSON.stringify({ t, d: data })); } catch { /* too big or blocked: skip caching */ }
+  return { data, fetchedAt: t, cached: false };
+}
+
+export const cgCoinUrl = (id: string) => `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(id)}?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=false`;
+export const cgHistoryUrl = (id: string, days = 365) => `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(id)}/market_chart?vs_currency=usd&days=${days}&interval=daily`;
+export const gtNetworksUrl = "https://api.geckoterminal.com/api/v2/networks";
+export const gtPoolsUrl = (net: string, addr: string) => `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${encodeURIComponent(addr)}/pools?page=1`;
+
+export type PricePoint = { time: number; value: number };
+export function parseHistory(raw: unknown): PricePoint[] {
+  const prices = raw && typeof raw === "object" ? (raw as { prices?: unknown }).prices : null;
+  if (!Array.isArray(prices)) return [];
+  const out: PricePoint[] = [];
+  let lastDay = -1;
+  for (const row of prices) {
+    if (!Array.isArray(row) || typeof row[0] !== "number" || typeof row[1] !== "number" || !Number.isFinite(row[1])) continue;
+    const day = Math.floor(row[0] / 86400000);
+    if (day === lastDay) out[out.length - 1] = { time: day * 86400, value: row[1] }; // keep one point per day
+    else out.push({ time: day * 86400, value: row[1] });
+    lastDay = day;
+  }
+  return out;
+}
+
+export type Pool = { address: string; name: string; dex: string; liquidityUsd: number | null; volume24hUsd: number | null; createdAt: string | null };
+export function parsePools(raw: unknown): Pool[] {
+  const d = raw && typeof raw === "object" ? (raw as { data?: unknown }).data : null;
+  if (!Array.isArray(d)) return [];
+  const out: Pool[] = [];
+  for (const p of d) {
+    const a = (p?.attributes ?? {}) as Record<string, any>;
+    if (typeof a.address !== "string") continue;
+    const f = (v: unknown) => { const n = Number(v); return v !== null && v !== undefined && Number.isFinite(n) ? n : null; };
+    out.push({ address: a.address, name: String(a.name ?? ""), dex: String(p?.relationships?.dex?.data?.id ?? ""), liquidityUsd: f(a.reserve_in_usd), volume24hUsd: f(a.volume_usd?.h24), createdAt: typeof a.pool_created_at === "string" ? a.pool_created_at : null });
+  }
+  return out;
+}
+
+/** CoinGecko platform id -> GeckoTerminal network id, built from GeckoTerminal's own network list. */
+export function networkMap(raw: unknown): Record<string, string> {
+  const d = raw && typeof raw === "object" ? (raw as { data?: unknown }).data : null;
+  const out: Record<string, string> = {};
+  if (!Array.isArray(d)) return out;
+  for (const n of d) {
+    const cg = n?.attributes?.coingecko_asset_platform_id;
+    if (typeof n?.id === "string" && typeof cg === "string" && cg) out[cg] = n.id;
+  }
+  return out;
+}
