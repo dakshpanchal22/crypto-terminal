@@ -1,0 +1,57 @@
+import { useEffect, useState } from "react";
+import { cachedJson } from "./profile";
+import { exchangesUrl, parseExchanges, type Exchange } from "./exchanges";
+import { compare, deviations, fetchSpot, verdict, baseOf, type Quote } from "./spot";
+import { cleanPair, isPair } from "./chartTools";
+
+export function ExchangesView() {
+  const [ex, setEx] = useState<Exchange[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [pair, setPair] = useState("BTCUSDT");
+  const [input, setInput] = useState("BTCUSDT");
+  const [quotes, setQuotes] = useState<Quote[] | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+
+  useEffect(() => { cachedJson<unknown>(exchangesUrl, 600_000).then(({ data }) => setEx(parseExchanges(data))).catch((e) => setErr(String(e.message ?? e))); }, []);
+  useEffect(() => {
+    let dead = false; setQuotes(null);
+    const go = () => fetchSpot(pair).then((r) => { if (!dead) { setQuotes(r.quotes); setFailed(r.errors); } });
+    void go(); const t = setInterval(go, 10000);
+    return () => { dead = true; clearInterval(t); };
+  }, [pair]);
+
+  const c = quotes ? compare(quotes) : null;
+  const dev = c ? Object.fromEntries(deviations(c).map((d) => [d.venue, d.pct])) : {};
+  return (
+    <div className="page">
+      <div className="panel">
+        <h3>Price across exchanges <small>OKX, Gate, Bitget, Kraken, Coinbase, refreshed every 10s</small></h3>
+        <div className="toolbar">
+          <input aria-label="Pair" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { const s = cleanPair(input); if (isPair(s)) setPair(s); } }} style={{ width: 130 }} />
+          <button onClick={() => { const s = cleanPair(input); if (isPair(s)) setPair(s); }}>compare</button>
+          <span className="dim small">asset: {baseOf(pair)} (USDT pairs; Coinbase is USD)</span>
+        </div>
+        {!c && <div className="dim">Loading...</div>}
+        {c && c.quotes.length === 0 && <div className="warn">No exchange returned a price for {pair}. It may not be listed on these venues.</div>}
+        {c && c.quotes.length > 0 && (<>
+          <table><thead><tr><th>Venue</th><th>Bid</th><th>Ask</th><th>Last</th><th>vs median</th></tr></thead><tbody>
+            {[...c.quotes].sort((a, b) => a.last - b.last).map((q) => <tr key={q.venue}><td>{q.venue}{q.quote === "USD" ? " (USD)" : ""}</td><td>{q.bid.toLocaleString()}</td><td>{q.ask.toLocaleString()}</td><td>{q.last.toLocaleString()}</td><td className={dev[q.venue] >= 0 ? "up" : "down"}>{dev[q.venue].toFixed(3)}%</td></tr>)}
+          </tbody></table>
+          <p className="small dim">{verdict(c)}</p>
+        </>)}
+        {failed.length > 0 && <p className="small dim">No answer from: {failed.join(", ")}. Kraken may be blocked in the browser; Binance and Bybit are not used.</p>}
+        <p className="small dim">Research only. Ignores fees, withdrawal limits, transfer time and order-book depth.</p>
+      </div>
+      <div className="panel">
+        <h3>Exchange directory <small>top 30 by CoinGecko trust score, volume is CoinGecko's figure</small></h3>
+        {err && <div className="warn">Unavailable: {err}</div>}
+        {!ex && !err && <div className="dim">Loading...</div>}
+        {ex && ex.length === 0 && <div className="warn">CoinGecko returned no exchange rows.</div>}
+        {ex && ex.length > 0 && <table><thead><tr><th>#</th><th>Exchange</th><th>Trust</th><th>24h volume (BTC)</th><th>Est.</th><th>Country</th></tr></thead><tbody>
+          {ex.map((e) => <tr key={e.id}><td>{e.rank ?? ""}</td><td>{e.url ? <a href={e.url} target="_blank" rel="noreferrer noopener">{e.name}</a> : e.name}</td><td>{e.trust ?? "n/a"}/10</td><td>{e.volume24hBtc === null ? "n/a" : Math.round(e.volume24hBtc).toLocaleString()}</td><td>{e.year ?? ""}</td><td className="dim">{e.country}</td></tr>)}
+        </tbody></table>}
+        <p className="small dim">Reported volume can be inflated by some venues. CoinGecko's trust score is one opinion, not an audit.</p>
+      </div>
+    </div>
+  );
+}
