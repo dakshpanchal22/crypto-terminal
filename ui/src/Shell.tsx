@@ -4,6 +4,7 @@ import { parseRoute, assetHref } from "./router";
 import { loadRegistry, searchRegistry, networkLabel, kindLabel, type Registry } from "./registry";
 import { AssetsView } from "./AssetsView";
 import { AssetProfile } from "./AssetProfile";
+import { useTheme, setTheme } from "./theme";
 import { CoverageView } from "./CoverageView";
 
 function useRoute() {
@@ -55,6 +56,7 @@ function SearchBox({ reg, err }: { reg: Registry | null; err: string | null }) {
 export function Shell({ children, status }: { children: ReactNode; status: ReactNode }) {
   const route = useRoute();
   const { reg, err } = useRegistry();
+  const theme = useTheme();
   const nav = (href: string, key: string, label: string, on: boolean) => (
     <a href={href} className={on ? "active" : ""}><span className="fk">{key}</span> {label}</a>
   );
@@ -70,6 +72,7 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         {nav("#/assets", "F2", "Assets", route.view === "assets" || route.view === "asset")}
         {nav("#/coverage", "F3", "Coverage", route.view === "coverage")}
         <span className="dim small navnote">research only, no trading</span>
+        <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
         <span className="navstatus">{status}</span>
       </nav>
       <div style={{ display: route.view === "terminal" ? "block" : "none" }}>{children}</div>
