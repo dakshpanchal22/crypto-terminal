@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Logo } from "./Logo";
 import { AlertContext } from "./alerts";
 import { AlertsPanel } from "./AlertsPanel";
 import { PaperPanel } from "./PaperPanel";
@@ -77,7 +78,8 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <b>CRYPTO TERMINAL</b>
+        <Logo />
+        <span className="tagline">co-powered by Shesha Fintech and AI</span>
         <span className="dim"> research only, no trading</span>
         <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? "engine connected" : "engine offline: start it with cargo run"}</span>
       </header>
@@ -110,7 +112,7 @@ export default function App() {
           <DerivativesPanel symbol={symbol} />
         </div>
       </div>
-      <footer className="dim small">Research tool. Public market data only. No real orders, ever. Paper trading uses fake money.</footer>
+      <footer className="dim small">Krypto Shesha, co-powered by Shesha Fintech and AI. Research tool. Public market data only. No real orders, ever. Paper trading uses fake money.</footer>
     </div>
   );
 }
