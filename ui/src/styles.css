@@ -63,3 +63,8 @@ button.active { background: #f5a623; color: #000; }
 
 /* Paper panel */
 .paper input { width: 70px; background: #14171c; border: 1px solid #2a2e35; color: #ddd; padding: 3px 6px; border-radius: 3px; }
+
+/* Polish */
+.tabs { display: flex; gap: 4px; }
+footer { padding: 4px 14px; border-top: 1px solid #27323d; }
+.grid { height: calc(100vh - 70px); }
