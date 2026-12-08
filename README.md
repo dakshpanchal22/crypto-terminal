@@ -24,6 +24,25 @@ A research terminal for crypto markets, with a Rust data engine and a React mult
 - Liquidations: forced closes of leveraged longs and shorts on OKX and Gate (1h/4h/24h totals, plain-English read). Venues only return their latest events, so long windows can be partial
 - Paper trading: fake-money portfolio (long/short, fees, slippage, PnL). Simulated only, never sends real orders
 - Binance symbols and candle intervals from 1 minute to 1 day
+- Options tab: Deribit option chain, IV term structure and smile, Black-Scholes Greeks computed from mark IV, futures basis, volatility index and funding history
+
+## Tabs and where the data comes from
+
+The hosted site (https://dakshpanchal22.github.io/crypto-terminal/) runs entirely in your browser on free public APIs. No keys, no accounts, no trading. The Coverage tab (F7) shows the same table with live provider health.
+
+| Tab | What it shows | Source | Fresh |
+|---|---|---|---|
+| F1 Terminal | Chart (candles, line, area, Heikin Ashi, indicators, compare), watchlists, order book, trades, signal, derivatives, liquidations, screener, risk, alerts | Binance public data, plus OKX, Bitget, Gate, Coinbase for panels | live or polled |
+| F2 Assets | Searchable asset registry and per-asset profile (market data, contracts, DEX pools, news, section status) | CoinGecko, CoinPaprika snapshot; GeckoTerminal; news RSS | snapshot + on demand |
+| F3 Exchanges | One pair across OKX, Gate, Bitget, Kraken, Coinbase; exchange directory | Exchange public APIs, CoinGecko | polled |
+| F4 DEX | Trending and new pools with rule-of-thumb flags | GeckoTerminal | polled |
+| F5 DeFi | Top protocols, chains, stablecoins | DefiLlama, fetched at deploy | daily snapshot |
+| F6 Options | Option chain, IV term structure, smile, Greeks, futures basis, DVOL, funding history | Deribit (BTC and ETH only) | polled |
+| F7 Coverage | Registry counts, provider health, data sources by screen | this browser | on demand |
+
+Rules this project follows: it never makes up data, a section with no data says so, it never claims to cover every asset or market, it never merges assets by ticker alone, and it never places real orders. Paper trading (fake money) is hidden by default and can be turned on from the panel menu.
+
+Not built yet: wallet and transaction search, holder and on-chain data, stored history, a Python quant lab, an AI assistant, per-user cloud workspaces. These need a backend.
 
 ## Two ways to run it
 
