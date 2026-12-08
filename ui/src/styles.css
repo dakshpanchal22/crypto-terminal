@@ -68,3 +68,7 @@ button.active { background: #f5a623; color: #000; }
 .tabs { display: flex; gap: 4px; }
 footer { padding: 4px 14px; border-top: 1px solid #27323d; }
 .grid { height: calc(100vh - 70px); }
+
+/* Brand */
+.logo { display: inline-flex; align-items: center; gap: 8px; }
+.tagline { color: #7a8794; font-size: 11px; border-left: 1px solid #27323d; padding-left: 10px; }
