@@ -10,7 +10,7 @@
       /* Splash screen. Plain HTML and CSS so it paints before any JavaScript loads.
          Only opacity and transform are animated, so it stays smooth. */
       html, body { background: #070a14; }
-      #boot { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: radial-gradient(ellipse 60% 50% at 50% 42%, rgba(139,124,255,.16), rgba(6,9,13,0) 70%), #070a14; color: #d6e0ea; font: 13px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; transition: opacity .5s ease; }
+      #boot { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: radial-gradient(ellipse 60% 50% at 50% 42%, rgba(124,92,255,.30), rgba(6,9,13,0) 70%), #070a14; color: #d6e0ea; font: 13px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; transition: opacity .5s ease; }
       #boot::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(rgba(39,50,61,.28) 1px, transparent 1px), linear-gradient(90deg, rgba(39,50,61,.28) 1px, transparent 1px); background-size: 48px 48px; -webkit-mask-image: radial-gradient(ellipse 55% 55% at 50% 45%, #000, transparent 75%); mask-image: radial-gradient(ellipse 55% 55% at 50% 45%, #000, transparent 75%); opacity: .7; }
       #boot.done { opacity: 0; pointer-events: none; }
       #boot > * { position: relative; }
