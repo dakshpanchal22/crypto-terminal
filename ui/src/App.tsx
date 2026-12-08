@@ -11,15 +11,20 @@ import { fetchDerivatives } from "./derivatives";
 import { BacktestPanel } from "./BacktestPanel";
 import { CandleChart } from "./CandleChart";
 import { DerivativesPanel } from "./DerivativesPanel";
-import { OrderBook, SignalPanel, TradesTape, Watchlist } from "./Panels";
+import { OrderBook, SignalPanel, TradesTape } from "./Panels";
 import { evaluate } from "./signals";
 import { Candle } from "./types";
 import { fetchCandles, HOSTED } from "./hosted";
+import { WatchlistPanel } from "./WatchlistPanel";
+import { ChartControls } from "./ChartControls";
+import { fetchCandles as fetchCmp } from "./hosted";
+import { loadPanels, savePanels, loadWorkspaces, saveWorkspaces, DEFAULT_IND, type Indicators, type PanelState, type Workspace } from "./workspace";
+import type { ChartType } from "./chartTools";
+import { useTheme } from "./theme";
 import { createPortal } from "react-dom";
 import { bootStage, canDismiss, dismissBoot, updateBoot } from "./splash";
 import { useEngine } from "./useEngine";
 
-const SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"]; // keep in sync with engine/src/binance.rs
 const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
 
 export default function App() {
@@ -28,6 +33,26 @@ export default function App() {
   const [history, setHistory] = useState<Candle[]>([]);
   const [error, setError] = useState<string | null>(null);
   const live = useEngine(symbol);
+  const theme = useTheme();
+  const [chartType, setChartType] = useState<ChartType>("candles");
+  const [ind, setInd] = useState<Indicators>(DEFAULT_IND);
+  const [compare, setCompare] = useState<string | null>(null);
+  const [cmpCandles, setCmpCandles] = useState<Candle[] | null>(null);
+  const [cmpErr, setCmpErr] = useState<string | null>(null);
+  const [panels, setPanelsState] = useState<PanelState>(loadPanels);
+  const setPanels = (p: PanelState) => { setPanelsState(p); savePanels(p); };
+  const [workspaces, setWorkspacesState] = useState<Workspace[]>(loadWorkspaces);
+  const setWorkspaces = (w: Workspace[]) => { setWorkspacesState(w); saveWorkspaces(w); };
+  const currentWs = (): Workspace => ({ name: "", symbol, interval, chartType, ind, compare, panels });
+  const applyWs = (w: Workspace) => { setSymbol(w.symbol); setIntervalValue(w.interval); setChartType(w.chartType); setInd(w.ind); setCompare(w.compare); setPanels(w.panels); };
+  useEffect(() => {
+    if (!compare) { setCmpCandles(null); setCmpErr(null); return; }
+    let dead = false;
+    const go = () => fetchCmp(compare, interval, 300).then((c) => { if (!dead) { setCmpCandles(c); setCmpErr(null); } }).catch(() => { if (!dead) { setCmpCandles(null); setCmpErr(`Could not load ${compare} (is it a Binance spot pair?)`); } });
+    go();
+    const t = setInterval(go, 30000);
+    return () => { dead = true; clearInterval(t); };
+  }, [compare, interval]);
   const [tab, setTab] = useState<"chart" | "backtest">("chart");
   const [funding, setFunding] = useState<number | null>(null);
   useEffect(() => {
@@ -106,10 +131,10 @@ export default function App() {
       {statusEl && createPortal(statusNode, statusEl)}
       <div className="grid">
         <div className="col-left">
-          <Watchlist symbols={SYMBOLS} tickers={live.tickers} selected={symbol} onSelect={setSymbol} />
-          <SignalPanel signal={signal} price={live.lastPrice ?? candles[candles.length - 1]?.close ?? null} />
-          <AlertsPanel ctx={alertCtx} />
-          <PaperPanel symbol={symbol} prices={Object.fromEntries([...Object.entries(live.tickers).map(([k, t]) => [k, Number(t.c)]), ...(live.lastPrice ? [[symbol, live.lastPrice]] : [])])} />
+          {panels.watchlist && <WatchlistPanel selected={symbol} onSelect={setSymbol} />}
+          {panels.signal && <SignalPanel signal={signal} price={live.lastPrice ?? candles[candles.length - 1]?.close ?? null} />}
+          {panels.alerts && <AlertsPanel ctx={alertCtx} />}
+          {panels.paper && <PaperPanel symbol={symbol} prices={Object.fromEntries([...Object.entries(live.tickers).map(([k, t]) => [k, Number(t.c)]), ...(live.lastPrice ? [[symbol, live.lastPrice]] : [])])} />}
         </div>
         <div className="col-main">
           <div className="toolbar">
@@ -117,25 +142,27 @@ export default function App() {
             {INTERVALS.map((i) => (
               <button key={i} className={i === interval ? "active" : ""} onClick={() => setIntervalValue(i)}>{i}</button>
             ))}
-            <span className="dim small"> amber EMA20, teal EMA50, grey Bollinger</span>
+            
           </div>
+          <ChartControls chartType={chartType} setChartType={setChartType} ind={ind} setInd={setInd} compare={compare} setCompare={setCompare} panels={panels} setPanels={setPanels} workspaces={workspaces} setWorkspaces={setWorkspaces} current={currentWs} apply={applyWs} />
+          {cmpErr && <div className="warn">{cmpErr}</div>}
           {error && <div className="warn">Could not load candles: {error}</div>}
           <div className="tabs">
             <button className={tab === "chart" ? "active" : ""} onClick={() => setTab("chart")}>Chart</button>
             <button className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>Backtest</button>
           </div>
-          {tab === "chart" && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <CandleChart candles={candles} />)}
+          {tab === "chart" && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <CandleChart candles={candles} chartType={chartType} ind={ind} theme={theme} compare={cmpCandles} symbol={symbol} compareSymbol={compare} />)}
           {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
         </div>
         <div className="col-right">
-          <OrderBook depth={live.depth} />
-          <TradesTape trades={live.trades} />
-          <DerivativesPanel symbol={symbol} />
-          <LiquidationsPanel symbol={symbol} />
-          <SpotPanel symbol={symbol} />
-          <NewsPanel symbol={symbol} />
-          <ScreenerPanel />
-          <RiskPanel symbol={symbol} price={live.lastPrice ?? 0} prices={Object.fromEntries([...Object.entries(live.tickers).map(([k, t]) => [k, Number(t.c)]), ...(live.lastPrice ? [[symbol, live.lastPrice]] : [])])} />
+          {panels.orderbook && <OrderBook depth={live.depth} />}
+          {panels.trades && <TradesTape trades={live.trades} />}
+          {panels.derivatives && <DerivativesPanel symbol={symbol} />}
+          {panels.liquidations && <LiquidationsPanel symbol={symbol} />}
+          {panels.spot && <SpotPanel symbol={symbol} />}
+          {panels.news && <NewsPanel symbol={symbol} />}
+          {panels.screener && <ScreenerPanel />}
+          {panels.risk && <RiskPanel symbol={symbol} price={live.lastPrice ?? 0} prices={Object.fromEntries([...Object.entries(live.tickers).map(([k, t]) => [k, Number(t.c)]), ...(live.lastPrice ? [[symbol, live.lastPrice]] : [])])} />}
         </div>
       </div>
       <footer className="dim small">Krypto Shesha, co-powered by Shesha Fintech and AI. Research tool. Public market data only. No real orders, ever. Paper trading uses fake money.</footer>
