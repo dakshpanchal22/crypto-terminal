@@ -119,7 +119,7 @@ export default function App() {
             {INTERVALS.map((i) => (
               <button key={i} className={i === interval ? "active" : ""} onClick={() => setIntervalValue(i)}>{i}</button>
             ))}
-            <span className="dim small"> orange EMA20, blue EMA50, grey Bollinger</span>
+            <span className="dim small"> violet EMA20, cyan EMA50, grey Bollinger</span>
           </div>
           {error && <div className="warn">Could not load candles: {error}</div>}
           <div className="tabs">
