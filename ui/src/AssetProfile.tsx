@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { sameSymbol, networkLabel, kindLabel, type Registry } from "./registry";
+import { fetchNews, ago, type Headline } from "./news";
 import { assetHref } from "./router";
 import {
   cachedJson, cgCoinUrl, cgHistoryUrl, gtNetworksUrl, gtPoolsUrl, toProfileView, parseHistory, parsePools, networkMap, profileSections,
-  type ProfileView, type PricePoint, type Pool,
+  headlinesFor, type ProfileView, type PricePoint, type Pool,
 } from "./profile";
 
 const fmt = (n: number | null, d = 2) => (n === null ? "n/a" : n.toLocaleString(undefined, { maximumFractionDigits: d }));
@@ -35,6 +36,8 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
   const [pools, setPools] = useState<Pool[] | null>(null);
   const [poolsTried, setPoolsTried] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [news, setNews] = useState<Headline[] | null>(null);
+  useEffect(() => { let dead = false; fetchNews().then((r) => { if (!dead) setNews(r.items.length ? r.items : null); }).catch(() => {}); return () => { dead = true; }; }, [id]);
 
   useEffect(() => {
     let dead = false;
@@ -61,7 +64,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
     return () => { dead = true; };
   }, [id]);
 
-  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried });
+  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null });
   const twins = reg && regAsset ? sameSymbol(reg, regAsset) : [];
   const name = profile?.name ?? regAsset?.name ?? id;
 
@@ -118,6 +121,13 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
           </tbody></table>
         </div>
       )}
+
+      {profile && news && (() => { const hs = headlinesFor(news, profile.name, profile.symbol).slice(0, 8); return (
+        <div className="panel">
+          <h3>News <small>recent headlines that mention {profile.name}</small></h3>
+          {hs.length === 0 ? <div className="dim">No recent headlines mention this asset by name or ticker.</div> : <ul className="news-list">{hs.map((h) => <li key={h.link} className="small"><a href={h.link} target="_blank" rel="noopener noreferrer">{h.title}</a><span className="dim"> {h.source}, {ago(h.time)}</span></li>)}</ul>}
+          <p className="small dim">Headlines only. No sentiment score. Matching is by name or an upper-case ticker, so some relevant stories can be missed.</p>
+        </div>); })()}
 
       {twins.length > 0 && (
         <div className="panel">
