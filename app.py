@@ -1,9 +1,9 @@
-"""Crypto Terminal: run with `streamlit run app.py`."""
+"""Krypto Shesha (Python version): run with `streamlit run app.py`."""
 import streamlit as st
 
 from terminal import charts, data, indicators, signals
 
-st.set_page_config(page_title="Crypto Terminal", layout="wide")
+st.set_page_config(page_title="Krypto Shesha", layout="wide")
 st.title("Crypto Terminal")
 st.caption("Research tool only. It never trades for you and is not financial advice.")
 
