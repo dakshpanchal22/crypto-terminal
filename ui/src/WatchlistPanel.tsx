@@ -1,0 +1,79 @@
+import { useEffect, useState } from "react";
+import { cleanPair, isPair, parseTickers, type Quote } from "./chartTools";
+import { loadLists, saveLists, type Watchlists } from "./workspace";
+
+const REST = "https://data-api.binance.vision";
+const fmtPrice = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: n >= 100 ? 2 : n >= 1 ? 4 : 8 });
+
+export function WatchlistPanel({ selected, onSelect }: { selected: string; onSelect: (s: string) => void }) {
+  const [lists, setLists] = useState<Watchlists>(loadLists);
+  const [active, setActive] = useState<string>(() => Object.keys(loadLists())[0]);
+  const [quotes, setQuotes] = useState<Record<string, Quote>>({});
+  const [input, setInput] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const syms = lists[active] ?? [];
+  const key = syms.join(",");
+
+  const update = (next: Watchlists) => { setLists(next); saveLists(next); };
+
+  useEffect(() => {
+    if (!syms.length) { setQuotes({}); return; }
+    let dead = false;
+    const go = () => fetch(`${REST}/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      .then((j) => { if (!dead) { setQuotes(parseTickers(j)); setMsg(null); } })
+      .catch((e) => { if (!dead) setMsg("Prices unavailable: " + String(e.message ?? e)); });
+    go();
+    const t = setInterval(go, 15000);
+    return () => { dead = true; clearInterval(t); };
+  }, [key]);
+
+  async function add() {
+    const s = cleanPair(input);
+    if (!isPair(s)) { setMsg("Use a Binance spot pair such as BTCUSDT."); return; }
+    if (syms.includes(s)) { setMsg(s + " is already in this list."); return; }
+    try {
+      const r = await fetch(`${REST}/api/v3/ticker/24hr?symbol=${s}`);
+      if (!r.ok) { setMsg(s + " was not found on Binance spot."); return; }
+    } catch { setMsg("Could not check the pair right now."); return; }
+    update({ ...lists, [active]: [...syms, s].slice(0, 40) }); setInput(""); setMsg(null);
+  }
+  function newList() {
+    const n = window.prompt("Name for the new watchlist?")?.trim().slice(0, 30);
+    if (!n || lists[n]) return;
+    update({ ...lists, [n]: [] }); setActive(n);
+  }
+  function delList() {
+    if (Object.keys(lists).length < 2) return;
+    const { [active]: _gone, ...rest } = lists;
+    update(rest); setActive(Object.keys(rest)[0]);
+  }
+
+  return (
+    <div className="panel">
+      <h3>Watchlist <small>Binance spot, polled every 15s</small></h3>
+      <div className="toolbar">
+        <select aria-label="Watchlist" value={active} onChange={(e) => setActive(e.target.value)}>{Object.keys(lists).map((n) => <option key={n}>{n}</option>)}</select>
+        <button onClick={newList} title="New list">+</button>
+        <button onClick={delList} disabled={Object.keys(lists).length < 2} title="Delete this list">-</button>
+      </div>
+      <table><thead><tr><th>Pair</th><th className="r">Last</th><th className="r">24h</th><th /></tr></thead><tbody>
+        {syms.map((s) => {
+          const q = quotes[s];
+          return (
+            <tr key={s} className={s === selected ? "sel" : ""} onClick={() => onSelect(s)}>
+              <td>{s.endsWith("USDT") ? s.slice(0, -4) : s}<span className="dim">{s.endsWith("USDT") ? "/USDT" : ""}</span></td>
+              <td className="r">{q ? fmtPrice(q.last) : "..."}</td>
+              <td className={"r " + ((q?.changePct ?? 0) >= 0 ? "up" : "down")}>{q ? `${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}%` : ""}</td>
+              <td className="r"><button className="x" aria-label={"Remove " + s} onClick={(e) => { e.stopPropagation(); update({ ...lists, [active]: syms.filter((x) => x !== s) }); }}>x</button></td>
+            </tr>
+          );
+        })}
+      </tbody></table>
+      {syms.length === 0 && <p className="dim small">Empty list. Add a pair below.</p>}
+      <div className="toolbar"><input aria-label="Add pair" placeholder="Add pair, e.g. LINKUSDT" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} style={{ width: 150 }} /><button onClick={() => void add()}>add</button></div>
+      {msg && <p className="small down">{msg}</p>}
+      <p className="small dim">Saved in this browser only. Order book and trades stream for the six default pairs only.</p>
+    </div>
+  );
+}
