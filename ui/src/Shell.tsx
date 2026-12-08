@@ -5,6 +5,9 @@ import { loadRegistry, searchRegistry, networkLabel, kindLabel, type Registry } 
 import { AssetsView } from "./AssetsView";
 import { AssetProfile } from "./AssetProfile";
 import { useTheme, setTheme } from "./theme";
+import { ExchangesView } from "./ExchangesView";
+import { DexView } from "./DexView";
+import { DefiView } from "./DefiView";
 import { CoverageView } from "./CoverageView";
 
 function useRoute() {
@@ -70,7 +73,10 @@ export function Shell({ children, status }: { children: ReactNode; status: React
       <nav className="mainnav">
         {nav("#/", "F1", "Terminal", route.view === "terminal")}
         {nav("#/assets", "F2", "Assets", route.view === "assets" || route.view === "asset")}
-        {nav("#/coverage", "F3", "Coverage", route.view === "coverage")}
+        {nav("#/exchanges", "F3", "Exchanges", route.view === "exchanges")}
+        {nav("#/dex", "F4", "DEX", route.view === "dex")}
+        {nav("#/defi", "F5", "DeFi", route.view === "defi")}
+        {nav("#/coverage", "F6", "Coverage", route.view === "coverage")}
         <span className="dim small navnote">research only, no trading</span>
         <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
         <span className="navstatus">{status}</span>
@@ -78,6 +84,9 @@ export function Shell({ children, status }: { children: ReactNode; status: React
       <div style={{ display: route.view === "terminal" ? "block" : "none" }}>{children}</div>
       {route.view === "assets" && <AssetsView reg={reg} err={err} />}
       {route.view === "asset" && <AssetProfile key={route.id} id={route.id} reg={reg} />}
+      {route.view === "exchanges" && <ExchangesView />}
+      {route.view === "dex" && <DexView />}
+      {route.view === "defi" && <DefiView />}
       {route.view === "coverage" && <CoverageView reg={reg} err={err} />}
     </div>
   );
