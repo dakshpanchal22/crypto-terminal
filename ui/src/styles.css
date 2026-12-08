@@ -158,6 +158,7 @@ footer { background: #000; border-top: 1px solid var(--line-2); color: var(--dim
 .mainnav a:hover { color: var(--amber-2); }
 .mainnav a.active { color: #000; background: var(--amber); font-weight: 800; }
 .mainnav .fk { opacity: .6; }
+.mainnav { flex-wrap: wrap; }
 .navnote { margin-left: 14px; }
 .navstatus { margin-left: auto; }
 .page { padding: 8px; display: grid; gap: 8px; }
