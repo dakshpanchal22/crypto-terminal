@@ -76,7 +76,7 @@ export function evaluateRules(rules: AlertRule[], ctx: AlertContext, now: number
 /** Fire a browser notification when the user allowed it. Returns whether it did. */
 export function notify(event: AlertEvent): boolean {
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return false;
-  new Notification("Crypto Terminal alert", { body: event.message });
+  new Notification("Krypto Shesha alert", { body: event.message });
   return true;
 }
 
