@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { parseExpiry, parseOptions, expiries, chainFor, putCallRatio, maxPain, atmIv, termStructure, skew10, parseFutures, parseDvol, parseFundingHist } from "./options";
+import { parseRoute } from "./router";
+
+const row = (name: string, o: Record<string, unknown> = {}) => ({ instrument_name: name, mark_iv: 50, bid_price: 0.01, ask_price: 0.02, mark_price: 0.015, open_interest: 10, volume: 1, underlying_price: 100000, ...o });
+const payload = { result: [row("BTC-9DEC26-90000-C", { open_interest: 5 }), row("BTC-9DEC26-90000-P", { open_interest: 1 }), row("BTC-9DEC26-100000-C", { open_interest: 2 }), row("BTC-9DEC26-100000-P", { open_interest: 2 }), row("BTC-9DEC26-110000-C", { open_interest: 1 }), row("BTC-9DEC26-110000-P", { open_interest: 6 }), row("BAD"), row("BTC-XX-1-C"), row("BTC-9DEC26-x-C")] };
+
+describe("options", () => {
+  it("parses expiry at 08:00 UTC and rejects junk", () => {
+    expect(parseExpiry("9DEC26")).toBe(Date.UTC(2026, 11, 9, 8));
+    expect(parseExpiry("29JAN27")).toBe(Date.UTC(2027, 0, 29, 8));
+    expect(parseExpiry("PERPETUAL")).toBeNull();
+    expect(parseExpiry("9XYZ26")).toBeNull();
+  });
+  it("parses options, skips malformed rows, converts to USD", () => {
+    const o = parseOptions(payload);
+    expect(o.length).toBe(6);
+    expect(o[0].markUsd).toBeCloseTo(1500); expect(o[0].bid).toBeCloseTo(1000);
+    expect(parseOptions(null)).toEqual([]);
+    expect(parseOptions({ result: [row("BTC-9DEC26-90000-C", { mark_iv: null })] })[0].markIv).toBeNull();
+  });
+  it("builds chain, put/call ratio, max pain", () => {
+    const o = parseOptions(payload);
+    expect(expiries(o).map((e) => e.tag)).toEqual(["9DEC26"]);
+    const ch = chainFor(o, "9DEC26");
+    expect(ch.map((s) => s.strike)).toEqual([90000, 100000, 110000]);
+    expect(putCallRatio(o)).toBeCloseTo(9 / 8);
+    expect(putCallRatio([])).toBeNull();
+    // payouts: K=90000 -> calls 0, puts 2*10000+6*20000=140000; K=100000 -> calls 5*10000=50000, puts 6*10000=60000 => 110000; K=110000 -> calls 5*20000+2*10000=120000
+    expect(maxPain(ch)).toBe(100000);
+    expect(maxPain([])).toBeNull();
+  });
+  it("atm iv, skew and term structure", () => {
+    const o = parseOptions(payload);
+    const ch = chainFor(o, "9DEC26");
+    expect(atmIv(ch, 100000)).toBe(50);
+    expect(atmIv(ch, null)).toBeNull();
+    expect(skew10(ch, 100000)).toBe(0);
+    expect(skew10(ch, null)).toBeNull();
+    const t = termStructure(o, Date.UTC(2026, 11, 8, 8));
+    expect(t.length).toBe(1); expect(t[0].days).toBeCloseTo(1); expect(t[0].maxPain).toBe(100000);
+    expect(termStructure(o, Date.UTC(2026, 11, 10)).length).toBe(0);
+  });
+  it("parses futures with annualised basis and perp without one", () => {
+    const now = Date.UTC(2026, 11, 8, 8);
+    const f = parseFutures({ result: [{ instrument_name: "BTC-PERPETUAL", mark_price: 100, estimated_delivery_price: 100, open_interest: 5 }, { instrument_name: "BTC-8JAN27", mark_price: 102, estimated_delivery_price: 100, open_interest: 9, volume_usd: 3 }, { instrument_name: "BTC-BAD", mark_price: 1, estimated_delivery_price: 1 }, { instrument_name: "BTC-8JAN27", mark_price: 1, estimated_delivery_price: 0 }] }, now);
+    expect(f.length).toBe(2);
+    expect(f[0].name).toBe("BTC-PERPETUAL"); expect(f[0].basisApr).toBeNull();
+    expect(f[1].basisPct).toBeCloseTo(2); expect(f[1].days).toBeCloseTo(31); expect(f[1].basisApr).toBeCloseTo(2 * 365 / 31);
+  });
+  it("parses dvol and funding history defensively", () => {
+    expect(parseDvol({ result: { data: [[1, 1, 1, 1, 55], ["x"], [2, 1, 1, 1, 60]] } })).toEqual([{ t: 1, v: 55 }, { t: 2, v: 60 }]);
+    expect(parseDvol({ result: [] })).toEqual([]);
+    expect(parseFundingHist({ result: [{ timestamp: 1, interest_8h: 0.0001 }, { timestamp: 2 }] })).toEqual([{ t: 1, rate8h: 0.0001 }]);
+    expect(parseFundingHist(null)).toEqual([]);
+  });
+  it("routes options", () => { expect(parseRoute("#/options")).toEqual({ view: "options" }); });
+});
