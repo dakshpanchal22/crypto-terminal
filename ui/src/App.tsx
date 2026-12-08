@@ -4,7 +4,6 @@ import { SpotPanel } from "./SpotPanel";
 import { RiskPanel } from "./RiskPanel";
 import { NewsPanel } from "./NewsPanel";
 import { ScreenerPanel } from "./ScreenerPanel";
-import { Logo } from "./Logo";
 import { AlertContext } from "./alerts";
 import { AlertsPanel } from "./AlertsPanel";
 import { PaperPanel } from "./PaperPanel";
@@ -16,6 +15,7 @@ import { OrderBook, SignalPanel, TradesTape, Watchlist } from "./Panels";
 import { evaluate } from "./signals";
 import { Candle } from "./types";
 import { fetchCandles, HOSTED } from "./hosted";
+import { createPortal } from "react-dom";
 import { bootStage, canDismiss, dismissBoot, updateBoot } from "./splash";
 import { useEngine } from "./useEngine";
 
@@ -98,14 +98,12 @@ export default function App() {
     };
   }, [live.tickers, live.lastPrice, signal, symbol, funding]);
 
+  const [statusEl, setStatusEl] = useState<HTMLElement | null>(null);
+  useEffect(() => setStatusEl(document.getElementById("nav-status")), []);
+  const statusNode = <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? (HOSTED ? "live: Binance public data" : "engine connected") : HOSTED ? "connecting to Binance public data..." : "engine offline: start it with cargo run"}</span>;
   return (
     <div className="app">
-      <header>
-        <Logo />
-        <span className="tagline">co-powered by Shesha Fintech and AI</span>
-        <span className="dim"> research only, no trading</span>
-        <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? (HOSTED ? "live: Binance public data" : "engine connected") : HOSTED ? "connecting to Binance public data..." : "engine offline: start it with cargo run"}</span>
-      </header>
+      {statusEl && createPortal(statusNode, statusEl)}
       <div className="grid">
         <div className="col-left">
           <Watchlist symbols={SYMBOLS} tickers={live.tickers} selected={symbol} onSelect={setSymbol} />
