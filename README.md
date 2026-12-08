@@ -173,6 +173,17 @@ git commit -m "Describe your change"
 git push
 ```
 
+## How the pieces talk
+
+```text
+Binance public WebSocket --> Rust engine (8787) --> React UI (5173)
+Exchange REST (funding, OI) ------------------------> React UI
+Python modules (terminal/) -> same rules as the UI, for CLI use and tests
+```
+
+Everything is read-only public data. The only "trading" is the fake-money
+paper portfolio, stored in your browser.
+
 ## Code map
 
 ```text
