@@ -172,3 +172,36 @@ footer { background: #000; border-top: 1px solid var(--line-2); color: var(--dim
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 .toolbar input { background: #050505; color: var(--text); border: 1px solid var(--line-2); padding: 5px 8px; font: inherit; }
 @media (max-width: 1000px) { .search { width: 100%; max-width: none; } header { flex-wrap: wrap; } }
+
+/* Phase 2: chart controls, watchlist, panels menu */
+.controls { display: grid; gap: 2px; }
+.controls .toolbar { margin: 2px 0; }
+.chip { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-size: 11px; margin-right: 6px; white-space: nowrap; }
+.chip input { accent-color: var(--amber); }
+.chartwrap { display: flex; flex-direction: column; gap: 2px; }
+.chartnote, .panelabel { padding: 2px 4px; }
+select { background: var(--panel-2); color: var(--amber-2); border: 1px solid var(--line-2); padding: 3px 6px; font: inherit; }
+button.x { padding: 0 6px; text-transform: none; }
+.menu { position: relative; display: inline-block; }
+.menu summary { cursor: pointer; color: var(--amber-2); text-transform: uppercase; font-size: 11px; letter-spacing: .6px; border: 1px solid var(--line-2); padding: 3px 10px; list-style: none; }
+.menubody { position: absolute; right: 0; z-index: 30; background: var(--panel); border: 1px solid var(--amber); padding: 8px; display: grid; gap: 4px; min-width: 190px; }
+.themebtn { margin-left: 12px; }
+
+/* Light theme */
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="light"] {
+  --bg: #f6f2e7; --panel: #ffffff; --panel-2: #faf7ee; --line: #e3dcc7; --line-2: #cfc5aa;
+  --text: #1d1a12; --dim: #6f6753; --amber: #b86500; --amber-2: #8f4f00; --teal: #00796b; --up: #0f9d58; --down: #d93025;
+}
+html[data-theme="light"] header, html[data-theme="light"] footer, html[data-theme="light"] .chart, html[data-theme="light"] input,
+html[data-theme="light"] select, html[data-theme="light"] .search input, html[data-theme="light"] .toolbar input { background: #fff; }
+html[data-theme="light"] .dropdown, html[data-theme="light"] .menubody { background: #fff; }
+html[data-theme="light"] button, html[data-theme="light"] .bt-controls button, html[data-theme="light"] .alert-form button { background: #faf7ee; color: var(--amber-2); border-color: var(--line-2); }
+html[data-theme="light"] button:hover { background: #f0e8d0; }
+html[data-theme="light"] button.active, html[data-theme="light"] .mainnav a.active { background: var(--amber); color: #fff; }
+html[data-theme="light"] tbody tr:hover, html[data-theme="light"] tr.sel, html[data-theme="light"] .dropdown a.hit:hover { background: #f3ecd6; }
+html[data-theme="light"] .warn { background: #fff7e0; color: #5a4300; border-color: var(--line-2); }
+html[data-theme="light"] .desc { color: #3a3527; }
+html[data-theme="light"] header b, html[data-theme="light"] .logo b { color: var(--amber); }
+html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #cfc5aa; }
+html[data-theme="light"] .panel h3 { color: var(--amber); }
