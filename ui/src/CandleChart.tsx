@@ -17,20 +17,20 @@ export function CandleChart({ candles }: { candles: Candle[] }) {
   // Create the chart once.
   useEffect(() => {
     const c = createChart(box.current!, {
-      layout: { background: { color: "transparent" }, textColor: "#b4bddf" },
-      grid: { vertLines: { color: "rgba(255,255,255,0.06)" }, horzLines: { color: "rgba(255,255,255,0.06)" } },
-      timeScale: { timeVisible: true, borderColor: "rgba(255,255,255,0.14)" },
-      rightPriceScale: { borderColor: "rgba(255,255,255,0.14)" },
+      layout: { background: { color: "#07090b" }, textColor: "#9aa4b0" },
+      grid: { vertLines: { color: "#12161b" }, horzLines: { color: "#12161b" } },
+      timeScale: { timeVisible: true, borderColor: "#232a32" },
+      rightPriceScale: { borderColor: "#232a32" },
       autoSize: true,
     });
     chart.current = c;
     const line = (color: string, w = 1) => c.addLineSeries({ color, lineWidth: w as 1 | 2, priceLineVisible: false, lastValueVisible: false });
     series.current = {
-      candle: c.addCandlestickSeries({ upColor: "#34f0b0", downColor: "#ff6b8b", borderVisible: false, wickUpColor: "#34f0b0", wickDownColor: "#ff6b8b" }),
-      e20: line("#8b7cff", 2),
-      e50: line("#3de0ff", 2),
-      bu: line("#5b6794"),
-      bl: line("#5b6794"),
+      candle: c.addCandlestickSeries({ upColor: "#1fd18b", downColor: "#ff4d5e", borderVisible: false, wickUpColor: "#1fd18b", wickDownColor: "#ff4d5e" }),
+      e20: line("#6cb6ff", 2),
+      e50: line("#e6ebf0", 1),
+      bu: line("#4a5460"),
+      bl: line("#4a5460"),
     };
     return () => c.remove();
   }, []);
