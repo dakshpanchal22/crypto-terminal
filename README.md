@@ -17,6 +17,7 @@ A research terminal for crypto markets, with a Rust data engine and a React mult
 - A backtester (browser panel + Python CLI) that replays the rules on history with fees, slippage and a walk-forward check
 - A derivatives panel: funding rates and open interest across Binance, OKX, Bitget and Bybit (venues that block your region show "unavailable", the rest still work)
 - Alerts: price, 24h move, funding and signal rules, checked locally and edge-triggered (fire once per crossing), with optional browser notifications
+- News: latest headlines from CoinDesk, Cointelegraph and Decrypt, filterable to the selected coin. Headlines only, no sentiment score
 - Risk tools: position-size calculator (risk a fixed % of equity, fees included) and exposure of the paper account. Math only, not advice
 - Spot comparison: the same coin on OKX, Gate, Bitget, Kraken and Coinbase, with best bid/ask and a plain-English read. Ignores fees and transfer time
 - Liquidations: forced closes of leveraged longs and shorts on OKX and Gate (1h/4h/24h totals, plain-English read). Venues only return their latest events, so long windows can be partial
@@ -151,6 +152,13 @@ sell/short at the live price with 10 bps fee and 5 bps slippage, no leverage.
 It is stored in your browser only and cannot place real orders.
 Python version: `terminal/paper.py`.
 
+### News
+
+The News panel lists recent headlines and can filter to the coin you are viewing.
+Browsers cannot read these RSS feeds directly, so the UI goes through the free rss2json.com converter
+(a third party with rate limits). The command line reads the RSS directly: `python -m terminal.news BTCUSDT` (or `ALL`).
+There is no sentiment score on purpose.
+
 ### Risk tools
 
 The Risk panel answers "how much can I buy if I only want to lose 1% when my stop hits?".
@@ -228,6 +236,8 @@ ui/src/derivatives.ts  TypeScript: funding + open interest per venue
 ui/src/DerivativesPanel.tsx React: derivatives panel (right column)
 ui/src/paper.ts        TypeScript: paper portfolio engine
 ui/src/PaperPanel.tsx  React: paper trading panel
+ui/src/news.ts TypeScript: RSS headlines, merge, coin filter
+ui/src/NewsPanel.tsx React: news panel
 ui/src/risk.ts TypeScript: position sizing and exposure
 ui/src/RiskPanel.tsx React: risk panel
 ui/src/spot.ts TypeScript: spot quotes and comparison
@@ -243,6 +253,7 @@ terminal/signals.py    explainable rule-based signals
 terminal/backtester.py Python backtester with a command-line report
 terminal/derivatives.py Funding rates and open interest across venues
 terminal/paper.py      Paper trading engine (fake money)
+terminal/news.py News headlines (RSS)
 terminal/risk.py Position sizing and exposure
 terminal/spot.py Spot comparison (5 venues)
 terminal/liquidations.py Liquidations (OKX + Gate)
