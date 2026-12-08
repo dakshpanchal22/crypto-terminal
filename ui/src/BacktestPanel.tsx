@@ -20,7 +20,7 @@ function EquityCurve({ equity }: { equity: number[] }) {
   const up = equity[equity.length - 1] >= equity[0];
   return (
     <svg width={w} height={h} className="equity">
-      <polyline points={points} fill="none" stroke={up ? "#2ee6a6" : "#ff5d7a"} strokeWidth="1.5" />
+      <polyline points={points} fill="none" stroke={up ? "#1fd18b" : "#ff4d4e"} strokeWidth="1.5" />
       <line x1="0" x2={w} y1={h - 3 - ((1 - min) / span) * (h - 6)} y2={h - 3 - ((1 - min) / span) * (h - 6)} stroke="#555" strokeDasharray="3 3" strokeWidth="0.7" />
     </svg>
   );
