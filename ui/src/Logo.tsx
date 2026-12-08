@@ -4,7 +4,7 @@ const MARK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4
 export function Logo() {
   return (
     <span className="logo">
-      <img src={MARK} alt="" width={30} height={30} className="logo-mark" />
+      <img src={MARK} alt="" width={40} height={40} className="logo-mark" />
       <b>KRYPTO SHESHA</b>
     </span>
   );
