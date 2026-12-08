@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Depth, ENGINE_WS, Ticker, Trade } from "./types";
+import { HOSTED, streamUrl } from "./hosted";
 
 export interface EngineData {
   connected: boolean;
@@ -29,7 +30,7 @@ export function useEngine(symbol: string): EngineData {
     let retry: ReturnType<typeof setTimeout>;
 
     const connect = () => {
-      ws = new WebSocket(ENGINE_WS);
+      ws = new WebSocket(HOSTED ? streamUrl() : ENGINE_WS);
       ws.onopen = () => (connected.current = true);
       ws.onclose = () => {
         connected.current = false;
