@@ -48,6 +48,13 @@ The Rust engine is the "data pipe": it keeps one connection to Binance and share
 
 ## Run terminal v2 on Linux
 
+### Live site (free hosting)
+
+The UI is deployed on GitHub Pages from `.github/workflows/pages.yml` on every push to main, after tsc and the tests pass.
+The hosted site has no local engine, so the browser reads Binance's public market data directly
+(`data-api.binance.vision` and `data-stream.binance.vision`). Public data only, no keys, no orders.
+Paper trading, alerts and portfolio data live in your own browser storage. Running locally with the Rust engine still works as below.
+
 ### 1. Install system packages (Debian/Ubuntu)
 
 ```bash
