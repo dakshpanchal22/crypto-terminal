@@ -3,7 +3,8 @@
 
 import { useState } from "react";
 import { runBacktest, walkForward, BacktestResult, FoldResult } from "./backtest";
-import { Candle, ENGINE_HTTP } from "./types";
+import { Candle } from "./types";
+import { fetchCandles } from "./hosted";
 
 const fmt = (n: number, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : "-");
 
@@ -39,8 +40,7 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
     setBusy(true);
     setStatus("Loading candles...");
     setResult(null);
-    fetch(`${ENGINE_HTTP}/api/candles?symbol=${symbol}&interval=${interval}&limit=1000`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`engine answered ${r.status}`))))
+    fetchCandles(symbol, interval, 1000)
       .then((c: Candle[]) => {
         const opts = { feeBps, slippageBps, longOnly };
         setResult(runBacktest(c, opts));
