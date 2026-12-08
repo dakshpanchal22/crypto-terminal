@@ -141,3 +141,36 @@ export function parseFundingHist(j: any): { t: number; rate8h: number }[] {
 }
 
 export const spotOf = (o: Opt[]): number | null => o.find((x) => x.underlying !== null)?.underlying ?? null;
+
+// ---- Greeks and smile ----
+const SQRT2PI = Math.sqrt(2 * Math.PI);
+const pdf = (x: number) => Math.exp(-0.5 * x * x) / SQRT2PI;
+/** Standard normal CDF, Abramowitz and Stegun 7.1.26 (error under 1.5e-7). */
+export function normCdf(x: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = pdf(x);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return x >= 0 ? 1 - p : p;
+}
+
+export interface Greeks { delta: number; gamma: number; vegaPer1: number; thetaPerDay: number }
+/** Black-Scholes greeks with zero interest rate, computed here from Deribit's mark IV (not Deribit's own greeks).
+ *  vega is per 1 vol point, theta per calendar day. Returns null for inputs that make the model meaningless. */
+export function bsGreeks(spot: number, strike: number, days: number, ivPct: number, type: "C" | "P"): Greeks | null {
+  if (!(spot > 0) || !(strike > 0) || !(ivPct > 0) || !(days >= 0.25)) return null;
+  const T = days / 365, s = ivPct / 100, sq = Math.sqrt(T);
+  const d1 = (Math.log(spot / strike) + 0.5 * s * s * T) / (s * sq);
+  return { delta: type === "C" ? normCdf(d1) : normCdf(d1) - 1, gamma: pdf(d1) / (spot * s * sq), vegaPer1: (spot * pdf(d1) * sq) / 100, thetaPerDay: (-spot * pdf(d1) * s) / (2 * sq) / 365 };
+}
+
+/** Out-of-the-money IV by strike (puts below spot, calls at or above), the usual way to draw a smile. */
+export function smilePoints(chain: Strike[], spot: number | null, bandPct = 25): { strike: number; iv: number }[] {
+  if (spot === null) return [];
+  const out: { strike: number; iv: number }[] = [];
+  for (const s of chain) {
+    if (Math.abs(s.strike / spot - 1) * 100 > bandPct) continue;
+    const o = s.strike < spot ? s.put : s.call;
+    if (o && o.markIv && o.markIv > 0) out.push({ strike: s.strike, iv: o.markIv });
+  }
+  return out;
+}
