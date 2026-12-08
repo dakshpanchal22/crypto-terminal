@@ -1,0 +1,56 @@
+import { useState } from "react";
+import { CHART_TYPES, cleanPair, isPair, type ChartType } from "./chartTools";
+import { IND_LABELS, PANELS, upsertWorkspace, type Indicators, type PanelId, type PanelState, type Workspace } from "./workspace";
+
+const PANEL_LABELS: Record<PanelId, string> = { watchlist: "Watchlist", signal: "Signal", alerts: "Alerts", paper: "Paper (fake money)", orderbook: "Order book", trades: "Trades", derivatives: "Derivatives", liquidations: "Liquidations", spot: "Spot", news: "News", screener: "Screener", risk: "Risk" };
+
+type Props = {
+  chartType: ChartType; setChartType: (t: ChartType) => void;
+  ind: Indicators; setInd: (i: Indicators) => void;
+  compare: string | null; setCompare: (s: string | null) => void;
+  panels: PanelState; setPanels: (p: PanelState) => void;
+  workspaces: Workspace[]; setWorkspaces: (w: Workspace[]) => void;
+  current: () => Workspace; apply: (w: Workspace) => void;
+};
+
+export function ChartControls(p: Props) {
+  const [cmp, setCmp] = useState("");
+  const [cmpErr, setCmpErr] = useState<string | null>(null);
+  const [sel, setSel] = useState("");
+  const [name, setName] = useState("");
+
+  async function setCompare() {
+    const s = cleanPair(cmp);
+    if (!isPair(s)) { setCmpErr("Use a pair like ETHUSDT."); return; }
+    setCmpErr(null); p.setCompare(s); setCmp("");
+  }
+  return (
+    <div className="controls">
+      <div className="toolbar">
+        <span className="dim small">Type</span>
+        {CHART_TYPES.map((c) => <button key={c.id} className={p.chartType === c.id ? "active" : ""} onClick={() => p.setChartType(c.id)}>{c.label}</button>)}
+        <span className="dim small" style={{ marginLeft: 10 }}>Compare</span>
+        {p.compare ? <button className="active" onClick={() => p.setCompare(null)} title="Clear comparison">{p.compare} x</button> : (
+          <><input aria-label="Compare with pair" placeholder="ETHUSDT" value={cmp} onChange={(e) => setCmp(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void setCompare()} style={{ width: 90 }} /><button onClick={() => void setCompare()}>go</button></>
+        )}
+        {cmpErr && <span className="down small">{cmpErr}</span>}
+      </div>
+      <div className="toolbar">
+        <span className="dim small">Indicators</span>
+        {(Object.keys(IND_LABELS) as (keyof Indicators)[]).map((k) => <label key={k} className="chip"><input type="checkbox" checked={p.ind[k]} onChange={(e) => p.setInd({ ...p.ind, [k]: e.target.checked })} />{IND_LABELS[k]}</label>)}
+      </div>
+      <div className="toolbar">
+        <span className="dim small">Workspace</span>
+        <select aria-label="Saved workspaces" value={sel} onChange={(e) => { setSel(e.target.value); const w = p.workspaces.find((x) => x.name === e.target.value); if (w) p.apply(w); }}>
+          <option value="">(none selected)</option>{p.workspaces.map((w) => <option key={w.name}>{w.name}</option>)}
+        </select>
+        <input aria-label="Workspace name" placeholder="name" value={name} onChange={(e) => setName(e.target.value)} style={{ width: 110 }} />
+        <button onClick={() => { const n = (name || sel).trim(); if (!n) return; p.setWorkspaces(upsertWorkspace(p.workspaces, { ...p.current(), name: n })); setSel(n); setName(""); }}>save</button>
+        <button disabled={!sel} onClick={() => { p.setWorkspaces(p.workspaces.filter((w) => w.name !== sel)); setSel(""); }}>delete</button>
+        <details className="menu"><summary>Panels</summary>
+          <div className="menubody">{PANELS.map((id) => <label key={id} className="chip"><input type="checkbox" checked={p.panels[id]} onChange={(e) => p.setPanels({ ...p.panels, [id]: e.target.checked })} />{PANEL_LABELS[id]}</label>)}</div>
+        </details>
+      </div>
+    </div>
+  );
+}
