@@ -30,6 +30,8 @@ jobs:
         working-directory: ui
       - run: npx vite-node scripts/build-registry.ts
         working-directory: ui
+      - run: npx vite-node scripts/build-defi.ts
+        working-directory: ui
       - run: npx vite build
         working-directory: ui
         env:
