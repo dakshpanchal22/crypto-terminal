@@ -16,6 +16,7 @@ import { OrderBook, SignalPanel, TradesTape, Watchlist } from "./Panels";
 import { evaluate } from "./signals";
 import { Candle } from "./types";
 import { fetchCandles, HOSTED } from "./hosted";
+import { bootStage, canDismiss, dismissBoot, updateBoot } from "./splash";
 import { useEngine } from "./useEngine";
 
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"]; // keep in sync with engine/src/binance.rs
@@ -64,6 +65,24 @@ export default function App() {
     const p = live.lastPrice;
     return [...history.slice(0, -1), { ...last, close: p, high: Math.max(last.high, p), low: Math.min(last.low, p) }];
   }, [history, live.lastPrice]);
+
+  // Splash screen: follow real readiness, then fade out.
+  const ready = live.connected && history.length > 0;
+  useEffect(() => {
+    updateBoot(bootStage(live.connected, history.length > 0));
+  }, [live.connected, history.length]);
+  useEffect(() => {
+    const tick = () => {
+      if (canDismiss(performance.now(), ready)) {
+        dismissBoot();
+        return true;
+      }
+      return false;
+    };
+    if (tick()) return;
+    const t = setInterval(() => tick() && clearInterval(t), 100);
+    return () => clearInterval(t);
+  }, [ready]);
 
   const signal = useMemo(() => evaluate(candles.map((c) => c.close)), [candles]);
 
