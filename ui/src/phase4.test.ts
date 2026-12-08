@@ -56,3 +56,34 @@ describe("options", () => {
   });
   it("routes options", () => { expect(parseRoute("#/options")).toEqual({ view: "options" }); });
 });
+
+import { normCdf, bsGreeks, smilePoints } from "./options";
+describe("greeks and smile", () => {
+  it("normal cdf matches known values", () => {
+    expect(normCdf(0)).toBeCloseTo(0.5, 6); expect(normCdf(1.96)).toBeCloseTo(0.975, 3); expect(normCdf(-1)).toBeCloseTo(0.158655, 5);
+  });
+  it("ATM greeks match Black-Scholes closed form", () => {
+    // S=K=100, 365 days, 20% vol, r=0: d1=0.1, delta=N(0.1)=0.5398, gamma=phi(0.1)/(100*0.2)=0.019848, vega=100*phi(0.1)/100=0.39695
+    const c = bsGreeks(100, 100, 365, 20, "C")!, p = bsGreeks(100, 100, 365, 20, "P")!;
+    expect(c.delta).toBeCloseTo(0.5398, 3); expect(p.delta).toBeCloseTo(-0.4602, 3);
+    expect(c.gamma).toBeCloseTo(0.019848, 4); expect(c.vegaPer1).toBeCloseTo(0.39695, 4);
+    expect(c.thetaPerDay).toBeCloseTo(-(100 * 0.396953 * 0.2) / 2 / 365, 4);
+    expect(c.delta - p.delta).toBeCloseTo(1, 9);
+  });
+  it("refuses meaningless inputs", () => {
+    expect(bsGreeks(100, 100, 0.1, 20, "C")).toBeNull(); expect(bsGreeks(100, 100, 30, 0, "C")).toBeNull(); expect(bsGreeks(0, 100, 30, 20, "C")).toBeNull();
+  });
+  it("smile uses OTM options inside the band", () => {
+    const o = parseOptions({ result: [row("BTC-9DEC26-90000-C", { mark_iv: 99 }), row("BTC-9DEC26-90000-P", { mark_iv: 60 }), row("BTC-9DEC26-110000-C", { mark_iv: 55 }), row("BTC-9DEC26-110000-P", { mark_iv: 99 }), row("BTC-9DEC26-200000-C", { mark_iv: 70 })] });
+    expect(smilePoints(chainFor(o, "9DEC26"), 100000)).toEqual([{ strike: 90000, iv: 60 }, { strike: 110000, iv: 55 }]);
+    expect(smilePoints([], null)).toEqual([]);
+  });
+});
+
+import { SOURCES } from "./sources";
+describe("sources table", () => {
+  it("covers the nav screens F1 to F7 with a limit stated for each", () => {
+    expect(new Set(SOURCES.map((r) => r.key))).toEqual(new Set(["F1", "F2", "F3", "F4", "F5", "F6", "F7"]));
+    for (const r of SOURCES) { expect(r.limits.length).toBeGreaterThan(10); expect(r.source.length).toBeGreaterThan(3); }
+  });
+});
