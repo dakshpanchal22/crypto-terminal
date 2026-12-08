@@ -17,6 +17,7 @@ A research terminal for crypto markets, with a Rust data engine and a React mult
 - A backtester (browser panel + Python CLI) that replays the rules on history with fees, slippage and a walk-forward check
 - A derivatives panel: funding rates and open interest across Binance, OKX, Bitget and Bybit (venues that block your region show "unavailable", the rest still work)
 - Alerts: price, 24h move, funding and signal rules, checked locally and edge-triggered (fire once per crossing), with optional browser notifications
+- Liquidations: forced closes of leveraged longs and shorts on OKX and Gate (1h/4h/24h totals, plain-English read). Venues only return their latest events, so long windows can be partial
 - Paper trading: fake-money portfolio (long/short, fees, slippage, PnL). Simulated only, never sends real orders
 - Binance symbols and candle intervals from 1 minute to 1 day
 
@@ -148,6 +149,13 @@ sell/short at the live price with 10 bps fee and 5 bps slippage, no leverage.
 It is stored in your browser only and cannot place real orders.
 Python version: `terminal/paper.py`.
 
+### Liquidations
+
+The Liquidations panel (right column) sums forced closes on OKX and Gate.
+Longs liquidated means a flush down, shorts liquidated means a squeeze up.
+Binance and Bybit are not used because they block many regions.
+Command line: `python -m terminal.liquidations BTCUSDT`
+
 ### Settings you may want to change
 
 - Engine port: `PORT=9000 cargo run --release`. Then start the UI with `VITE_ENGINE_HTTP=http://127.0.0.1:9000 VITE_ENGINE_WS=ws://127.0.0.1:9000/ws npm run dev`.
@@ -205,6 +213,8 @@ ui/src/derivatives.ts  TypeScript: funding + open interest per venue
 ui/src/DerivativesPanel.tsx React: derivatives panel (right column)
 ui/src/paper.ts        TypeScript: paper portfolio engine
 ui/src/PaperPanel.tsx  React: paper trading panel
+ui/src/liquidations.ts TypeScript: liquidation parsing and summary
+ui/src/LiquidationsPanel.tsx React: liquidations panel
 ui/src/alerts.ts       TypeScript: edge-triggered alert engine
 ui/src/AlertsPanel.tsx React: alerts panel (left column)
 app.py                 Streamlit user interface
@@ -214,6 +224,7 @@ terminal/signals.py    explainable rule-based signals
 terminal/backtester.py Python backtester with a command-line report
 terminal/derivatives.py Funding rates and open interest across venues
 terminal/paper.py      Paper trading engine (fake money)
+terminal/liquidations.py Liquidations (OKX + Gate)
 terminal/alerts.py     Alert rule engine with a one-shot CLI
 terminal/charts.py     Plotly charts
 tests/                 automated pytest checks
