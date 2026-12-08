@@ -1,0 +1,44 @@
+// Runs in CI before the site build (npx vite-node scripts/build-registry.ts).
+// Fetches public provider lists, builds a compact snapshot, writes public/data/registry.json.
+// Never fabricates data: when a provider fails the failure is recorded in the snapshot.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { buildWire, CgCoin, PaprikaCoin } from "../src/registryBuild";
+import type { SourceStatus } from "../src/registry";
+
+async function get(url: string): Promise<{ data: unknown; ms: number }> {
+  const t0 = Date.now();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await fetch(url, { headers: { accept: "application/json", "user-agent": "krypto-shesha-registry-build" } });
+    if (r.ok) return { data: await r.json(), ms: Date.now() - t0 };
+    if (r.status === 429 && attempt < 2) { await new Promise((s) => setTimeout(s, 20000)); continue; }
+    throw new Error(`HTTP ${r.status}`);
+  }
+  throw new Error("unreachable");
+}
+
+async function main() {
+  const now = new Date().toISOString();
+  const sources: SourceStatus[] = [];
+  let cg: CgCoin[] = [];
+  let paprika: PaprikaCoin[] | null = null;
+  try {
+    const { data, ms } = await get("https://api.coingecko.com/api/v3/coins/list?include_platform=true");
+    cg = Array.isArray(data) ? (data as CgCoin[]) : [];
+    sources.push({ id: "coingecko", ok: cg.length > 0, count: cg.length, ms, fetchedAt: now });
+  } catch (e) {
+    sources.push({ id: "coingecko", ok: false, count: 0, ms: 0, fetchedAt: now, error: String(e) });
+  }
+  try {
+    const { data, ms } = await get("https://api.coinpaprika.com/v1/coins");
+    paprika = Array.isArray(data) ? (data as PaprikaCoin[]) : null;
+    sources.push({ id: "coinpaprika", ok: !!paprika, count: paprika?.length ?? 0, ms, fetchedAt: now });
+  } catch (e) {
+    sources.push({ id: "coinpaprika", ok: false, count: 0, ms: 0, fetchedAt: now, error: String(e) });
+  }
+  const wire = buildWire(cg, paprika, sources, now);
+  mkdirSync("public/data", { recursive: true });
+  writeFileSync("public/data/registry.json", JSON.stringify(wire));
+  console.log(`registry: ${wire.assets.length} assets, sources:`, JSON.stringify(sources));
+  if (wire.assets.length === 0) console.warn("registry is EMPTY: the app will show 'snapshot has no assets'.");
+}
+main().catch((e) => { console.error(e); process.exit(0); }); // never fail the deploy; the app reports an empty registry
