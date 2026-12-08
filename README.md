@@ -1,4 +1,8 @@
-# Crypto Terminal
+# Krypto Shesha
+
+**Co-powered by Shesha Fintech and AI.**
+
+Krypto Shesha is a crypto research terminal: live markets, derivatives, backtesting, alerts and paper trading in one screen. (The GitHub repo is still named `crypto-terminal`.)
 
 A research terminal for crypto markets, with a Rust data engine and a React multi-panel screen (plus the original Python/Streamlit version). It reads public Binance market data without an API key, plots candles and indicators, and explains its simple rule-based signals.
 
