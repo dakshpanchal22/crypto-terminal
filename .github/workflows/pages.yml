@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *" # daily: refresh the asset registry snapshot
 permissions:
   contents: read
   pages: write
@@ -25,6 +27,8 @@ jobs:
       - run: npx tsc --noEmit
         working-directory: ui
       - run: npx vitest run
+        working-directory: ui
+      - run: npx vite-node scripts/build-registry.ts
         working-directory: ui
       - run: npx vite build
         working-directory: ui
