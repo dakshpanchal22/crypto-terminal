@@ -50,7 +50,16 @@ export function toProfileView(raw: unknown): ProfileView | null {
 
 export type SectionStatus = "available" | "partial" | "unavailable";
 export type Section = { n: number; title: string; status: SectionStatus; source: string; note: string };
-export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean };
+export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null };
+
+/** Headlines that mention the asset by full name (whole word) or by an upper-case ticker of 3+ letters. Short or common tickers are not matched alone. */
+export function headlinesFor<T extends { title: string }>(items: T[], name: string, symbol: string): T[] {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nameRe = name.length >= 3 ? new RegExp(`(^|[^A-Za-z0-9])${esc(name)}([^A-Za-z0-9]|$)`, "i") : null;
+  const sym = symbol.toUpperCase();
+  const symRe = sym.length >= 3 ? new RegExp(`(^|[^A-Za-z0-9])${esc(sym)}([^A-Za-z0-9]|$)`) : null;
+  return items.filter((h) => (nameRe && nameRe.test(h.title)) || (symRe && symRe.test(h.title)));
+}
 
 /** The 16 sections the spec asks for, each with an honest status. Pure, so it is tested. */
 export function profileSections(c: SectionCtx): Section[] {
@@ -63,7 +72,7 @@ export function profileSections(c: SectionCtx): Section[] {
     S(2, "Market data", have(hasMarket), "CoinGecko", hasMarket ? "Aggregated by the provider, not independently verified." : "No market data returned."),
     S(3, "Price history", have(c.priceHistoryPoints > 1), "CoinGecko", c.priceHistoryPoints > 1 ? `${c.priceHistoryPoints} daily points, provider-aggregated.` : "No price history returned."),
     S(4, "Chart", have(c.priceHistoryPoints > 1, false), "CoinGecko", "Line chart of provider price history. Not exchange candles."),
-    S(5, "Exchanges", "unavailable", "none", "Per-exchange listings are not built yet (planned)."),
+    S(5, "Exchanges", "unavailable", "none", "Per-asset listings are not built. Cross-exchange prices for a pair are on the Exchanges tab."),
     S(6, "DEX pools", c.poolCount === null ? "unavailable" : c.poolCount > 0 ? "available" : "partial", "GeckoTerminal", c.poolCount === null ? (c.poolsTried ? "Pool lookup failed or the network is not covered." : "Needs a contract address on a supported network.") : c.poolCount > 0 ? `${c.poolCount} pools found.` : "No pools found for this contract."),
     S(7, "Supply information", have(!!p && (p.supply.circulating !== null || p.supply.total !== null), false), "CoinGecko", ""),
     S(8, "Holder distribution", "unavailable", "none", "Needs an on-chain indexer. Not built."),
@@ -71,7 +80,7 @@ export function profileSections(c: SectionCtx): Section[] {
     S(10, "Token contract", have(!!p && p.platforms.length > 0), "CoinGecko", p && p.platforms.length ? "Addresses only. Permissions, proxy and mint checks are not built." : "No contract address (native coin or unknown)."),
     S(11, "Network information", have(!!p && p.platforms.length > 0, false), "CoinGecko", "Network ids only."),
     S(12, "Historical events", "unavailable", "none", "Not built."),
-    S(13, "News", "unavailable", "none", "Per-asset news is not built."),
+    S(13, "News", c.newsCount == null ? "unavailable" : c.newsCount > 0 ? "available" : "partial", "CoinDesk, Cointelegraph, Decrypt via rss2json", c.newsCount == null ? "Feeds could not be loaded." : c.newsCount > 0 ? `${c.newsCount} recent headlines mention this asset by name or ticker. Headlines only, no sentiment.` : "No recent headlines mention this asset."),
     S(14, "Protocol relationships", "unavailable", "none", "Not built."),
     S(15, "Data quality", "partial", "Krypto Shesha", "Shows fetch time and source. No cross-source reconciliation yet."),
     S(16, "Source attribution", "available", "Krypto Shesha", "Listed below."),
