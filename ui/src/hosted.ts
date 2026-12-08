@@ -13,9 +13,10 @@ const STREAM = "wss://data-stream.binance.vision";
 export const INTERVAL_OK = new Set(["1m", "5m", "15m", "1h", "4h", "1d"]);
 
 /** Same streams the engine subscribes to: miniTicker + trade + top-20 book per symbol. */
-export function streamUrl(symbols: string[] = HOSTED_SYMBOLS): string {
+export function streamUrl(symbols: string[] = HOSTED_SYMBOLS, extra: string | null = null): string {
   const parts: string[] = [];
-  for (const s of symbols) {
+  const all = extra && /^[A-Z0-9]{5,20}$/.test(extra) && !symbols.includes(extra) ? [...symbols, extra] : symbols;
+  for (const s of all) {
     const l = s.toLowerCase();
     parts.push(`${l}@miniTicker`, `${l}@trade`, `${l}@depth20@1000ms`);
   }
