@@ -7,7 +7,7 @@ Each module goes in `terminal/` and gets its own tests in `tests/`.
 2. **Multi-exchange data**: add Coinbase and Kraken, compare prices, spot arbitrage gaps.
 3. **Order book and trades**: depth chart, big-trade tape, buy/sell pressure.
 4. **Derivatives data**: PARTIALLY DONE (terminal/derivatives.py, ui/src/derivatives.ts + panel).
-   Funding rates and open interest across Binance, OKX, Bitget and Bybit. Liquidations still to do.
+   Funding rates and open interest across Binance, OKX, Bitget and Bybit. Liquidations: DONE (OKX + Gate).
 5. **Alerts**: PARTIALLY DONE (terminal/alerts.py, ui/src/alerts.ts + panel).
    Price, 24h move, funding and signal rules, edge-triggered, browser notifications.
    External delivery (Telegram/email) still to do.
