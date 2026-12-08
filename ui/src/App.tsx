@@ -14,7 +14,8 @@ import { CandleChart } from "./CandleChart";
 import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook, SignalPanel, TradesTape, Watchlist } from "./Panels";
 import { evaluate } from "./signals";
-import { Candle, ENGINE_HTTP } from "./types";
+import { Candle } from "./types";
+import { fetchCandles, HOSTED } from "./hosted";
 import { useEngine } from "./useEngine";
 
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"]; // keep in sync with engine/src/binance.rs
@@ -41,14 +42,12 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    fetch(`${ENGINE_HTTP}/api/candles?symbol=${symbol}&interval=${interval}&limit=300`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`engine answered ${r.status}`))))
+    fetchCandles(symbol, interval, 300)
       .then((c: Candle[]) => !cancelled && setHistory(c))
       .catch((e) => !cancelled && setError(String(e)));
     // Refresh every 20 seconds so new candles appear.
     const t = setInterval(() => {
-      fetch(`${ENGINE_HTTP}/api/candles?symbol=${symbol}&interval=${interval}&limit=300`)
-        .then((r) => r.json())
+      fetchCandles(symbol, interval, 300)
         .then((c: Candle[]) => !cancelled && setHistory(c))
         .catch(() => {});
     }, 20000);
@@ -86,7 +85,7 @@ export default function App() {
         <Logo />
         <span className="tagline">co-powered by Shesha Fintech and AI</span>
         <span className="dim"> research only, no trading</span>
-        <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? "engine connected" : "engine offline: start it with cargo run"}</span>
+        <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? (HOSTED ? "live: Binance public data" : "engine connected") : HOSTED ? "connecting to Binance public data..." : "engine offline: start it with cargo run"}</span>
       </header>
       <div className="grid">
         <div className="col-left">
