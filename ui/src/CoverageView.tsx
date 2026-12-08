@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { registryStats, type Registry } from "./registry";
+import { SOURCES, MODE_LABEL } from "./sources";
 import { PROVIDERS, ping, classifyHealth, appendPing, summarize, loadHistory, saveHistory, ageLabel, type PingResult } from "./providers";
 
 export function CoverageView({ reg, err }: { reg: Registry | null; err: string | null }) {
@@ -63,6 +64,13 @@ export function CoverageView({ reg, err }: { reg: Registry | null; err: string |
           })}
         </tbody></table>
         <p className="small dim">Health history is kept in this browser only (last 30 checks). A provider that is down here may be fine elsewhere, and the reverse. CoinGecko without a key rate limits quickly, so it can show rate-limited under normal use.</p>
+      </div>
+      <div className="panel">
+        <h3>Data sources by screen <small>where the numbers come from, how fresh they are, what they cannot do</small></h3>
+        <table><thead><tr><th>Screen</th><th>Source</th><th>Mode</th><th>Freshness</th><th>Limits</th></tr></thead><tbody>
+          {SOURCES.map((r) => <tr key={r.screen}><td>{r.key} {r.screen}</td><td className="small">{r.source}</td><td>{MODE_LABEL[r.mode]}</td><td className="dim small">{r.fresh}</td><td className="dim small">{r.limits}</td></tr>)}
+        </tbody></table>
+        <p className="small dim">Not built: wallet and transaction search, holder and on-chain data, stored history, order-book depth beyond what venues stream, any trading. This list is written by hand and describes the build, not live status.</p>
       </div>
     </div>
   );
