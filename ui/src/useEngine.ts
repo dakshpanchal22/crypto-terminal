@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Depth, ENGINE_WS, Ticker, Trade } from "./types";
-import { HOSTED, streamUrl } from "./hosted";
+import { HOSTED, HOSTED_SYMBOLS, streamUrl } from "./hosted";
 
 export interface EngineData {
   connected: boolean;
@@ -23,6 +23,8 @@ export function useEngine(symbol: string): EngineData {
 
   const [data, setData] = useState<EngineData>({ connected: false, tickers: {}, depth: null, trades: [], lastPrice: null });
   const connected = useRef(false);
+  // Hosted mode streams six pairs; a custom pair selected elsewhere gets its own book and trades via an extra stream.
+  const extra = HOSTED && !HOSTED_SYMBOLS.includes(symbol) ? symbol : null;
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -30,7 +32,7 @@ export function useEngine(symbol: string): EngineData {
     let retry: ReturnType<typeof setTimeout>;
 
     const connect = () => {
-      ws = new WebSocket(HOSTED ? streamUrl() : ENGINE_WS);
+      ws = new WebSocket(HOSTED ? streamUrl(HOSTED_SYMBOLS, extra) : ENGINE_WS);
       ws.onopen = () => (connected.current = true);
       ws.onclose = () => {
         connected.current = false;
@@ -76,7 +78,7 @@ export function useEngine(symbol: string): EngineData {
       clearInterval(flush);
       ws?.close();
     };
-  }, []);
+  }, [extra]);
 
   return data;
 }
