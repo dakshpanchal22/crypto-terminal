@@ -83,3 +83,7 @@ footer { padding: 4px 14px; border-top: 1px solid #27323d; }
 .news-list li { margin-bottom: 6px; }
 .news-list a { color: #9cc4ff; text-decoration: none; }
 .news-list a:hover { text-decoration: underline; }
+.screener-presets { flex-wrap: wrap; margin: 6px 0; }
+.heatmap { display: flex; flex-wrap: wrap; gap: 3px; margin: 8px 0; }
+.heat-tile { min-width: 48px; min-height: 44px; padding: 4px 6px; border-radius: 3px; color: #fff; display: flex; flex-direction: column; justify-content: center; font-size: 11px; }
+.heat-tile b { font-size: 12px; }
