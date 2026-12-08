@@ -136,3 +136,49 @@ input, select, .bt-controls input[type="number"], .alert-form select, .alert-for
 footer { border-top: 1px solid var(--line); color: var(--dim); background: rgba(14,20,36,.7); }
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 6px; } ::-webkit-scrollbar-track { background: transparent; }
 @media (max-width: 1000px) { header b, .logo b { font-size: 20px; letter-spacing: 3px; } .logo-mark { width: 32px; height: 32px; } .grid { height: auto; } }
+
+/* ===== Theme v2: dark glassmorphism ("Midnight Glass") =====
+   Dark base with soft colour orbs (plain gradients, cheap to paint), frosted translucent
+   panels with backdrop blur, thin light borders and a soft inner glow. */
+:root {
+  --bg: #05060e; --glass: rgba(255,255,255,.055); --glass-strong: rgba(255,255,255,.085);
+  --glass-line: rgba(255,255,255,.12); --glass-line-soft: rgba(255,255,255,.07);
+  --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.16);
+  --text: #eef1ff; --dim: #9aa3c7; --accent: #9d8cff; --accent-2: #4de3ff;
+}
+html { background: var(--bg); }
+body { background: transparent; position: relative; min-height: 100vh; }
+#root { position: relative; z-index: 0; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(520px 520px at 12% 8%, rgba(124,92,255,.38), transparent 70%),
+    radial-gradient(620px 620px at 88% 12%, rgba(0,200,255,.26), transparent 70%),
+    radial-gradient(560px 560px at 70% 95%, rgba(255,70,150,.20), transparent 70%),
+    radial-gradient(480px 480px at 6% 90%, rgba(245,185,66,.16), transparent 70%); }
+header { background: rgba(255,255,255,.045); border-bottom: 1px solid var(--glass-line); -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); }
+header::after { opacity: .55; }
+.panel { background: linear-gradient(145deg, rgba(255,255,255,.085), rgba(255,255,255,.03)); border: 1px solid var(--glass-line); border-radius: 16px;
+  -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 10px 34px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 28px rgba(157,140,255,.05);
+  transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease; }
+.panel:hover { border-color: rgba(255,255,255,.22); box-shadow: 0 14px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.18), inset 0 0 34px rgba(77,227,255,.07); }
+.chart { background: rgba(255,255,255,.03); border: 1px solid var(--glass-line); border-radius: 16px;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 10px 34px rgba(0,0,0,.40), inset 0 1px 0 rgba(255,255,255,.12); }
+button { background: rgba(255,255,255,.07); border: 1px solid var(--glass-line); border-radius: 10px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+button:hover { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.3); transform: translateY(-1px); }
+button.active, .bt-controls button, .alert-form button { background: linear-gradient(135deg, rgba(157,140,255,.95), rgba(77,227,255,.85)); color: #05060e; font-weight: 600; border-color: rgba(255,255,255,.3); box-shadow: 0 4px 16px rgba(120,100,255,.35); }
+input, select, .bt-controls input[type="number"], .alert-form select, .alert-form input, .paper input, .risk-form input { background: rgba(255,255,255,.06); border: 1px solid var(--glass-line); color: var(--text); border-radius: 10px; }
+tbody tr { transition: background .15s ease; } tbody tr:hover, tr.sel { background: rgba(255,255,255,.09); }
+.warn { background: rgba(245,185,66,.10); border: 1px solid rgba(245,185,66,.3); border-radius: 12px; }
+.bt-metrics td, .bt-folds td, .bt-folds th, .deriv-table td, .deriv-table th, .alert-rules li, .alert-row { border-color: var(--glass-line-soft); }
+.liq-bar { background: rgba(255,255,255,.07); }
+.heat-tile { border-radius: 12px; border: 1px solid rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
+footer { background: rgba(255,255,255,.035); border-top: 1px solid var(--glass-line); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.bar.bid { background: #34f0b0; } .bar.ask { background: #ff6b8b; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); }
+/* Fallback when backdrop-filter is unsupported: solid, readable panels. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panel, .chart, header, footer { background: rgba(18,22,44,.94); }
+}
+@media (prefers-reduced-motion: reduce) { .panel, button, tbody tr { transition: none; } button:hover { transform: none; } }
+@media (prefers-reduced-transparency: reduce) { .panel, .chart, header, footer, button { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(18,22,44,.96); } }
