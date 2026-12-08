@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useState } from "react";
+import { sameSymbol, networkLabel, kindLabel, type Registry } from "./registry";
+import { assetHref } from "./router";
+import {
+  cachedJson, cgCoinUrl, cgHistoryUrl, gtNetworksUrl, gtPoolsUrl, toProfileView, parseHistory, parsePools, networkMap, profileSections,
+  type ProfileView, type PricePoint, type Pool,
+} from "./profile";
+
+const fmt = (n: number | null, d = 2) => (n === null ? "n/a" : n.toLocaleString(undefined, { maximumFractionDigits: d }));
+const money = (n: number | null) => (n === null ? "n/a" : n >= 1 ? "$" + fmt(n, 2) : "$" + n.toPrecision(4));
+const big = (n: number | null) => (n === null ? "n/a" : n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : `$${fmt(n, 0)}`);
+
+function Line({ pts }: { pts: PricePoint[] }) {
+  if (pts.length < 2) return null;
+  const W = 760, H = 180;
+  const lo = Math.min(...pts.map((p) => p.value)), hi = Math.max(...pts.map((p) => p.value));
+  const span = hi - lo || 1;
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${((i / (pts.length - 1)) * W).toFixed(1)},${(H - ((p.value - lo) / span) * (H - 10) - 5).toFixed(1)}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="chart" style={{ width: "100%", height: 180 }} role="img" aria-label="Daily price history">
+      <path d={d} fill="none" stroke="var(--amber)" strokeWidth="1.5" />
+      <text x="6" y="14" fill="var(--dim)" fontSize="10">{money(hi)}</text>
+      <text x="6" y={H - 6} fill="var(--dim)" fontSize="10">{money(lo)}</text>
+    </svg>
+  );
+}
+
+export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) {
+  const regAsset = useMemo(() => reg?.assets.find((a) => a.id === id) ?? null, [reg, id]);
+  const [profile, setProfile] = useState<ProfileView | null>(null);
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [hist, setHist] = useState<PricePoint[]>([]);
+  const [histErr, setHistErr] = useState<string | null>(null);
+  const [pools, setPools] = useState<Pool[] | null>(null);
+  const [poolsTried, setPoolsTried] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let dead = false;
+    setLoading(true);
+    cachedJson<unknown>(cgCoinUrl(id))
+      .then(({ data, fetchedAt }) => {
+        if (dead) return;
+        const v = toProfileView(data);
+        if (!v) { setErr("CoinGecko returned data in an unexpected shape."); return; }
+        setProfile(v); setFetchedAt(fetchedAt);
+        // DEX pools: first listed contract on a network GeckoTerminal covers.
+        if (v.platforms.length) {
+          cachedJson<unknown>(gtNetworksUrl, 3600_000).then(({ data: nets }) => {
+            const map = networkMap(nets);
+            const p = v.platforms.find((x) => map[x.network]);
+            if (!p) { if (!dead) setPoolsTried(true); return; }
+            return cachedJson<unknown>(gtPoolsUrl(map[p.network], p.address)).then(({ data }) => { if (!dead) { setPools(parsePools(data)); setPoolsTried(true); } });
+          }).catch(() => { if (!dead) setPoolsTried(true); });
+        }
+      })
+      .catch((e) => { if (!dead) setErr(String(e.message ?? e)); })
+      .finally(() => { if (!dead) setLoading(false); });
+    cachedJson<unknown>(cgHistoryUrl(id)).then(({ data }) => { if (!dead) setHist(parseHistory(data)); }).catch((e) => { if (!dead) setHistErr(String(e.message ?? e)); });
+    return () => { dead = true; };
+  }, [id]);
+
+  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried });
+  const twins = reg && regAsset ? sameSymbol(reg, regAsset) : [];
+  const name = profile?.name ?? regAsset?.name ?? id;
+
+  return (
+    <div className="page">
+      <div className="panel">
+        <h3>{name} <small>{(profile?.symbol ?? regAsset?.symbol ?? "").toUpperCase()} {regAsset ? "· " + kindLabel(regAsset) : ""}{profile?.rank ? ` · rank #${profile.rank}` : ""}</small></h3>
+        {loading && <div className="dim">Loading profile from CoinGecko...</div>}
+        {err && <div className="warn">Profile data unavailable: {err}. Registry identity below is still valid; sections that need live data are marked unavailable.</div>}
+        {!regAsset && reg && <div className="warn">This id is not in the registry snapshot. Shown only if the provider recognises it.</div>}
+        {profile && (
+          <div className="kv">
+            <div><span className="dim">Price</span><b>{money(profile.priceUsd)}</b></div>
+            <div><span className="dim">24h</span><b className={(profile.change24hPct ?? 0) >= 0 ? "up" : "down"}>{profile.change24hPct === null ? "n/a" : profile.change24hPct.toFixed(2) + "%"}</b></div>
+            <div><span className="dim">Market cap</span><b>{big(profile.marketCapUsd)}</b></div>
+            <div><span className="dim">FDV</span><b>{big(profile.fdvUsd)}</b></div>
+            <div><span className="dim">24h volume</span><b>{big(profile.volume24hUsd)}</b></div>
+            <div><span className="dim">ATH / ATL</span><b>{money(profile.athUsd)} / {money(profile.atlUsd)}</b></div>
+          </div>
+        )}
+        {profile?.description && <p className="desc">{profile.description}{profile.description.length >= 1200 ? "..." : ""}</p>}
+        {profile && (profile.homepage || profile.explorers.length > 0) && (
+          <p className="small dim">
+            {profile.homepage && <>Website: <a href={profile.homepage} target="_blank" rel="noreferrer noopener">{profile.homepage}</a> </>}
+            {profile.explorers.slice(0, 3).map((u) => <span key={u}> · <a href={u} target="_blank" rel="noreferrer noopener">explorer</a></span>)}
+          </p>
+        )}
+        {fetchedAt && <p className="small dim">Fetched {new Date(fetchedAt).toLocaleTimeString()} (cached up to 5 min). Provider-reported figures, not independently verified.</p>}
+      </div>
+
+      <div className="panel">
+        <h3>Price history <small>daily, 365 days, CoinGecko</small></h3>
+        {hist.length > 1 ? <Line pts={hist} /> : <div className="dim">{histErr ? `Unavailable: ${histErr}` : "Loading..."}</div>}
+      </div>
+
+      {profile && (
+        <div className="panel">
+          <h3>Supply and contracts</h3>
+          <p>Circulating {fmt(profile.supply.circulating, 0)} · Total {fmt(profile.supply.total, 0)} · Max {fmt(profile.supply.max, 0)}</p>
+          {profile.platforms.length === 0 ? <div className="dim">No contract address listed (native coin or none known).</div> : (
+            <table><thead><tr><th>Network</th><th>Contract address</th></tr></thead><tbody>
+              {profile.platforms.map((p) => <tr key={p.network}><td>{networkLabel(p.network)}</td><td className="mono">{p.address}</td></tr>)}
+            </tbody></table>
+          )}
+          <p className="small dim">Address list only. Contract permissions, proxy, mint and ownership checks are not built.</p>
+        </div>
+      )}
+
+      {pools && pools.length > 0 && (
+        <div className="panel">
+          <h3>DEX pools <small>GeckoTerminal, first supported network</small></h3>
+          <table><thead><tr><th>Pool</th><th>DEX</th><th>Liquidity</th><th>24h volume</th></tr></thead><tbody>
+            {pools.slice(0, 10).map((p) => <tr key={p.address}><td>{p.name}</td><td>{p.dex}</td><td>{big(p.liquidityUsd)}</td><td>{big(p.volume24hUsd)}</td></tr>)}
+          </tbody></table>
+        </div>
+      )}
+
+      {twins.length > 0 && (
+        <div className="panel">
+          <h3>Other assets with ticker {regAsset?.symbol.toUpperCase()} <small>not merged</small></h3>
+          <p className="small dim">A ticker is not an identity. These are different assets in the registry:</p>
+          <p className="small">{twins.slice(0, 12).map((t) => <a key={t.id} href={assetHref(t.id)} style={{ marginRight: 10 }}>{t.name}</a>)}{twins.length > 12 ? `+${twins.length - 12} more` : ""}</p>
+        </div>
+      )}
+
+      <div className="panel">
+        <h3>Section coverage <small>what this page has and does not have</small></h3>
+        <table><thead><tr><th>#</th><th>Section</th><th>Status</th><th>Source</th><th>Note</th></tr></thead><tbody>
+          {sections.map((s) => (
+            <tr key={s.n}><td>{s.n}</td><td>{s.title}</td><td className={s.status === "available" ? "up" : s.status === "partial" ? "" : "dim"}>{s.status === "unavailable" ? "not available in this build" : s.status}</td><td className="dim">{s.source}</td><td className="dim small">{s.note}</td></tr>
+          ))}
+        </tbody></table>
+        <p className="small dim">Sources: CoinGecko (profile, history, contract list), GeckoTerminal (pools), registry snapshot from CoinGecko and CoinPaprika. Registry id: {id}{regAsset?.xref ? `; CoinPaprika link ${regAsset.xref} (unverified, exact name and ticker match)` : ""}.</p>
+      </div>
+    </div>
+  );
+}
