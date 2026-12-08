@@ -206,3 +206,8 @@ html[data-theme="light"] .desc { color: #3a3527; }
 html[data-theme="light"] header b, html[data-theme="light"] .logo b { color: var(--amber); }
 html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #cfc5aa; }
 html[data-theme="light"] .panel h3 { color: var(--amber); }
+
+.stats { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 8px 0 12px; font-size: 13px; }
+.stats b { color: var(--amber, #ffb000); }
+table.chain td, table.chain th { text-align: right; }
+table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
