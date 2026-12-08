@@ -1,0 +1,45 @@
+# Free hosting on GitHub Pages: tests, build, deploy the UI on every push to main.
+# The hosted site reads Binance's public market data straight from the browser.
+name: Deploy Krypto Shesha
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+        working-directory: ui
+      - run: npx tsc --noEmit
+        working-directory: ui
+      - run: npx vitest run
+        working-directory: ui
+      - run: npx vite build
+        working-directory: ui
+        env:
+          VITE_HOSTED: "1"
+          VITE_BASE: /crypto-terminal/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ui/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
