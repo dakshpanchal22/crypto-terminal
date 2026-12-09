@@ -380,6 +380,19 @@ export function ChartCanvas(p: Props) {
       g.textAlign = "left"; g.fillStyle = col.text;
       const txt = model.cmp ? `${symbol} vs ${p.compareSymbol}  (% from first shared candle)` : `${symbol} ${interval}  O ${fmtPrice(k.open)}  H ${fmtPrice(k.high)}  L ${fmtPrice(k.low)}  C ${fmtPrice(k.close)}  ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%  Vol ${fmtVol(k.volume)}${chartType === "renko" ? "  (Renko brick = ATR14)" : ""}${chartType === "linebreak" ? "  (3-line break)" : ""}${chartType === "heikin" ? "  (Heikin-Ashi)" : ""}`;
       g.fillStyle = col.bg + "cc"; g.fillRect(4, 22, g.measureText(txt).width + 10, 16); g.fillStyle = chg >= 0 ? col.up : col.down; g.fillText(txt, 8, 30);
+      if (!model.cmp) {
+        const at = (a: ArrayLike<number> | null | undefined) => (a && Number.isFinite(a[li]) ? a[li] : null);
+        const items: string[] = [];
+        const pr = (lab: string, v: number | null) => { if (v !== null) items.push(`${lab} ${fmtPrice(v)}`); };
+        const os = (lab: string, v: number | null) => { if (v !== null) items.push(`${lab} ${Math.abs(v) >= 1000 ? fmtVol(v) : v.toFixed(2)}`); };
+        pr(`EMA${prm.emaA}`, at(model.e20)); pr(`EMA${prm.emaB}`, at(model.e50)); pr(`SMA${prm.sma}`, at(model.s200)); pr("BB up", at(model.bbU)); pr("BB lo", at(model.bbL)); pr("VWAP", at(model.vw)); pr("HMA", at(model.hm));
+        pr("ST", at(model.st?.line)); pr("SAR", at(model.ps?.sar));
+        os("RSI", at(model.rsi)); os("MACD", at(model.macd?.line)); os("Sig", at(model.macd?.signal)); os("ATR", at(model.atr)); os("StK", at(model.stoch?.k)); os("ADX", at(model.adx?.adx)); os("CCI", at(model.cci)); os("%R", at(model.willr)); os("MFI", at(model.mfi)); os("ROC", at(model.roc)); os("SRSI", at(model.srsi?.k)); os("CMF", at(model.cmf)); os("OBV", at(model.obv));
+        if (items.length) {
+          let line = items.join("   "); while (line.length > 8 && g.measureText(line).width > plotW - 16) line = line.slice(0, line.lastIndexOf("   ")) || line.slice(0, 8);
+          g.fillStyle = col.bg + "cc"; g.fillRect(4, 40, g.measureText(line).width + 10, 15); g.fillStyle = col.mute; g.fillText(line, 8, 48);
+        }
+      }
     }
   };
 
@@ -594,4 +607,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                                                                                                                                                                                                }
+                                                                                                                                       }
