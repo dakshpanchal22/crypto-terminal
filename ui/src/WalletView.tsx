@@ -27,7 +27,7 @@ export function WalletView() {
   const [res, setRes] = useState<Result | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tok, setTok] = useState<{ total: number; priced: ReturnType<typeof topTokens>["priced"] } | null>(null);
+  const [tok, setTok] = useState<ReturnType<typeof topTokens> | null>(null);
   const [tokBusy, setTokBusy] = useState(false);
   const [tokErr, setTokErr] = useState<string | null>(null);
 
@@ -72,7 +72,7 @@ export function WalletView() {
         {res?.k === "evm-address" && <>
           <table><tbody>
             <tr><td>Address</td><td>{res.a.address}{res.a.ens ? ` (${res.a.ens})` : ""}</td></tr>
-            <tr><td>Type</td><td>{res.a.isContract ? "contract" + (res.a.verified ? " (source verified)" : " (not verified)") : "externally owned account"}</td></tr>
+            <tr><td>Type</td><td>{res.a.isContract ? "flagged as a contract by Blockscout" + (res.a.verified ? " (source verified; a normal wallet can show this if it has delegated code)" : " (not verified)") : "externally owned account"}</td></tr>
             <tr><td>ETH balance</td><td><b>{fromUnits(res.a.balanceWei, 18, 6)} ETH</b>{res.a.usdPrice && res.a.balanceWei ? ` (about $${(Number(res.a.balanceWei) / 1e18 * res.a.usdPrice).toLocaleString("en-US", { maximumFractionDigits: 0 })} at $${res.a.usdPrice})` : ""}</td></tr>
             <tr><td>Transactions / token transfers</td><td>{res.a.txCount?.toLocaleString() ?? "n/a"} / {res.a.transferCount?.toLocaleString() ?? "n/a"}</td></tr>
           </tbody></table>
@@ -83,9 +83,9 @@ export function WalletView() {
           <h4>Tokens</h4>
           {!tok && <div><button onClick={() => void loadTokens(res.a.address)} disabled={tokBusy}>{tokBusy ? "loading (can take 20 s on busy wallets)..." : "load token balances"}</button> {tokErr && <span className="down small">{tokErr}</span>}</div>}
           {tok && <>
-            <div className="dim small">{tok.total.toLocaleString()} token records. Only ERC-20 tokens with a market price are listed. Many records on busy wallets are unpriced spam tokens. A price here does not mean the token is safe or liquid.</div>
-            {tok.priced.length === 0 ? <div className="dim">No priced ERC-20 balances.</div> : <table><thead><tr><th>Token</th><th>Amount</th><th>Approx. USD</th></tr></thead><tbody>
-              {tok.priced.map((t, i) => <tr key={i}><td>{t.symbol} <span className="dim small">{t.name}</span></td><td>{t.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>${(t.usd ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td></tr>)}
+            <div className="dim small">{tok.total.toLocaleString()} token records. Only ERC-20 tokens with a price and at least $1,000 of 24h trading volume are valued ({tok.thin.toLocaleString()} priced tokens with less volume were left out, because airdropped spam can show a huge value from a tiny market). Values use the last quoted price, so a listed token can still be hard to sell. Not a safety check.</div>
+            {tok.priced.length === 0 ? <div className="dim">No ERC-20 balances with enough trading volume to value.</div> : <table><thead><tr><th>Token</th><th>Amount</th><th>Approx. USD</th><th>24h volume</th></tr></thead><tbody>
+              {tok.priced.map((t, i) => <tr key={i}><td>{t.symbol} <span className="dim small">{t.name}</span></td><td>{t.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>${(t.usd ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td><td className="dim">${(t.volume24h ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td></tr>)}
             </tbody></table>}
           </>}
         </>}
