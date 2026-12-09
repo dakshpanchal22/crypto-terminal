@@ -48,20 +48,27 @@ export function parseEvmTx(t: any): EvmTx | null {
 }
 export const parseEvmTxList = (j: any): EvmTx[] => (Array.isArray(j?.items) ? j.items.map(parseEvmTx).filter((x: EvmTx | null): x is EvmTx => x !== null) : []);
 
-export interface TokenHolding { symbol: string; name: string; type: string; amount: number; usd: number | null }
-/** Top holdings by USD value. Token lists on busy wallets are mostly unpriced spam, so unpriced tokens are only counted. */
-export function topTokens(j: any, n = 10): { total: number; priced: TokenHolding[] } {
+export interface TokenHolding { symbol: string; name: string; type: string; amount: number; usd: number | null; volume24h: number | null }
+/** Tokens with less than this much 24h trading volume (USD, as reported by Blockscout) are treated as too thin to value. */
+export const MIN_TOKEN_VOLUME = 1000;
+/** Top holdings by USD value. Busy wallets hold thousands of airdropped spam tokens, and some have a quoted price from a tiny market that makes the value meaningless.
+ *  So only ERC-20s with a price AND at least MIN_TOKEN_VOLUME of 24h volume are valued. The rest are only counted. */
+export function topTokens(j: any, n = 10): { total: number; priced: TokenHolding[]; thin: number } {
   const rows = Array.isArray(j) ? j : [];
-  const priced: TokenHolding[] = [];
+  const priced: TokenHolding[] = []; let thin = 0;
   for (const r of rows) {
     const t = r?.token; if (!t || t.type !== "ERC-20") continue;
     const dec = Number(t.decimals); const raw = typeof r.value === "string" && /^\d+$/.test(r.value) ? r.value : null;
     if (raw === null || !Number.isFinite(dec)) continue;
     const amount = Number(raw) / 10 ** dec; const rate = numOrNull(t.exchange_rate);
-    if (rate !== null && rate > 0 && amount > 0) priced.push({ symbol: String(t.symbol ?? "?").slice(0, 12), name: String(t.name ?? "").slice(0, 40), type: t.type, amount, usd: amount * rate });
+    if (rate !== null && rate > 0 && amount > 0) {
+      const vol = numOrNull(t.volume_24h);
+      if (vol === null || vol < MIN_TOKEN_VOLUME) { thin++; continue; }
+      priced.push({ symbol: String(t.symbol ?? "?").slice(0, 12), name: String(t.name ?? "").slice(0, 40), type: t.type, amount, usd: amount * rate, volume24h: vol });
+    }
   }
   priced.sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0));
-  return { total: rows.length, priced: priced.slice(0, n) };
+  return { total: rows.length, priced: priced.slice(0, n), thin };
 }
 
 export interface BtcAddress { address: string; balanceSats: number; received: number; txCount: number; unconfirmedTx: number }
