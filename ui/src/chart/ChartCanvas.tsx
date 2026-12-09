@@ -93,10 +93,10 @@ export function ChartCanvas(p: Props) {
       series, closes,
       e20: ind.ema20 ? ema(closes, prm.emaA) : null, e50: ind.ema50 ? ema(closes, prm.emaB) : null, s200: ind.sma200 ? sma(closes, prm.sma) : null,
       bbU: bb?.upper ?? null, bbL: bb?.lower ?? null, vw: ind.vwap ? vwap(base) : null,
-      rsi: showRsi ? rsi(closes, prm.rsi) : null, macd: showMacd ? macd(closes) : null, cmp,
-      st: ind.supertrend ? supertrend(base, prm.stN, prm.stK) : null, dc: ind.donchian ? donchian(base) : null, kc: ind.keltner ? keltner(base) : null, ichi: ind.ichimoku ? ichimoku(base) : null,
-      atr: ind.atr ? atrSeries(base) : null, stoch: ind.stoch ? stochastic(base) : null, obv: ind.obv ? obvFn(base) : null, adx: ind.adx ? adxFn(base) : null,
-      cci: ind.cci ? cciFn(base) : null, willr: ind.willr ? williamsR(base) : null, mfi: ind.mfi ? mfiFn(base) : null, roc: ind.roc ? rocFn(base) : null, srsi: ind.srsi ? stochRsi(base) : null, cmf: ind.cmf ? cmfFn(base) : null, ps: ind.psar ? psarFn(base) : null, hm: ind.hma ? hmaFn(base) : null, mt: mtf && INTERVAL_SECONDS[mtf] && INTERVAL_SECONDS[mtf] > (INTERVAL_SECONDS[interval] ?? 0) && chartType !== "renko" && chartType !== "linebreak" ? htfEma(base, INTERVAL_SECONDS[mtf], 20) : null,
+      rsi: showRsi ? rsi(closes, prm.rsi) : null, macd: showMacd ? macd(closes, prm.macdF, prm.macdS, prm.macdG) : null, cmp,
+      st: ind.supertrend ? supertrend(base, prm.stN, prm.stK) : null, dc: ind.donchian ? donchian(base, prm.donN) : null, kc: ind.keltner ? keltner(base, prm.kcN, 10, prm.kcM) : null, ichi: ind.ichimoku ? ichimoku(base) : null,
+      atr: ind.atr ? atrSeries(base, prm.atrN) : null, stoch: ind.stoch ? stochastic(base, prm.stochN) : null, obv: ind.obv ? obvFn(base) : null, adx: ind.adx ? adxFn(base, prm.adxN) : null,
+      cci: ind.cci ? cciFn(base, prm.cciN) : null, willr: ind.willr ? williamsR(base, prm.wrN) : null, mfi: ind.mfi ? mfiFn(base, prm.mfiN) : null, roc: ind.roc ? rocFn(base, prm.rocN) : null, srsi: ind.srsi ? stochRsi(base) : null, cmf: ind.cmf ? cmfFn(base, prm.cmfN) : null, ps: ind.psar ? psarFn(base) : null, hm: ind.hma ? hmaFn(base) : null, mt: mtf && INTERVAL_SECONDS[mtf] && INTERVAL_SECONDS[mtf] > (INTERVAL_SECONDS[interval] ?? 0) && chartType !== "renko" && chartType !== "linebreak" ? htfEma(base, INTERVAL_SECONDS[mtf], 20) : null,
     };
   }, [candles, chartType, ind, comparing, compare, showRsi, showMacd, prm, mtf, interval]);
   const times = useMemo(() => model.series.map((k) => k.time), [model.series]);
@@ -338,17 +338,17 @@ export function ChartCanvas(p: Props) {
     type Pane = { label: string; lines: { a: ArrayLike<number>; color: string; w?: number }[]; hist?: { a: ArrayLike<number>; signed: boolean }; levels?: number[]; fixed?: [number, number] };
     const panes: Pane[] = [];
     if (model.rsi) panes.push({ label: `RSI ${prm.rsi}`, lines: [{ a: model.rsi, color: col.a, w: 1.5 }], levels: [30, 70], fixed: [0, 100] });
-    if (model.macd) panes.push({ label: "MACD 12/26/9", lines: [{ a: model.macd.line, color: col.a, w: 1.3 }, { a: model.macd.signal, color: col.b }], hist: { a: model.macd.hist, signed: true }, levels: [0] });
-    if (model.atr) panes.push({ label: "ATR 14", lines: [{ a: model.atr, color: col.a, w: 1.5 }] });
-    if (model.stoch) panes.push({ label: "Stochastic 14,3,3", lines: [{ a: model.stoch.k, color: col.a, w: 1.3 }, { a: model.stoch.d, color: col.b }], levels: [20, 80], fixed: [0, 100] });
+    if (model.macd) panes.push({ label: `MACD ${prm.macdF}/${prm.macdS}/${prm.macdG}`, lines: [{ a: model.macd.line, color: col.a, w: 1.3 }, { a: model.macd.signal, color: col.b }], hist: { a: model.macd.hist, signed: true }, levels: [0] });
+    if (model.atr) panes.push({ label: `ATR ${prm.atrN}`, lines: [{ a: model.atr, color: col.a, w: 1.5 }] });
+    if (model.stoch) panes.push({ label: `Stochastic ${prm.stochN},3,3`, lines: [{ a: model.stoch.k, color: col.a, w: 1.3 }, { a: model.stoch.d, color: col.b }], levels: [20, 80], fixed: [0, 100] });
     if (model.obv) panes.push({ label: "OBV", lines: [{ a: model.obv, color: col.a, w: 1.5 }] });
-    if (model.adx) panes.push({ label: "ADX 14 (+DI green, -DI red)", lines: [{ a: model.adx.adx, color: col.a, w: 1.5 }, { a: model.adx.pdi, color: col.up }, { a: model.adx.mdi, color: col.down }], levels: [25], fixed: [0, 60] });
-    if (model.cci) panes.push({ label: "CCI 20", lines: [{ a: model.cci, color: col.a, w: 1.3 }], levels: [-100, 0, 100] });
-    if (model.willr) panes.push({ label: "Williams %R 14", lines: [{ a: model.willr, color: col.a, w: 1.3 }], levels: [-80, -20], fixed: [-100, 0] });
-    if (model.mfi) panes.push({ label: "MFI 14", lines: [{ a: model.mfi, color: col.a, w: 1.3 }], levels: [20, 80], fixed: [0, 100] });
-    if (model.roc) panes.push({ label: "ROC 12 (%)", lines: [{ a: model.roc, color: col.a, w: 1.3 }], levels: [0] });
+    if (model.adx) panes.push({ label: `ADX ${prm.adxN} (+DI green, -DI red)`, lines: [{ a: model.adx.adx, color: col.a, w: 1.5 }, { a: model.adx.pdi, color: col.up }, { a: model.adx.mdi, color: col.down }], levels: [25], fixed: [0, 60] });
+    if (model.cci) panes.push({ label: `CCI ${prm.cciN}`, lines: [{ a: model.cci, color: col.a, w: 1.3 }], levels: [-100, 0, 100] });
+    if (model.willr) panes.push({ label: `Williams %R ${prm.wrN}`, lines: [{ a: model.willr, color: col.a, w: 1.3 }], levels: [-80, -20], fixed: [-100, 0] });
+    if (model.mfi) panes.push({ label: `MFI ${prm.mfiN}`, lines: [{ a: model.mfi, color: col.a, w: 1.3 }], levels: [20, 80], fixed: [0, 100] });
+    if (model.roc) panes.push({ label: `ROC ${prm.rocN} (%)`, lines: [{ a: model.roc, color: col.a, w: 1.3 }], levels: [0] });
     if (model.srsi) panes.push({ label: "Stoch RSI 14,3,3", lines: [{ a: model.srsi.k, color: col.a, w: 1.3 }, { a: model.srsi.d, color: col.b }], levels: [20, 80], fixed: [0, 100] });
-    if (model.cmf) panes.push({ label: "CMF 20", lines: [{ a: model.cmf, color: col.a, w: 1.3 }], levels: [0] });
+    if (model.cmf) panes.push({ label: `CMF ${prm.cmfN}`, lines: [{ a: model.cmf, color: col.a, w: 1.3 }], levels: [0] });
     for (const pn of panes) {
       let mn = Infinity, mx = -Infinity;
       const all = [...pn.lines.map((l) => l.a), ...(pn.hist ? [pn.hist.a] : [])];
@@ -567,7 +567,7 @@ export function ChartCanvas(p: Props) {
             <label className="small"><input type="checkbox" checked={!!sd.dash} onChange={(e) => upd({ dash: e.target.checked })} /> dashed</label></span>); })()}
         <label className="small" title="Draws the EMA20 of a higher timeframe on this chart, built from the loaded candles (last completed bar only, no look-ahead)">HTF EMA20 <select aria-label="Higher timeframe EMA" value={mtf} onChange={(e) => setMtf(e.target.value)}><option value="">off</option>{["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "1w"].filter((i) => (INTERVAL_SECONDS[i] ?? 0) > (INTERVAL_SECONDS[interval] ?? 0)).map((i) => <option key={i} value={i}>{i}</option>)}</select></label>
         <details className="params"><summary title="Indicator periods">Periods</summary><span className="paramrow">
-          {([["emaA", "EMA A"], ["emaB", "EMA B"], ["sma", "SMA"], ["rsi", "RSI"], ["bbN", "BB n"], ["bbK", "BB k"], ["stN", "ST n"], ["stK", "ST k"]] as const).map(([k, lab]) => <label key={k} className="small">{lab} <input type="number" aria-label={lab} value={prm[k]} step={k === "bbK" || k === "stK" ? 0.5 : 1} style={{ width: 54 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setParams({ [k]: v }); }} /></label>)}
+          {([["emaA", "EMA A"], ["emaB", "EMA B"], ["sma", "SMA"], ["rsi", "RSI"], ["bbN", "BB n"], ["bbK", "BB k"], ["stN", "ST n"], ["stK", "ST k"], ["macdF", "MACD fast"], ["macdS", "MACD slow"], ["macdG", "MACD sig"], ["atrN", "ATR"], ["stochN", "Stoch"], ["adxN", "ADX"], ["cciN", "CCI"], ["wrN", "%R"], ["mfiN", "MFI"], ["rocN", "ROC"], ["cmfN", "CMF"], ["donN", "Donchian"], ["kcN", "Keltner n"], ["kcM", "Keltner k"]] as const).map(([k, lab]) => <label key={k} className="small">{lab} <input type="number" aria-label={lab} value={prm[k]} step={k === "bbK" || k === "stK" || k === "kcM" ? 0.5 : 1} style={{ width: 54 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setParams({ [k]: v }); }} /></label>)}
           <button onClick={resetParams} disabled={JSON.stringify(prm) === JSON.stringify(DEFAULT_PARAMS)}>Reset</button></span></details>
         <button className={magnet ? "active" : ""} onClick={() => { const n = !magnet; setMagnet(n); try { localStorage.setItem("ks.magnet", n ? "1" : "0"); } catch { /* blocked */ } }} title="Snap new drawing points to the nearest candle open, high, low or close">Magnet</button>
         <button onClick={undo} title="Undo drawing change (Ctrl+Z)">Undo</button><button onClick={redo} title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -612,4 +612,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-        }
+                                              }
