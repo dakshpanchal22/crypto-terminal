@@ -779,7 +779,12 @@ export function ChartCanvas(p: Props) {
 
   return (
     <div className="chartwrap" ref={wrap}>
-      {slim && <div className="toolbar chartbar"><button className={tbOpen ? "active" : ""} onClick={() => setTbOpen(!tbOpen)} title="Show drawing tools and chart controls for this pane">Tools</button><button onClick={() => latest()} title="Jump to latest">Latest</button><button className={log ? "active" : ""} onClick={() => setLog(!log)}>Log</button><button onClick={snapshot}>Snapshot</button></div>}
+      {slim && <div className="toolbar chartbar"><button className={tbOpen ? "active" : ""} onClick={() => setTbOpen(!tbOpen)} title="Show drawing tools and chart controls for this pane">Tools</button><button onClick={() => latest()} title="Jump to latest">Latest</button><button className={log ? "active" : ""} onClick={() => setLog(!log)}>Log</button>
+        {replayT === null ? <button onClick={startReplay} title="Replay history bar by bar">Replay</button> : (<>
+          <button onClick={() => stepReplay(-1)} title="Step back">{"<"}</button><button className={playing ? "active" : ""} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button><button onClick={() => stepReplay(1)} title="Step forward">{">"}</button>
+          <select aria-label="Replay speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Bars per second">{[[0.5, "0.5x"], [1, "1x"], [2, "2x"], [4, "4x"]].map(([v, l]) => <option key={String(v)} value={v as number}>{l as string}</option>)}</select>
+          <button onClick={stopReplay}>Exit replay</button></>)}
+        <button onClick={snapshot}>Snapshot</button></div>}
       <div className="toolbar chartbar" style={slim && !tbOpen ? { display: "none" } : undefined}>
         {TOOLS.map((t) => <button key={t.label} className={tool === t.id ? "active" : ""} title={`${t.label} (${t.key})`} onClick={() => { setTool(t.id); pending.current = null; mid.current = null; measureRef.current = null; request(); }}>{t.label}</button>)}
         {tool === "text" && <input aria-label="Text label" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} style={{ width: 120 }} />}
@@ -852,4 +857,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-            }
+}
