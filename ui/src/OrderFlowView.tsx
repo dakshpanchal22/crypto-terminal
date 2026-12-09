@@ -8,6 +8,7 @@ import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeS
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 import { absorption, deltaSeries, divergences, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
+import { num0 } from "./format";
 
 const OF_INTERVALS = ["1m", "5m", "15m", "1h"];
 const secs = (i: string) => (i === "1m" ? 60 : i === "5m" ? 300 : i === "15m" ? 900 : 3600);
@@ -145,10 +146,10 @@ export function OrderFlowView() {
       <div className="panel">
         <h3>Order Flow <small>perp tape, measured</small></h3>
         <p className="dim small">
-          Every panel here is built from prints this tab actually holds: <b>{trades.length.toLocaleString("en-US")}</b> prints
+          Every panel here is built from prints this tab actually holds: <b>{num0(trades.length)}</b> prints
           {windowMs ? ` covering the last ${span(windowMs)}` : ""}
           {fp.bars ? `, which reaches ${fp.bars} of the ${candles.length} loaded ${interval} bars` : ""}. Candles come from {venue || "the perp venue"} and trades from the OKX public trade stream (Bitget as the seed fallback). Bars the tape does not reach are left blank, never modelled.
-          {stored ? ` ${stored.prints.toLocaleString("en-US")} of those prints were rehydrated from the tape this browser saved, reaching back to ${hm(stored.oldest)}.` : ""}
+          {stored ? ` ${num0(stored.prints)} of those prints were rehydrated from the tape this browser saved, reaching back to ${hm(stored.oldest)}.` : ""}
         </p>
         <div className="toolbar">
           {PERP_COINS.map((c) => <button key={c} className={c === coin ? "active" : ""} onClick={() => setCoin(c)}>{c}</button>)}
@@ -167,7 +168,7 @@ export function OrderFlowView() {
         {!grid && <div className="dim">Waiting for prints. The ladder fills as the tape covers bars.</div>}
         {grid && (<>
           <p className="dim small">
-            {grid.times.length} bars of {interval}, {grid.prints.toLocaleString("en-US")} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are 3x imbalances: one side traded at least three times the other inside that band.
+            {grid.times.length} bars of {interval}, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are 3x imbalances: one side traded at least three times the other inside that band.
           </p>
           <div className="of-wrap">
             <table className="of-grid">
@@ -242,7 +243,7 @@ export function OrderFlowView() {
 
       <div className="panel">
         <h3>Tape <small>largest prints in the buffer</small></h3>
-        <p className="dim small">Largest {big.length} prints out of {trades.length.toLocaleString("en-US")} held{windowMs ? `, covering the last ${span(windowMs)}` : ""}. Sizes are coins, converted from OKX contracts with the contract value.</p>
+        <p className="dim small">Largest {big.length} prints out of {num0(trades.length)} held{windowMs ? `, covering the last ${span(windowMs)}` : ""}. Sizes are coins, converted from OKX contracts with the contract value.</p>
         <table><thead><tr><th>time</th><th>price</th><th>size</th><th>side</th></tr></thead>
           <tbody>{big.map((t) => <tr key={t.time + "-" + t.price} className="tape-row"><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>)}</tbody>
         </table>
@@ -264,7 +265,7 @@ export function OrderFlowView() {
                 <td>{day}</td>
                 <td>{p && p.poc !== null ? px(p.poc) : "-"}</td>
                 <td className="dim">{p && p.val !== null && p.vah !== null ? `${px(p.val)} - ${px(p.vah)}` : "-"}</td>
-                <td>{p ? p.prints.toLocaleString("en-US") : "-"}</td>
+                <td>{p ? num0(p.prints) : "-"}</td>
                 <td>{p ? qty(p.volume) : "-"}</td>
                 <td className={covered ? "up" : "dim"}>{p ? "measured" : "tape does not reach"}</td>
               </tr>
