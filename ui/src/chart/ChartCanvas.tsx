@@ -9,6 +9,7 @@ import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
 import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { adx as adxFn, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
 import { DRAW_COLORS, distToSegment, fibPrices, loadDrawings, measure, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
@@ -17,7 +18,7 @@ type Props = {
   compare: Candle[] | null; compareSymbol: string | null;
   reachedStart: boolean; loadingOlder: boolean; onNeedOlder: () => void;
 };
-const AXIS_W = 70, TIME_H = 22, SUB_H = 100, MAIN_H = 420, MIN_SP = 1.2, MAX_SP = 60;
+const AXIS_W = 70, TIME_H = 22, SUB_H = 100, MIN_SP = 1.2, MAX_SP = 60;
 const LOG_KEY = "ks.chart.log.v1";
 const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: null, label: "Cursor", key: "Esc" }, { id: "trend", label: "Trend", key: "T" }, { id: "hline", label: "H-line", key: "H" },
@@ -42,8 +43,12 @@ export function ChartCanvas(p: Props) {
   const measureRef = useRef<{ a: Pt; b: Pt } | null>(null);
   const drag = useRef<{ x: number; right: number; moved: boolean } | null>(null);
 
+  const [vh, setVh] = useState(typeof window === "undefined" ? 900 : window.innerHeight);
+  useEffect(() => { const f = () => setVh(window.innerHeight); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  const MAIN_H = Math.max(440, Math.min(900, vh - 300));
   const showRsi = ind.rsi && !comparing, showMacd = ind.macd && !comparing;
-  const height = MAIN_H + TIME_H + (showRsi ? SUB_H : 0) + (showMacd ? SUB_H : 0);
+  const nPanes = comparing ? 0 : [ind.rsi, ind.macd, ind.atr, ind.stoch, ind.obv, ind.adx].filter(Boolean).length;
+  const height = MAIN_H + TIME_H + nPanes * SUB_H;
   const col = CHART_COLORS[theme];
 
   // What we draw: transformed price series, indicators computed on it.
@@ -58,6 +63,8 @@ export function ChartCanvas(p: Props) {
       e20: ind.ema20 ? ema(closes, 20) : null, e50: ind.ema50 ? ema(closes, 50) : null, s200: ind.sma200 ? sma(closes, 200) : null,
       bbU: bb?.upper ?? null, bbL: bb?.lower ?? null, vw: ind.vwap ? vwap(base) : null,
       rsi: showRsi ? rsi(closes) : null, macd: showMacd ? macd(closes) : null, cmp,
+      st: ind.supertrend ? supertrend(base) : null, dc: ind.donchian ? donchian(base) : null, kc: ind.keltner ? keltner(base) : null, ichi: ind.ichimoku ? ichimoku(base) : null,
+      atr: ind.atr ? atrSeries(base) : null, stoch: ind.stoch ? stochastic(base) : null, obv: ind.obv ? obvFn(base) : null, adx: ind.adx ? adxFn(base) : null,
     };
   }, [candles, chartType, ind, comparing, compare, showRsi, showMacd]);
   const times = useMemo(() => model.series.map((k) => k.time), [model.series]);
@@ -190,6 +197,15 @@ export function ChartCanvas(p: Props) {
       }
       if (model.bbU && model.bbL) { poly(model.bbU, col.mute); poly(model.bbL, col.mute); }
       if (model.e20) poly(model.e20, col.a, 1.5); if (model.e50) poly(model.e50, col.b, 1.5); if (model.s200) poly(model.s200, col.c, 1.5); if (model.vw) poly(model.vw, "#b46bff", 1);
+      if (model.dc) { poly(model.dc.upper, "#5aa9ff", 1); poly(model.dc.lower, "#5aa9ff", 1); poly(model.dc.mid, "#5aa9ff80", 1); }
+      if (model.kc) { poly(model.kc.upper, "#e0a8ff", 1); poly(model.kc.lower, "#e0a8ff", 1); }
+      if (model.ichi) {
+        const ic = model.ichi;
+        for (let i = Math.max(1, lo); i <= hi; i++) { const a0 = ic.spanA[i - 1], b0 = ic.spanB[i - 1], a1 = ic.spanA[i], b1 = ic.spanB[i]; if (![a0, b0, a1, b1].every(Number.isFinite)) continue; g.fillStyle = (a1 >= b1 ? col.up : col.down) + "22"; g.beginPath(); g.moveTo(xOf(i - 1), sc.y(a0)); g.lineTo(xOf(i), sc.y(a1)); g.lineTo(xOf(i), sc.y(b1)); g.lineTo(xOf(i - 1), sc.y(b0)); g.closePath(); g.fill(); }
+        poly(ic.tenkan, "#ff6b6b", 1); poly(ic.kijun, "#4aa3ff", 1); poly(ic.spanA, col.up + "99", 1); poly(ic.spanB, col.down + "99", 1);
+      }
+      if (model.st) { for (let i = Math.max(1, lo); i <= hi; i++) { const a = model.st.line[i - 1], b = model.st.line[i]; if (!Number.isFinite(a) || !Number.isFinite(b) || model.st.dir[i] !== model.st.dir[i - 1]) continue; g.strokeStyle = model.st.dir[i] === 1 ? col.up : col.down; g.lineWidth = 2; g.beginPath(); g.moveTo(xOf(i - 1), sc.y(a)); g.lineTo(xOf(i), sc.y(b)); g.stroke(); } }
+      if (ind.pivots) { const pv = pivotsFn(S, lo, hi); if (pv) for (const [k, val] of Object.entries(pv)) { const y = sc.y(val); g.strokeStyle = k === "p" ? col.a : k.startsWith("r") ? col.up + "99" : col.down + "99"; g.setLineDash([2, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]); g.fillStyle = col.text; g.textAlign = "left"; g.fillText(k.toUpperCase(), 4, y - 6); } }
     }
 
     // drawings
@@ -231,21 +247,31 @@ export function ChartCanvas(p: Props) {
     if (reachedStart) { const x = xOf(0) - v.spacing / 2; if (x > 0 && x < plotW) { g.strokeStyle = col.a; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, MAIN_H); g.stroke(); g.setLineDash([]); g.fillStyle = col.a; g.fillText("First candle " + fmtFull(S[0].time), Math.min(x + 6, plotW - 230), 14); } }
     else if (loadingOlder) { g.fillStyle = col.a; g.fillText("Loading older candles...", 10, MAIN_H - 14); }
 
-    // sub panes
+    // sub panes (generic): each has a label, lines, optional histogram and guide levels
     let top = MAIN_H;
-    const sub = (label: string, min: number, max: number, body: (y: (v: number) => number, bottom: number) => void, axisTicks: number[]) => {
-      const s2 = makeScale(min, max, top + 6, SUB_H - 12, false);
+    type Pane = { label: string; lines: { a: ArrayLike<number>; color: string; w?: number }[]; hist?: { a: ArrayLike<number>; signed: boolean }; levels?: number[]; fixed?: [number, number] };
+    const panes: Pane[] = [];
+    if (model.rsi) panes.push({ label: "RSI 14", lines: [{ a: model.rsi, color: col.a, w: 1.5 }], levels: [30, 70], fixed: [0, 100] });
+    if (model.macd) panes.push({ label: "MACD 12/26/9", lines: [{ a: model.macd.line, color: col.a, w: 1.3 }, { a: model.macd.signal, color: col.b }], hist: { a: model.macd.hist, signed: true }, levels: [0] });
+    if (model.atr) panes.push({ label: "ATR 14", lines: [{ a: model.atr, color: col.a, w: 1.5 }] });
+    if (model.stoch) panes.push({ label: "Stochastic 14,3,3", lines: [{ a: model.stoch.k, color: col.a, w: 1.3 }, { a: model.stoch.d, color: col.b }], levels: [20, 80], fixed: [0, 100] });
+    if (model.obv) panes.push({ label: "OBV", lines: [{ a: model.obv, color: col.a, w: 1.5 }] });
+    if (model.adx) panes.push({ label: "ADX 14 (+DI green, -DI red)", lines: [{ a: model.adx.adx, color: col.a, w: 1.5 }, { a: model.adx.pdi, color: col.up }, { a: model.adx.mdi, color: col.down }], levels: [25], fixed: [0, 60] });
+    for (const pn of panes) {
+      let mn = Infinity, mx = -Infinity;
+      const all = [...pn.lines.map((l) => l.a), ...(pn.hist ? [pn.hist.a] : [])];
+      for (const arr of all) for (let i = Math.max(0, lo); i <= Math.min(n - 1, hi); i++) { const v = arr[i]; if (Number.isFinite(v)) { mn = Math.min(mn, v); mx = Math.max(mx, v); } }
+      if (pn.fixed) [mn, mx] = pn.fixed; else if (pn.hist) { const m = Math.max(Math.abs(mn), Math.abs(mx)) * 1.1 || 1; mn = -m; mx = m; } else if (!Number.isFinite(mn)) { mn = 0; mx = 1; } else { const d = (mx - mn || Math.abs(mx) * 0.02 || 1) * 0.08; mn -= d; mx += d; }
+      const s2 = makeScale(mn, mx, top + 6, SUB_H - 12, false);
       g.strokeStyle = col.border; g.beginPath(); g.moveTo(0, top + 0.5); g.lineTo(W, top + 0.5); g.stroke();
-      g.fillStyle = col.mute; g.textAlign = "left"; g.fillText(label, 6, top + 12);
-      for (const t of axisTicks) { g.fillStyle = col.text; g.fillText(t.toFixed(Math.abs(t) < 10 ? 2 : 0), plotW + 6, s2.y(t)); g.strokeStyle = col.grid; g.beginPath(); g.moveTo(0, Math.round(s2.y(t)) + 0.5); g.lineTo(plotW, Math.round(s2.y(t)) + 0.5); g.stroke(); }
-      g.save(); g.beginPath(); g.rect(0, top, plotW, SUB_H); g.clip(); body(s2.y, top + SUB_H); g.restore();
+      g.fillStyle = col.mute; g.textAlign = "left"; g.fillText(pn.label, 6, top + 12);
+      const ticks2 = pn.levels ?? niceTicks(mn, mx, 3);
+      for (const t of ticks2) { const y = Math.round(s2.y(t)) + 0.5; g.fillStyle = col.text; g.textAlign = "left"; g.fillText(Math.abs(t) >= 1000 ? fmtVol(t) : Math.abs(t) < 10 ? t.toFixed(2) : t.toFixed(0), plotW + 6, y); g.strokeStyle = col.grid; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); }
+      g.save(); g.beginPath(); g.rect(0, top, plotW, SUB_H); g.clip();
+      if (pn.hist) for (let i = Math.max(0, lo); i <= hi; i++) { const h = pn.hist.a[i]; if (!Number.isFinite(h)) continue; g.fillStyle = (h >= 0 ? col.up : col.down) + "99"; g.fillRect(Math.round(xOf(i) - bw / 2), Math.min(s2.y(0), s2.y(h)), bw, Math.max(1, Math.abs(s2.y(h) - s2.y(0)))); }
+      for (const l of pn.lines) poly(l.a, l.color, l.w ?? 1, s2.y);
+      g.restore();
       top += SUB_H;
-    };
-    if (model.rsi) sub("RSI 14", 0, 100, (y) => { poly(model.rsi as number[], col.a, 1.5, y); g.setLineDash([3, 3]); for (const l of [30, 70]) { g.strokeStyle = col.mute; g.beginPath(); g.moveTo(0, y(l)); g.lineTo(plotW, y(l)); g.stroke(); } g.setLineDash([]); }, [30, 70]);
-    if (model.macd) {
-      const m = model.macd; let mx = 1e-12;
-      for (let i = Math.max(0, lo); i <= Math.min(n - 1, hi); i++) for (const a of [m.line[i], m.signal[i], m.hist[i]]) if (Number.isFinite(a)) mx = Math.max(mx, Math.abs(a));
-      sub("MACD 12/26/9", -mx * 1.1, mx * 1.1, (y) => { for (let i = Math.max(0, lo); i <= hi; i++) { const h = m.hist[i]; if (!Number.isFinite(h)) continue; g.fillStyle = (h >= 0 ? col.up : col.down) + "99"; g.fillRect(Math.round(xOf(i) - bw / 2), Math.min(y(0), y(h)), bw, Math.max(1, Math.abs(y(h) - y(0)))); } poly(m.line, col.a, 1.3, y); poly(m.signal, col.b, 1, y); }, [0]);
     }
 
     // crosshair + legend
@@ -382,4 +408,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+          }
