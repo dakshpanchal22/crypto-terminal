@@ -1,7 +1,7 @@
 // F9 Futures: funding, annualised funding, next settlement, open interest and basis across the majors,
 // plus the measured liquidation ladder and the forced-liquidation cascade read. Research only, no orders.
 import { useEffect, useMemo, useState } from "react";
-import { annualise, basis, fetchFutures, untilFunding, ladder, FUT_MAJORS, type FutRow } from "./futures";
+import { annualise, basis, fetchFutures, fetchFuturesDirect, untilFunding, ladder, FUT_MAJORS, type FutRow } from "./futures";
 import { cascade, cascadeTone, fetchLiquidationsMany, formatUsd, type Liq } from "./liquidations";
 import { PerpChart } from "./PerpChart";
 
@@ -24,11 +24,18 @@ export function FuturesView() {
   const [coin, setCoin] = useState("BTC");
   const [seen, setSeen] = useState(0);
   const [proxied, setProxied] = useState<boolean | null>(null);
+  // True while the table is showing the browser-only rows and the proxy's two extra columns have not arrived yet.
+  const [partial, setPartial] = useState(false);
 
   useEffect(() => {
     let dead = false;
+    let first = true;
     const load = () => {
-      fetchFutures(FUT_MAJORS).then((r) => { if (!dead) { setRows(r.rows); setProxied(r.proxied); setSeen(Date.now()); setErr(null); } }).catch((e) => { if (!dead) setErr(String(e.message ?? e)); });
+      // Paint the direct reads first: they take a few hundred milliseconds, where the proxy can take several seconds.
+      if (first) {
+        fetchFuturesDirect(FUT_MAJORS).then((r) => { if (!dead && first) { setRows(r.rows); setPartial(true); setSeen(Date.now()); } }).catch(() => {});
+      }
+      fetchFutures(FUT_MAJORS).then((r) => { if (!dead) { first = false; setRows(r.rows); setPartial(false); setProxied(r.proxied); setSeen(Date.now()); setErr(null); } }).catch((e) => { if (!dead) setErr(String(e.message ?? e)); });
       fetchLiquidationsMany(FUT_MAJORS.map((c) => c + "USDT")).then((r) => { if (!dead) { setLiqs(r.liqs); setLiqErrors(r.errors); } }).catch(() => {});
     };
     load();
@@ -93,8 +100,8 @@ export function FuturesView() {
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{pct(a.perYearPct, 1)}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.error ? "-" : untilFunding(v.nextFunding, seen || Date.now())}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }}>{fmtOi(v.oi, v.oiUnit)}</td>
-                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">no free history</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
-                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? "-" : `${(v.longShort * 100).toFixed(1)}%`}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">{partial ? "reading proxy..." : "no free history"}</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? (partial ? "reading proxy..." : "-") : `${(v.longShort * 100).toFixed(1)}%`}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className={b === null ? "dim" : b >= 0 ? "up" : "down"}>{pct(b, 3)}</td>
                   </tr>
                 );
@@ -109,7 +116,7 @@ export function FuturesView() {
         Basis is the venue mark price against OKX spot. Open interest is shown in the unit the venue reports and is not converted.
         Binance futures and Bybit refuse this network (restricted location and a country block), so their rows say unavailable rather than showing a guess.
         Open-interest history and the long/short account split come from the venue statistics endpoints, which the browser is not allowed to call cross-origin;
-        {proxied === false ? " the futures proxy route is not live yet, so those two columns say no free history. Everything else on this page is measured directly." : " they are fetched through the Krypto Shesha proxy."}
+        {partial ? " the table above is already the venues' own answers; those two columns arrive a few seconds later from the Krypto Shesha proxy." : proxied === false ? " the futures proxy route is not live yet, so those two columns say no free history. Everything else on this page is measured directly." : " they are fetched through the Krypto Shesha proxy."}
       </div>
 
       <PerpChart coin={coin} onCoin={setCoin} />
@@ -141,4 +148,4 @@ export function FuturesView() {
       </div>
     </div>
   );
-                            }
+}
