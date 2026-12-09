@@ -29,3 +29,6 @@ export const num0 = (n: number | null): string => (n === null ? "-" : n.toLocale
 
 /** Two decimals with thousands separators, for money amounts that are not compacted. */
 export const num2 = (n: number | null): string => (n === null ? "-" : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+/** The base asset of a pair as this site names it: BTCUSDT -> BTC. */
+export const baseOf = (symbol: string): string => symbol.replace(/USDT$/, "");
