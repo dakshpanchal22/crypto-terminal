@@ -2,12 +2,15 @@
 // Saved per symbol in this browser only (localStorage).
 
 export type Pt = { t: number; p: number };
-export type DrawKind = "trend" | "hline" | "fib" | "rect";
-export type Drawing = { id: string; kind: DrawKind; a: Pt; b: Pt; color: string };
+export type DrawKind = "trend" | "hline" | "fib" | "rect" | "ray" | "arrow" | "text" | "range" | "channel" | "pitchfork" | "fibext";
+export type Drawing = { id: string; kind: DrawKind; a: Pt; b: Pt; c?: Pt; text?: string; color: string };
+/** Clicks needed to place each tool. */
+export const POINTS: Record<DrawKind, number> = { trend: 2, hline: 1, fib: 2, rect: 2, ray: 2, arrow: 2, text: 1, range: 2, channel: 3, pitchfork: 3, fibext: 3 };
+export const FIB_EXT_LEVELS = [0, 0.618, 1, 1.272, 1.618, 2.618];
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 export const DRAW_COLORS = ["#ffa21f", "#19e3c8", "#b46bff", "#e9e2d0"];
 const KEY = "ks.draw.v1";
-const KINDS: DrawKind[] = ["trend", "hline", "fib", "rect"];
+const KINDS = Object.keys(POINTS) as DrawKind[];
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 function pt(v: unknown): Pt | null {
@@ -24,7 +27,8 @@ export function sanitizeDrawings(v: unknown): Drawing[] {
     const o = d as Record<string, unknown>;
     const a = pt(o.a), b = pt(o.b);
     if (!a || !b || !KINDS.includes(o.kind as DrawKind)) continue;
-    out.push({ id: typeof o.id === "string" ? o.id.slice(0, 40) : String(out.length), kind: o.kind as DrawKind, a, b, color: typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : DRAW_COLORS[0] });
+    const c = pt(o.c);
+    out.push({ ...(c ? { c } : {}), ...(typeof o.text === "string" ? { text: o.text.slice(0, 80) } : {}), id: typeof o.id === "string" ? o.id.slice(0, 40) : String(out.length), kind: o.kind as DrawKind, a, b, color: typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : DRAW_COLORS[0] });
   }
   return out;
 }
@@ -50,4 +54,14 @@ export function fibPrices(a: number, b: number): { level: number; price: number 
 export function measure(a: Pt, b: Pt, step: number) {
   const dp = b.p - a.p;
   return { dp, pct: a.p !== 0 ? (dp / a.p) * 100 : NaN, bars: Math.round((b.t - a.t) / step), seconds: b.t - a.t };
+}
+
+/** Fibonacci extension prices: the a-to-b move projected from point c. */
+export function fibExtPrices(a: number, b: number, c: number): { level: number; price: number }[] {
+  return FIB_EXT_LEVELS.map((level) => ({ level, price: c + (b - a) * level }));
+}
+/** Extend the line a-b to x = toX. Returns null for a vertical line. */
+export function extendTo(ax: number, ay: number, bx: number, by: number, toX: number): [number, number] | null {
+  if (bx === ax) return null;
+  return [toX, ay + ((toX - ax) / (bx - ax)) * (by - ay)];
 }
