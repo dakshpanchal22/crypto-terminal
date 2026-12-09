@@ -15,6 +15,7 @@ import { CoverageView } from "./CoverageView";
 import { FuturesView } from "./FuturesView";
 import { OrderFlowView } from "./OrderFlowView";
 import { SpotVenuesView } from "./SpotVenuesView";
+import { BasisCarryView } from "./BasisCarryView";
 import { NetworkView } from "./NetworkView";
 
 function useRoute() {
@@ -95,6 +96,7 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         {route.view === "futures" && <FuturesView />}
       {route.view === "orderflow" && <OrderFlowView />}
       {route.view === "spot" && <SpotVenuesView />}
+      {route.view === "basis" && <BasisCarryView />}
       {route.view === "network" && <NetworkView />}
     </div>
   );
