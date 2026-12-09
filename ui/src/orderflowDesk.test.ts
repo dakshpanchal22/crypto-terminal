@@ -1,26 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { absorption, deltaSeries, divergences, icebergs, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
-import { realFootprint } from "./chart/realfootprint";
+import { absorption, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
 import type { Candle, Trade } from "./types";
 
 const bar = (i: number, o: number, h: number, l: number, c: number, v = 10): Candle => ({ time: 1_800_000_000 + i * 60, open: o, high: h, low: l, close: c, volume: v });
 const print = (id: number, time: number, price: number, qty: number, isSell: boolean): Trade => ({ id, price, qty, time, isSell });
 
-describe("imbalance cells", () => {
-  it("flags a cell where one side dominates and leaves a balanced cell alone", () => {
-    const k = bar(0, 100, 110, 100, 105);
-    const ms = k.time * 1000;
-    const trades = [
-      print(1, ms + 1000, 109, 10, false), print(2, ms + 2000, 109, 10, false), print(3, ms + 3000, 109, 10, false),
-      print(4, ms + 4000, 101, 10, true), print(5, ms + 5000, 101, 10, true), print(6, ms + 6000, 101, 10, true),
-    ];
-    const fp = realFootprint(trades, [k], 60, 8);
-    const cells = imbalanceCells(fp, [k], 3);
-    expect(cells.length).toBe(2);
-    expect(cells.map((c) => c.side).sort()).toEqual(["ask", "bid"]);
+describe("diagonal imbalances", () => {
+  const g = (rows: [number, number][]) => rows.map(([buy, sell]) => [{ buy, sell }]);
+
+  it("flags a buy band against the sell one tick below, and the mirror above", () => {
+    const cells = g([[1, 10], [40, 1], [1, 40], [1, 1]]);
+    expect(diagonalFlags(cells, 3, 0.01).map((row) => row[0])).toEqual([null, "ask", "bid", null]);
   });
-  it("returns nothing without a footprint", () => {
-    expect(imbalanceCells(null, [])).toEqual([]);
+
+  it("does not call a one-sided band an imbalance", () => {
+    expect(diagonalFlags(g([[0, 0], [50, 0], [0, 0]]), 3, 0.01).map((row) => row[0])).toEqual([null, null, null]);
+  });
+
+  it("does not flag a diagonal that is rounding dust next to a busy band", () => {
+    const cells = g([[0, 0.000001], [0.000004, 0], [500, 0]]);
+    expect(diagonalFlags(cells, 3, 0.01).flat().filter(Boolean)).toEqual([]);
+    // with the floor switched off the dust diagonal would be flagged, which is what the floor guards against
+    expect(diagonalFlags(cells, 3, 0).flat().filter(Boolean).length).toBeGreaterThan(0);
+  });
+
+  it("returns an empty grid when there is nothing to measure", () => {
+    expect(diagonalFlags([])).toEqual([]);
   });
 });
 
@@ -141,18 +146,5 @@ describe("iceberg thresholds", () => {
     const trades = [t(1000, 100, 1), t(2000, 100, 1), t(3000, 100, 1), t(4000, 100, 1), t(5000, 100, 1)];
     // the level is the last price in the window, so it is the touch
     expect(icebergs(trades, { minPrints: 5, sizeMult: 4, minShare: 0, touchPct: 0.05 })).toEqual([]);
-  });
-});
-
-describe("imbalance dust floor", () => {
-  it("does not flag a cell that is rounding dust next to a busy one", () => {
-    const bar = { time: 1000, open: 100, high: 101, low: 100, close: 100.5, volume: 1 } as any;
-    const cells = { buy: [0.000004, 500], sell: [0, 400] };
-    const fp = { bars: 1, trades: 1, cells: new Map([[1000, cells]]) } as any;
-    const flagged = imbalanceCells(fp, [bar], 3, 0.01);
-    // the dust cell (buy 4e-6 vs sell 0) is 100% one-sided but a millionth of the busy cell
-    expect(flagged.length).toBe(0);
-    // with the floor switched off it would be flagged, which is what we are guarding against
-    expect(imbalanceCells(fp, [bar], 3, 0).length).toBeGreaterThan(0);
   });
 });
