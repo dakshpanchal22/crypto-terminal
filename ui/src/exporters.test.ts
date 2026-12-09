@@ -38,7 +38,8 @@ describe("file names and text safety", () => {
     expect(briefFilename("pdf", Date.UTC(2026, 11, 9, 14, 5, 9))).toBe("krypto-shesha-news-brief-2026-12-09T14-05-09.pdf");
   });
   it("replaces characters the PDF font cannot show instead of dropping them", () => {
-    expect(pdfSafe("a \u2019 b \u20ac c")).toBe("a ? b ? c");
+    expect(pdfSafe("a \u2019 b \u20ac c")).toBe("a ' b ? c");
+    expect(pdfSafe("\u2022 bullet \u2014 dash \u201cquote\u201d \u2026")).toBe("- bullet - dash \"quote\" ...");
     expect(pdfSafe("plain ascii")).toBe("plain ascii");
   });
 });
