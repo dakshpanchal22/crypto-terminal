@@ -88,7 +88,7 @@ export function OptionsView() {
           {rr.putStrike !== null && rr.callStrike !== null ? ` · 25-delta legs: put ${rr.putStrike.toLocaleString("en-US")}, call ${rr.callStrike.toLocaleString("en-US")}` : ""}
         </div>
         {err && <div className="warn">Options unavailable: {err}</div>}
-        {!opts && !err && <div className="dim">Loading...</div>}
+        {!opts && !err && <div className="dim">reading Deribit option quotes...</div>}
         {opts && opts.length === 0 && <div className="warn">Deribit returned no options for {ccy}.</div>}
         {opts && opts.length > 0 && <>
           <div className="stats">
@@ -120,7 +120,7 @@ export function OptionsView() {
       </div>
       <div className="panel">
         <h3>Futures curve and basis <small>Deribit {ccy} futures. Basis is annualised from mark vs index.</small></h3>
-        {!futs && <div className="dim">Loading...</div>}
+        {!futs && <div className="dim">reading the Deribit futures curve...</div>}
         {futs && futs.length === 0 && <div className="warn">Futures unavailable.</div>}
         {futs && futs.length > 0 && <table><thead><tr><th>Contract</th><th>Days</th><th>Mark</th><th>Index</th><th>Basis</th><th>Basis annualised</th><th>OI</th><th>24h volume</th></tr></thead><tbody>
           {futs.map((x) => <tr key={x.name}><td>{x.name}</td><td>{x.days === null ? "perp" : x.days.toFixed(1)}</td><td>{usd0(x.mark)}</td><td>{usd0(x.index)}</td><td>{f1(x.basisPct, 3)}%</td><td>{x.basisApr === null ? "n/a" : f1(x.basisApr, 1) + "%"}</td><td>{usdShort(x.oiUsd)}</td><td>{usdShort(x.volUsd)}</td></tr>)}
