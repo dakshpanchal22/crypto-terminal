@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, assetsIn, baseOf, cleanSummary, matchSymbol, parseNewsPayload, type NewsItem } from "./news";
+import { ago, assetsIn, baseOf, cleanSummary, matchSymbol, parseBriefPayload, parseNewsPayload, type NewsItem } from "./news";
 
 const item = (over: Partial<NewsItem> = {}): NewsItem => ({
   id: "https://a.com/1", source: "Decrypt", title: "Bitcoin tests $50K", link: "https://a.com/1",
@@ -71,5 +71,44 @@ describe("time labels", () => {
     expect(ago(now - 5 * 60_000, now)).toBe("5m ago");
     expect(ago(now - 3 * 3600_000, now)).toBe("3h ago");
     expect(ago(now - 3 * 86400_000, now)).toBe("3d ago");
+  });
+});
+
+describe("AI brief payload", () => {
+  const j = {
+    model: "meta/llama-4-scout-17b-16e-instruct",
+    generated: 1_700_000_000_000,
+    parsed: true,
+    items: [{ id: 0, source: "Decrypt", title: "ETF inflows", published: 1 }, { id: 1, source: "Cointelegraph", title: "Quantum race", published: 2 }],
+    report: {
+      overview: "ETFs took in money.",
+      themes: [{ name: "ETF demand", evidence: "$632M over two days", ids: [0] }, { nope: true }],
+      stories: [{ id: 1, what_happened: "Foundation plans quantum work", why_it_matters: "Long-run security", what_to_watch: "Soft fork timing" }, { id: "x" }],
+      market_read: { bias: "sideways", confidence: "high", horizon: "quarters", reasoning: "Flows", risks: "Regulation" },
+      limits: "Cannot see full articles.",
+    },
+  };
+  it("reads the report and drops malformed pieces", () => {
+    const p = parseBriefPayload(j);
+    expect(p.parsed).toBe(true);
+    expect(p.items).toHaveLength(2);
+    expect(p.report?.themes).toHaveLength(1);
+    expect(p.report?.stories).toHaveLength(1);
+    expect(p.report?.stories[0].whyItMatters).toBe("Long-run security");
+  });
+  it("falls back to honest labels when the model invents a value", () => {
+    const mr = parseBriefPayload(j).report!.marketRead!;
+    expect(mr.bias).toBe("unclear"); // "sideways" is not one of the allowed biases
+    expect(mr.horizon).toBe("days"); // "quarters" is not allowed either
+    expect(mr.confidence).toBe("high");
+  });
+  it("reports unparsed model text instead of pretending it is structured", () => {
+    const p = parseBriefPayload({ model: "m", parsed: false, report: null, raw: "I think the market is bullish" });
+    expect(p.parsed).toBe(false);
+    expect(p.report).toBeNull();
+    expect(p.raw).toContain("bullish");
+  });
+  it("carries the server's error through", () => {
+    expect(parseBriefPayload({ error: "The free daily brief limit is reached." }).error).toBe("The free daily brief limit is reached.");
   });
 });
