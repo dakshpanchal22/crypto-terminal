@@ -8,6 +8,7 @@ import { useTheme, setTheme } from "./theme";
 import { ExchangesView } from "./ExchangesView";
 import { DexView } from "./DexView";
 import { OptionsView } from "./OptionsView";
+import { WalletView } from "./WalletView";
 import { DefiView } from "./DefiView";
 import { CoverageView } from "./CoverageView";
 
@@ -78,7 +79,8 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         {nav("#/dex", "F4", "DEX", route.view === "dex")}
         {nav("#/defi", "F5", "DeFi", route.view === "defi")}
         {nav("#/options", "F6", "Options", route.view === "options")}
-        {nav("#/coverage", "F7", "Coverage", route.view === "coverage")}
+        {nav("#/wallet", "F7", "Wallet", route.view === "wallet")}
+        {nav("#/coverage", "F8", "Coverage", route.view === "coverage")}
         <span className="dim small navnote">research only, no trading</span>
         <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
         <span className="navstatus">{status}</span>
@@ -90,6 +92,7 @@ export function Shell({ children, status }: { children: ReactNode; status: React
       {route.view === "dex" && <DexView />}
       {route.view === "defi" && <DefiView />}
       {route.view === "options" && <OptionsView />}
+      {route.view === "wallet" && <WalletView />}
       {route.view === "coverage" && <CoverageView reg={reg} err={err} />}
     </div>
   );
