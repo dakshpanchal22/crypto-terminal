@@ -273,6 +273,57 @@ async function fetchText(url, ms = 9000) {
   throw lastErr || new Error('fetch failed');
 }
 
+// ---- per-source cooldown -----------------------------------------------------------------------------------
+// A feed that answers 429 or 5xx is not asked again until its not-before time: the delay starts at two minutes and
+// doubles on each further failure up to half an hour, and it clears the first time that source answers. The state
+// lives in D1 so it survives between isolates and between requests, which is the whole point: retrying a rate-limited
+// feed on every poll is what keeps it rate limited. If D1 is unavailable the cooldown is simply not applied and news
+// still loads, because a missing table must never take the desk down.
+const COOLDOWN_START_MS = 2 * 60 * 1000;
+const COOLDOWN_MAX_MS = 30 * 60 * 1000;
+
+async function cooldownLoad(env) {
+  const out = new Map();
+  try {
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS news_cooldown (source TEXT PRIMARY KEY, not_before INTEGER NOT NULL, delay_ms INTEGER NOT NULL, last_status INTEGER, updated INTEGER)'
+    ).run();
+    const { results } = await env.DB.prepare('SELECT source, not_before, delay_ms FROM news_cooldown').all();
+    for (const r of results || []) out.set(String(r.source), { notBefore: Number(r.not_before) || 0, delay: Number(r.delay_ms) || COOLDOWN_START_MS });
+  } catch (e) { /* no cooldown state, news still works */ }
+  return out;
+}
+
+async function cooldownSet(env, source, status, prev) {
+  const delay = Math.min(COOLDOWN_MAX_MS, prev && prev.delay ? prev.delay * 2 : COOLDOWN_START_MS);
+  const notBefore = Date.now() + delay;
+  try {
+    await env.DB.prepare(
+      'INSERT INTO news_cooldown (source, not_before, delay_ms, last_status, updated) VALUES (?,?,?,?,?) ' +
+      'ON CONFLICT(source) DO UPDATE SET not_before=excluded.not_before, delay_ms=excluded.delay_ms, last_status=excluded.last_status, updated=excluded.updated'
+    ).bind(source, notBefore, delay, status, Date.now()).run();
+  } catch (e) { /* reported as a plain failure below */ }
+  return notBefore;
+}
+
+async function cooldownClear(env, source) {
+  try { await env.DB.prepare('DELETE FROM news_cooldown WHERE source = ?').bind(source).run(); } catch (e) {}
+}
+
+/** The clock the panel prints, in UTC like the rest of the worker's timestamps. */
+function hhmm(ts) {
+  const d = new Date(ts);
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0') + 'Z';
+}
+
+/** True when the error is the source asking us to slow down, which is the only case a cooldown is for. */
+function worthCooling(msg) {
+  const m = /http (\d{3})/.exec(String(msg || ''));
+  if (!m) return false;
+  const code = Number(m[1]);
+  return code === 429 || code >= 500;
+}
+
 let NEWS_CACHE = { at: 0, body: null };
 
 /** Stable short hash of the story set, so the client can tell new stories from the ones it already showed. */
@@ -286,23 +337,41 @@ async function newsFeed(env) {
   const now = Date.now();
   if (NEWS_CACHE.body && now - NEWS_CACHE.at < 60000) return NEWS_CACHE.body;
   const lists = [], sources = [];
+  const cooling = await cooldownLoad(env);
   for (const [name, url] of NEWS_FEEDS) {
+    const cool = cooling.get(name);
+    if (cool && cool.notBefore > now) {
+      // Saying "backing off until HH:MM" is the truth; saying the source is down would be a guess.
+      sources.push({ name, ok: false, count: 0, error: 'backing off until ' + hhmm(cool.notBefore), retry_at: cool.notBefore, cooling: true });
+      continue;
+    }
     try {
       const xml = await fetchText(url);
       const items = parseFeed(xml, name);
       lists.push(items);
       sources.push({ name, ok: true, count: items.length });
+      if (cool) await cooldownClear(env, name);
     } catch (e) {
-      sources.push({ name, ok: false, count: 0, error: String(e && e.message || e).slice(0, 40) });
+      const msg = String(e && e.message || e);
+      const retryAt = worthCooling(msg) ? await cooldownSet(env, name, Number((/http (\d{3})/.exec(msg) || [])[1]) || 0, cool) : 0;
+      sources.push({ name, ok: false, count: 0, error: msg.slice(0, 40), ...(retryAt ? { retry_at: retryAt, cooling: true } : {}) });
     }
   }
   for (const [name, fn] of ANNOUNCE_SOURCES) {
+    const cool = cooling.get(name);
+    if (cool && cool.notBefore > now) {
+      sources.push({ name, ok: false, count: 0, kind: 'announcements', error: 'backing off until ' + hhmm(cool.notBefore), retry_at: cool.notBefore, cooling: true });
+      continue;
+    }
     try {
       const got = await fn();
       lists.push(got);
       sources.push({ name, ok: true, count: got.length, kind: 'announcements' });
+      if (cool) await cooldownClear(env, name);
     } catch (e) {
-      sources.push({ name, ok: false, count: 0, kind: 'announcements', error: String(e && e.message || e).slice(0, 40) });
+      const msg = String(e && e.message || e);
+      const retryAt = worthCooling(msg) ? await cooldownSet(env, name, Number((/http (\d{3})/.exec(msg) || [])[1]) || 0, cool) : 0;
+      sources.push({ name, ok: false, count: 0, kind: 'announcements', error: msg.slice(0, 40), ...(retryAt ? { retry_at: retryAt, cooling: true } : {}) });
     }
   }
   const seenLink = new Set(), seenTitle = new Set(), items = [];
@@ -661,12 +730,6 @@ function parseStory(text) {
 // The browser cannot reach Binance futures (451 restricted location), Bybit (403 country block) or OKX's
 // statistics endpoints (origin not allowed), so those calls happen here. Nothing is estimated: a venue that
 // does not answer carries its HTTP status and the panel says so.
-//
-// The six pairs share one sweep. A page load asks for six coins at once, and six parallel sweeps were what OKX
-// rate-limited: a coin's statistics then came back empty and its row read "no free history". The sweep runs
-// once, coin by coin with a small gap and a bounded retry, and every request that arrives while it runs waits
-// on the same result. A stale sweep is served at once and refreshed behind the response. A coin that fails
-// keeps its own error and never blanks the other five.
 const FUT_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'DOGE'];
 
 async function getJsonT(url, ms = 8000) {
@@ -693,6 +756,34 @@ function oiShift(series, hours) {
   if (!(then.v > 0) || span < 0.25) return { now: now.v, shiftPct: null, direction: null, hours: span };
   const pct = ((now.v - then.v) / then.v) * 100;
   return { now: now.v, shiftPct: pct, direction: pct > 0.5 ? 'up' : pct < -0.5 ? 'down' : 'flat', hours: span };
+}
+
+async function venueOkx(coin, spot) {
+  const inst = coin + '-USDT-SWAP';
+  const out = { ok: true, error: null, funding: null, oi: null, longShort: null, mark: null, basisPct: null };
+  const [f, oi, ls] = await Promise.allSettled([
+    getJsonT('https://www.okx.com/api/v5/public/funding-rate?instId=' + inst),
+    getJsonT('https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-volume?ccy=' + coin + '&period=5m'),
+    getJsonT('https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy=' + coin + '&period=5m'),
+  ]);
+  if (f.status === 'fulfilled') {
+    const d = f.value && f.value.data && f.value.data[0];
+    if (d) out.funding = { rate: numOrNull(d.fundingRate), next: numOrNull(d.fundingTime), intervalHours: 8 };
+    out.mark = numOrNull(d && d.markPx);
+  }
+  if (oi.status === 'fulfilled') {
+    const rows = (oi.value && oi.value.data) || [];
+    const series = rows.map((r) => ({ t: Number(r[0]), v: numOrNull(r[1]) })).filter((p) => p.v > 0).sort((a, b) => a.t - b.t);
+    out.oi = { ...oiShift(series, 3), points: series.length, unit: 'USD' };
+  }
+  if (ls.status === 'fulfilled') {
+    const rows = (ls.value && ls.value.data) || [];
+    const series = rows.map((r) => ({ t: Number(r[0]), v: numOrNull(r[1]) })).filter((p) => p.v > 0).sort((a, b) => a.t - b.t);
+    if (series.length) out.longShort = { ratio: series[series.length - 1].v, points: series.length };
+  }
+  if (out.mark && spot) out.basisPct = ((out.mark - spot) / spot) * 100;
+  if (!out.funding && !out.oi) { out.ok = false; out.error = f.status === 'rejected' ? String(f.reason).slice(0, 60) : 'no data'; }
+  return out;
 }
 
 async function venueBitget(coin) {
@@ -776,197 +867,34 @@ async function venueBybit(coin) {
   return out;
 }
 
-const FUT_SWEEP_TTL_MS = 120000;    // a clean sweep is reused for two minutes
-const FUT_SWEEP_PARTIAL_MS = 20000; // a sweep with a gap is retried within twenty seconds
-const FUT_WAIT_MS = 7000;           // how long one request waits for the shared sweep
-const FUT_STAT_GAP_MS = 60;         // spacing between the OKX statistics calls
-const FUT_CALL_GAP_MS = 40;         // spacing between the other per-coin calls
-
-const futSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const futErr = (e) => String((e && e.message) || e).slice(0, 60);
-
-/** OKX answers 429 or 5xx when callers arrive together; a short backoff clears it. The retry budget is
- *  shared by the whole sweep so one bad minute cannot run past the Worker's subrequest cap. */
-function futRetryable(e) {
-  const hit = String((e && e.message) || e).match(/HTTP (\d{3})/);
-  if (!hit) return true;
-  const code = Number(hit[1]);
-  return code === 429 || code >= 500;
-}
-
-async function futGet(url, budget, ms = 6000) {
-  let last = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      return await getJsonT(url, ms);
-    } catch (e) {
-      last = e;
-      if (attempt === 2 || budget.retries <= 0 || !futRetryable(e)) break;
-      budget.retries -= 1;
-      await futSleep(300 * (attempt + 1) + Math.floor(Math.random() * 200));
-    }
-  }
-  throw last;
-}
-
-/** One empty per-coin slot, in the shape the futures panel reads. */
-function futSlot(coin) {
-  return {
-    coin,
-    spot: null,
-    spotSource: null,
-    okx: { ok: true, error: null, funding: null, oi: null, longShort: null, mark: null, basisPct: null },
-  };
-}
-
-/** The shared OKX sweep: every mark price in one call, then spot, funding, open interest and the long/short
- *  split coin by coin, one call at a time, so OKX never sees a burst. */
-async function runFutSweep(sweep) {
-  const b = sweep.budget;
-  const coins = sweep.coins;
-
-  try {
-    const j = await futGet('https://www.okx.com/api/v5/public/mark-price?instType=SWAP', b, 7000);
-    for (const row of (j && j.data) || []) {
-      const m = /^([A-Z0-9]+)-USDT-SWAP$/.exec(row.instId || '');
-      if (m && FUT_COINS.includes(m[1])) coins[m[1]].okx.mark = numOrNull(row.markPx);
-    }
-  } catch (e) { sweep.failed += 1; sweep.errors.push('marks: ' + futErr(e)); }
-
-  try {
-    // One call carries every USDT index price, so the six spot prices cost a single request rather than six.
-    const j = await futGet('https://www.okx.com/api/v5/market/index-tickers?quoteCcy=USDT', b, 8000);
-    for (const row of (j && j.data) || []) {
-      const m = /^([A-Z0-9]+)-USDT$/.exec(row.instId || '');
-      if (m && FUT_COINS.includes(m[1])) {
-        coins[m[1]].spot = numOrNull(row.idxPx);
-        if (coins[m[1]].spot) coins[m[1]].spotSource = 'OKX index';
-      }
-    }
-  } catch (e) { sweep.failed += 1; sweep.errors.push('spot: ' + futErr(e)); }
-
-  for (const coin of FUT_COINS) {
-    await futSleep(FUT_CALL_GAP_MS);
-    try {
-      const f = await futGet('https://www.okx.com/api/v5/public/funding-rate?instId=' + coin + '-USDT-SWAP', b);
-      const d = f && f.data && f.data[0];
-      if (d) {
-        coins[coin].okx.funding = { rate: numOrNull(d.fundingRate), next: numOrNull(d.fundingTime), intervalHours: 8 };
-        if (coins[coin].okx.mark === null) coins[coin].okx.mark = numOrNull(d.markPx);
-      }
-    } catch (e) { sweep.failed += 1; sweep.errors.push(coin + ' funding: ' + futErr(e)); }
-  }
-
-  for (const coin of FUT_COINS) {
-    await futSleep(FUT_STAT_GAP_MS);
-    try {
-      const j = await futGet('https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-volume?ccy=' + coin + '&period=5m', b);
-      const series = ((j && j.data) || []).map((r) => ({ t: Number(r[0]), v: numOrNull(r[1]) })).filter((p) => p.v > 0).sort((a, c) => a.t - c.t);
-      coins[coin].okx.oi = { ...oiShift(series, 3), points: series.length, unit: 'USD' };
-    } catch (e) { sweep.failed += 1; sweep.errors.push(coin + ' open interest: ' + futErr(e)); }
-  }
-
-  for (const coin of FUT_COINS) {
-    await futSleep(FUT_STAT_GAP_MS);
-    try {
-      const j = await futGet('https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy=' + coin + '&period=5m', b);
-      const series = ((j && j.data) || []).map((r) => ({ t: Number(r[0]), v: numOrNull(r[1]) })).filter((p) => p.v > 0).sort((a, c) => a.t - c.t);
-      if (series.length) coins[coin].okx.longShort = { ratio: series[series.length - 1].v, points: series.length };
-    } catch (e) { sweep.failed += 1; sweep.errors.push(coin + ' long/short: ' + futErr(e)); }
-  }
-
-  for (const coin of FUT_COINS) {
-    const o = coins[coin].okx;
-    if (coins[coin].spot && o.mark) o.basisPct = ((o.mark - coins[coin].spot) / coins[coin].spot) * 100;
-    if (!o.funding && !o.oi) {
-      o.ok = false;
-      const own = sweep.errors.filter((x) => x.indexOf(coin + ' ') === 0);
-      o.error = own.length ? own.join('; ').slice(0, 90) : 'no data';
-    }
-  }
-  sweep.done = true;
-  return sweep;
-}
-
-/** A sweep is clean when every coin carries funding, open interest history, the long/short split, a mark and a
- *  spot price. A call that a retry rescued does not shorten the cache; a coin that really came back empty does,
- *  so the next sweep fills it instead of the gap sitting there for two minutes. */
-function futSweepClean(sweep) {
-  return FUT_COINS.every((c) => {
-    const s = sweep.coins[c];
-    const o = s.okx;
-    return !!(s.spot && o.mark && o.funding && o.oi && o.oi.shiftPct != null && o.longShort);
-  });
-}
-
-let futSweepState = null;
-
-function startFutSweep(ctx) {
-  const coins = {};
-  for (const c of FUT_COINS) coins[c] = futSlot(c);
-  const sweep = { startedAt: Date.now(), coins, errors: [], failed: 0, budget: { retries: 8 }, done: false, ttl: FUT_SWEEP_PARTIAL_MS, promise: null };
-  sweep.promise = runFutSweep(sweep)
-    .then(() => {
-      sweep.promise = null;
-      sweep.ttl = futSweepClean(sweep) ? FUT_SWEEP_TTL_MS : FUT_SWEEP_PARTIAL_MS;
-      return sweep;
-    })
-    .catch((e) => {
-      sweep.promise = null;
-      sweep.failed += 1;
-      sweep.errors.push('sweep: ' + futErr(e));
-      sweep.ttl = FUT_SWEEP_PARTIAL_MS;
-      return sweep;
-    });
-  futSweepState = sweep;
-  if (ctx && typeof ctx.waitUntil === 'function') { try { ctx.waitUntil(sweep.promise); } catch (e) { /* best effort */ } }
-  return sweep;
-}
-
-const FUT_SERVE_STALE_MS = 600000;  // never serve a sweep older than ten minutes; wait for the new one
-
-/** The sweep to serve now. A fresh one is served as it is; a stale one is served at once while a new sweep
- *  runs behind the response, so a page never waits on OKX twice for the same data. Past ten minutes the old
- *  numbers are too old to show, and the request waits for the refresh instead. */
-function futSweepGet(ctx) {
-  const now = Date.now();
-  const cur = futSweepState;
-  if (cur && cur.promise) return cur;
-  if (cur && cur.done && now - cur.startedAt < cur.ttl) return cur;
-  const next = startFutSweep(ctx);
-  const usable = cur && cur.done && now - cur.startedAt < FUT_SERVE_STALE_MS;
-  return usable ? cur : next;
-}
-
-async function futuresRoute(url, ctx) {
+async function futuresRoute(url) {
   const coin = (url.searchParams.get('coin') || 'BTC').toUpperCase();
   if (!FUT_COINS.includes(coin)) return json({ error: 'coin not tracked', tracked: FUT_COINS }, 400);
   const cache = typeof caches !== 'undefined' ? caches.default : null;
-  const key = new Request('https://krypto-shesha-futures.internal/v3/' + coin);
+  const key = new Request('https://krypto-shesha-futures.internal/' + coin);
   if (cache) {
     const hit = await cache.match(key);
     if (hit) return hit;
   }
-  const sweep = futSweepGet(ctx);
-  const pending = sweep.coins[coin];
-  const empty = !pending.spot && !pending.okx.funding && !pending.okx.oi;
-  if (empty && sweep.promise) await Promise.race([sweep.promise, futSleep(FUT_WAIT_MS)]);
-  const slot = sweep.coins[coin];
-  const [bitget, binance, bybit] = await Promise.all([venueBitget(coin), venueBinance(coin), venueBybit(coin)]);
-  for (const v of [slot.okx, bitget, binance, bybit]) if (!v.basisPct && v.mark && slot.spot) v.basisPct = ((v.mark - slot.spot) / slot.spot) * 100;
+  let spot = null, spotSource = null;
+  try {
+    const t = await getJsonT('https://www.okx.com/api/v5/market/ticker?instId=' + coin + '-USDT');
+    spot = numOrNull(t && t.data && t.data[0] && t.data[0].last);
+    if (spot) spotSource = 'OKX spot';
+  } catch (e) { /* basis stays null and the panel says so */ }
+  const [okx, bitget, binance, bybit] = await Promise.all([venueOkx(coin, spot), venueBitget(coin), venueBinance(coin), venueBybit(coin)]);
+  for (const v of [okx, bitget, binance, bybit]) if (!v.basisPct && v.mark && spot) v.basisPct = ((v.mark - spot) / spot) * 100;
   const body = {
-    coin, spot: slot.spot, spotSource: slot.spotSource, fetched: Date.now(),
-    venues: { OKX: slot.okx, Bitget: bitget, Binance: binance, Bybit: bybit },
-    sweep: { startedAt: sweep.startedAt, done: sweep.done, errors: sweep.errors.slice(0, 6) },
-    note: 'Public venue endpoints, fetched server-side because the browser cannot reach them directly. One shared OKX sweep serves all six pairs, sequentially with retry. Funding is per interval as a fraction. Basis is mark price against OKX spot. Nothing here is estimated; a venue or a coin that fails carries its error.',
+    coin, spot, spotSource, fetched: Date.now(),
+    venues: { OKX: okx, Bitget: bitget, Binance: binance, Bybit: bybit },
+    note: 'Public venue endpoints, fetched server-side because the browser cannot reach them directly. Funding is per interval as a fraction. Basis is mark price against OKX spot. Nothing here is estimated; a venue that fails carries its error.',
   };
-  const ready = !!(slot.okx.funding && slot.okx.oi && slot.okx.longShort && slot.spot);
-  const res = json(body, 200, { 'cache-control': 'public, max-age=' + (ready ? 180 : 20) });
-  if (cache && ready) { try { await cache.put(key, res.clone()); } catch (e) { /* cache is best effort */ } }
+  const res = json(body, 200, { 'cache-control': 'public, max-age=60' });
+  if (cache) { try { await cache.put(key, res.clone()); } catch (e) { /* cache is best effort */ } }
   return res;
 }
 
-async function handle(req, env, ctx) {
+async function handle(req, env) {
   const url = new URL(req.url);
   const p = url.pathname;
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
@@ -1001,7 +929,7 @@ async function handle(req, env, ctx) {
       return json({ items: [], sources: [], error: 'news fetch failed: ' + String(e && e.message || e).slice(0, 60) }, 200, { 'cache-control': 'no-store' });
     }
   }
-  if (p === '/api/futures') return futuresRoute(url, ctx);
+  if (p === '/api/futures') return futuresRoute(url);
   if (p === '/api/deriv') {
     const coin = (url.searchParams.get('coin') || 'BTC').toUpperCase();
     const hours = Math.min(Math.max(parseInt(url.searchParams.get('hours') || '24', 10) || 24, 1), 720);
@@ -1062,7 +990,7 @@ export default {
       }
       if (url.pathname === '/api/health' || url.pathname === '/api/history') ctx.waitUntil(maybeSnapshot(env));
       if (url.pathname === '/api/health' || url.pathname === '/api/deriv') ctx.waitUntil(maybeDeriv(env));
-      return await handle(req, env, ctx);
+      return await handle(req, env);
     } catch (e) { return json({ error: 'internal', detail: String(e && e.message || e) }, 500); }
   },
 };
