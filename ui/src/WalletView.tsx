@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { BS, MP, classifyQuery, fromUnits, parseBtcAddress, parseBtcTx, parseBtcTxList, parseEvmAddress, parseEvmTx, parseEvmTxList, topTokens, type BtcAddress, type BtcTx, type EvmAddress, type EvmTx, type Query } from "./wallet";
+import { useEffect, useState } from "react";
+import { BS, MP, classifyQuery, fromUnits, parseBtcAddress, parseBtcBlocks, parseBtcTx, parseBtcTxList, parseEthBlocks, parseEvmAddress, parseEvmTx, parseEvmTxList, topTokens, type BtcAddress, type BtcBlock, type BtcTx, type EthBlock, type EvmAddress, type EvmTx, type Query } from "./wallet";
 import { ago } from "./news";
 
 async function get(url: string, ms = 30000): Promise<any> {
@@ -30,6 +30,23 @@ export function WalletView() {
   const [tok, setTok] = useState<ReturnType<typeof topTokens> | null>(null);
   const [tokBusy, setTokBusy] = useState(false);
   const [tokErr, setTokErr] = useState<string | null>(null);
+  // The tab used to be an empty search box. Two latest blocks prove the explorers answer before anyone types anything.
+  const [heads, setHeads] = useState<{ btc: BtcBlock | null; eth: EthBlock | null; at: number | null; err: string | null }>({ btc: null, eth: null, at: null, err: null });
+
+  useEffect(() => {
+    let dead = false;
+    const load = async () => {
+      const [b, e] = await Promise.all([
+        get(`${MP}/v1/blocks`, 12000).then(parseBtcBlocks).catch(() => null),
+        get(`${BS}/blocks`, 12000).then(parseEthBlocks).catch(() => null),
+      ]);
+      if (dead) return;
+      setHeads({ btc: b, eth: e, at: Date.now(), err: b || e ? null : "neither explorer answered" });
+    };
+    void load();
+    const t = window.setInterval(load, 60_000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, []);
 
   async function go() {
     const query: Query = classifyQuery(q);
@@ -64,6 +81,16 @@ export function WalletView() {
       <div className="panel">
         <h3>Wallet and transaction lookup <small>Ethereum (Blockscout) and Bitcoin (mempool.space), read-only</small></h3>
         <div className="warn">Public chain data only. Covers Ethereum mainnet and Bitcoin, no other chains. There are no labels, no risk scores and no claims about who owns an address. What you search is sent to Blockscout or mempool.space.</div>
+        {heads.err && <div className="warn">Latest blocks unavailable: {heads.err}. The lookup below still works.</div>}
+        {(heads.btc || heads.eth) && (
+          <div className="small">
+            <b>Latest blocks</b> <span className="dim">read from mempool.space and Blockscout{heads.at ? `, ${ago(heads.at)}` : ""}. Paste an address or transaction below to look one up.</span>
+            <table className="small" style={{ marginTop: 4 }}><thead><tr><th>chain</th><th>height</th><th>mined</th><th>transactions</th><th>detail</th></tr></thead><tbody>
+              {heads.btc && <tr><td>Bitcoin</td><td>{heads.btc.height.toLocaleString("en-US")}</td><td className="dim">{ago(heads.btc.timestamp * 1000)}</td><td>{heads.btc.txs.toLocaleString("en-US")}</td><td className="dim">{heads.btc.sizeMb.toFixed(2)} MB block</td></tr>}
+              {heads.eth && <tr><td>Ethereum</td><td>{heads.eth.height.toLocaleString("en-US")}</td><td className="dim">{ago(heads.eth.timestamp * 1000)}</td><td>{heads.eth.txs.toLocaleString("en-US")}</td><td className="dim">{heads.eth.gasUsedPct === null ? "gas used n/a" : `${heads.eth.gasUsedPct.toFixed(1)}% of the gas limit used`}</td></tr>}
+            </tbody></table>
+          </div>
+        )}
         <div className="toolbar">
           <input aria-label="Address or transaction" placeholder="0x address, 0x tx hash, bc1... address or txid" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} style={{ width: 520 }} />
           <button onClick={() => void go()} disabled={busy}>{busy ? "looking up..." : "look up"}</button>
