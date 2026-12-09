@@ -1,0 +1,90 @@
+// Wallet and transaction lookup, read-only, from two free public explorers that answer browser requests:
+//   Ethereum mainnet: Blockscout (eth.blockscout.com)   Bitcoin: mempool.space
+// Other chains are not covered. No labels, no risk scores, no ownership claims.
+
+export type Query =
+  | { kind: "evm-address"; value: string }
+  | { kind: "evm-tx"; value: string }
+  | { kind: "btc-address"; value: string }
+  | { kind: "btc-tx"; value: string }
+  | { kind: "unknown"; value: string };
+
+const BTC_ADDR = /^(bc1[02-9ac-hj-np-z]{11,87}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
+
+export function classifyQuery(raw: string): Query {
+  const v = raw.trim();
+  if (/^0x[0-9a-fA-F]{40}$/.test(v)) return { kind: "evm-address", value: v };
+  if (/^0x[0-9a-fA-F]{64}$/.test(v)) return { kind: "evm-tx", value: v };
+  if (/^[0-9a-fA-F]{64}$/.test(v)) return { kind: "btc-tx", value: v.toLowerCase() };
+  if (BTC_ADDR.test(v)) return { kind: "btc-address", value: v };
+  return { kind: "unknown", value: v };
+}
+
+export const BS = "https://eth.blockscout.com/api/v2";
+export const MP = "https://mempool.space/api";
+
+/** Integer string in smallest units to a decimal string, exact (BigInt), trimmed to maxDp places. */
+export function fromUnits(s: unknown, decimals: number, maxDp = 6): string {
+  if (typeof s !== "string" || !/^-?\d+$/.test(s)) return "n/a";
+  const neg = s.startsWith("-"); const d = BigInt(neg ? s.slice(1) : s);
+  const base = 10n ** BigInt(decimals);
+  const whole = d / base; let frac = (d % base).toString().padStart(decimals, "0").slice(0, maxDp).replace(/0+$/, "");
+  return (neg ? "-" : "") + whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (frac ? "." + frac : "");
+}
+
+const str = (x: unknown): string | null => (typeof x === "string" ? x : null);
+const numOrNull = (x: unknown): number | null => { const n = typeof x === "string" ? Number(x) : (x as number); return typeof n === "number" && Number.isFinite(n) ? n : null; };
+
+export interface EvmAddress { address: string; balanceWei: string | null; ens: string | null; isContract: boolean; verified: boolean; usdPrice: number | null; txCount: number | null; transferCount: number | null }
+export function parseEvmAddress(a: any, counters: any): EvmAddress | null {
+  if (!a || typeof a !== "object" || typeof a.hash !== "string") return null;
+  return { address: a.hash, balanceWei: str(a.coin_balance), ens: str(a.ens_domain_name), isContract: a.is_contract === true, verified: a.is_verified === true, usdPrice: numOrNull(a.exchange_rate), txCount: numOrNull(counters?.transactions_count), transferCount: numOrNull(counters?.token_transfers_count) };
+}
+
+export interface EvmTx { hash: string; time: string | null; from: string | null; to: string | null; valueWei: string | null; feeWei: string | null; status: string | null; method: string | null; block: number | null }
+export function parseEvmTx(t: any): EvmTx | null {
+  if (!t || typeof t.hash !== "string") return null;
+  return { hash: t.hash, time: str(t.timestamp), from: str(t.from?.hash), to: str(t.to?.hash), valueWei: str(t.value), feeWei: str(t.fee?.value), status: str(t.status), method: str(t.method), block: numOrNull(t.block_number) };
+}
+export const parseEvmTxList = (j: any): EvmTx[] => (Array.isArray(j?.items) ? j.items.map(parseEvmTx).filter((x: EvmTx | null): x is EvmTx => x !== null) : []);
+
+export interface TokenHolding { symbol: string; name: string; type: string; amount: number; usd: number | null }
+/** Top holdings by USD value. Token lists on busy wallets are mostly unpriced spam, so unpriced tokens are only counted. */
+export function topTokens(j: any, n = 10): { total: number; priced: TokenHolding[] } {
+  const rows = Array.isArray(j) ? j : [];
+  const priced: TokenHolding[] = [];
+  for (const r of rows) {
+    const t = r?.token; if (!t || t.type !== "ERC-20") continue;
+    const dec = Number(t.decimals); const raw = typeof r.value === "string" && /^\d+$/.test(r.value) ? r.value : null;
+    if (raw === null || !Number.isFinite(dec)) continue;
+    const amount = Number(raw) / 10 ** dec; const rate = numOrNull(t.exchange_rate);
+    if (rate !== null && rate > 0 && amount > 0) priced.push({ symbol: String(t.symbol ?? "?").slice(0, 12), name: String(t.name ?? "").slice(0, 40), type: t.type, amount, usd: amount * rate });
+  }
+  priced.sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0));
+  return { total: rows.length, priced: priced.slice(0, n) };
+}
+
+export interface BtcAddress { address: string; balanceSats: number; received: number; txCount: number; unconfirmedTx: number }
+export function parseBtcAddress(j: any): BtcAddress | null {
+  const c = j?.chain_stats, m = j?.mempool_stats;
+  if (!c || typeof j.address !== "string") return null;
+  const f = Number(c.funded_txo_sum), s = Number(c.spent_txo_sum);
+  if (!Number.isFinite(f) || !Number.isFinite(s)) return null;
+  return { address: j.address, balanceSats: f - s, received: f, txCount: Number(c.tx_count) || 0, unconfirmedTx: Number(m?.tx_count) || 0 };
+}
+
+export interface BtcTx { txid: string; confirmed: boolean; height: number | null; time: number | null; fee: number | null; size: number | null; inputs: number; outputs: number; totalOut: number; net?: number }
+/** net = sats received by `addr` minus sats spent from `addr` in this transaction. */
+export function parseBtcTx(t: any, addr?: string): BtcTx | null {
+  if (!t || typeof t.txid !== "string") return null;
+  const vin = Array.isArray(t.vin) ? t.vin : [], vout = Array.isArray(t.vout) ? t.vout : [];
+  const out = vout.reduce((a: number, o: any) => a + (Number(o?.value) || 0), 0);
+  const r: BtcTx = { txid: t.txid, confirmed: t.status?.confirmed === true, height: numOrNull(t.status?.block_height), time: numOrNull(t.status?.block_time), fee: numOrNull(t.fee), size: numOrNull(t.size), inputs: vin.length, outputs: vout.length, totalOut: out };
+  if (addr) {
+    const got = vout.filter((o: any) => o?.scriptpubkey_address === addr).reduce((a: number, o: any) => a + (Number(o.value) || 0), 0);
+    const spent = vin.filter((i: any) => i?.prevout?.scriptpubkey_address === addr).reduce((a: number, i: any) => a + (Number(i.prevout.value) || 0), 0);
+    r.net = got - spent;
+  }
+  return r;
+}
+export const parseBtcTxList = (j: any, addr: string): BtcTx[] => (Array.isArray(j) ? j.map((t) => parseBtcTx(t, addr)).filter((x): x is BtcTx => x !== null) : []);
