@@ -11,6 +11,7 @@ import { fetchDerivatives } from "./derivatives";
 import { BacktestPanel } from "./BacktestPanel";
 import { ChartCanvas } from "./chart/ChartCanvas";
 import { ChartGrid } from "./ChartGrid";
+import { CloudPanel } from "./CloudPanel";
 import { useCandleHistory } from "./useCandleHistory";
 import { ALL_INTERVALS } from "./chart/math";
 import { DerivativesPanel } from "./DerivativesPanel";
@@ -63,7 +64,7 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
   const [layout, setLayout] = useState<1 | 2 | 4>(1);
-  const [tab, setTab] = useState<"chart" | "backtest">("chart");
+  const [tab, setTab] = useState<"chart" | "backtest" | "cloud">(/ws=[A-Za-z0-9_-]{16,64}/.test(location.hash) ? "cloud" : "chart");
   const [funding, setFunding] = useState<number | null>(null);
   useEffect(() => {
     let c = false;
@@ -141,11 +142,13 @@ export default function App() {
           <div className="tabs">
             <button className={tab === "chart" ? "active" : ""} onClick={() => setTab("chart")}>Chart</button>
             <button className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>Backtest</button>
+            <button className={tab === "cloud" ? "active" : ""} onClick={() => setTab("cloud")}>Cloud</button>
             <span className="dim small">Layout</span>
             {([1, 2, 4] as const).map((n) => <button key={n} className={layout === n ? "active" : ""} onClick={() => { setLayout(n); setTab("chart"); }} title={n === 1 ? "Single chart" : `${n} synced charts`}>{n === 1 ? "1 chart" : `${n} charts`}</button>)}
           </div>
           {tab === "chart" && layout !== 1 && <ChartGrid count={layout} intervals={INTERVALS} chartType={chartType} ind={ind} theme={theme} />}
           {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpCandles} symbol={symbol} compareSymbol={compare} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} />)}
+          {tab === "cloud" && <CloudPanel />}
           {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
         </div>
         <div className="col-right">
