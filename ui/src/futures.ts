@@ -1,0 +1,197 @@
+// Futures section: funding, annualised funding, next settlement, open interest and basis, for the majors.
+//
+// Everything here is measured from a public venue endpoint and carries its source. The browser cannot reach
+// Binance futures (451 restricted location), Bybit (403 country block) or OKX's statistics endpoints (origin
+// not allowed), so a venue that does not answer is reported as unavailable with its reason, never estimated.
+// OKX public funding/ticker/open-interest and Bitget public funding/open-interest/ticker do answer from here.
+
+import type { Liq } from "./liquidations";
+import { HISTORY_API } from "./hosted";
+
+export interface FutVenue {
+  venue: string;
+  funding: number | null; // fraction per funding interval (0.0001 = 0.01%)
+  intervalHours: number;
+  nextFunding: number | null; // ms
+  oi: number | null; // open interest as the venue reports it
+  oiUnit: "coin" | "USD" | null;
+  mark: number | null;
+  error: string | null;
+  /** Open interest now against a few hours ago, when the venue publishes a free series for it. */
+  oiShiftPct?: number | null;
+  oiShiftHours?: number;
+  /** Share of accounts long, where the venue publishes the split. */
+  longShort?: number | null;
+}
+
+export interface FutRow { coin: string; venues: FutVenue[]; spot: number | null; spotSource: string | null }
+
+export const FUT_MAJORS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE"];
+
+/** Funding as a percentage per interval, and the same rate carried to a year. */
+export function annualise(rate: number | null, intervalHours: number): { perIntervalPct: number | null; perYearPct: number | null } {
+  if (rate === null || !Number.isFinite(rate) || !(intervalHours > 0)) return { perIntervalPct: null, perYearPct: null };
+  const per = rate * 100;
+  return { perIntervalPct: per, perYearPct: per * (24 / intervalHours) * 365 };
+}
+
+/** Perpetual mark against spot, in percent. Positive means the perp trades above spot. */
+export function basis(mark: number | null, spot: number | null): number | null {
+  if (mark === null || spot === null || !(spot > 0) || !Number.isFinite(mark) || !Number.isFinite(spot)) return null;
+  return ((mark - spot) / spot) * 100;
+}
+
+/** How far away the next settlement is, in plain words. */
+export function untilFunding(next: number | null, now = Date.now()): string {
+  if (next === null || !Number.isFinite(next)) return "not published";
+  const mins = Math.round((next - now) / 60000);
+  if (mins <= 0) return "due now";
+  if (mins < 60) return `in ${mins}m`;
+  return `in ${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+
+export interface LadderBucket { price: number; usd: number; longUsd: number; shortUsd: number; count: number }
+
+/** Liquidation notional bucketed by price, for a ladder under the current price. Measured events only.
+ *  Venues do not publish the leverage behind a liquidation, so this is a price ladder, not a leverage map. */
+export function ladder(liqs: Liq[], spot: number | null, buckets = 14, windowPct = 6): LadderBucket[] {
+  if (!(spot && spot > 0)) return [];
+  const lo = spot * (1 - windowPct / 100), hi = spot * (1 + windowPct / 100);
+  const step = (hi - lo) / buckets;
+  const out: LadderBucket[] = Array.from({ length: buckets }, (_, i) => ({ price: lo + step * (i + 0.5), usd: 0, longUsd: 0, shortUsd: 0, count: 0 }));
+  for (const l of liqs) {
+    if (!(l.price >= lo && l.price < hi) || !(l.usd > 0)) continue;
+    const i = Math.min(buckets - 1, Math.max(0, Math.floor((l.price - lo) / step)));
+    const b = out[i];
+    b.usd += l.usd;
+    b.count += 1;
+    if (l.side === "long") b.longUsd += l.usd; else b.shortUsd += l.usd;
+  }
+  return out;
+}
+
+const num = (x: unknown): number | null => { const v = Number(x); return Number.isFinite(v) ? v : null; };
+
+async function getJson(url: string, ms = 8000): Promise<any> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+async function okx(coin: string): Promise<FutVenue> {
+  const inst = `${coin}-USDT-SWAP`;
+  const v: FutVenue = { venue: "OKX", funding: null, intervalHours: 8, nextFunding: null, oi: null, oiUnit: null, mark: null, error: null };
+  const [f, oi] = await Promise.allSettled([
+    getJson(`https://www.okx.com/api/v5/public/funding-rate?instId=${inst}`),
+    getJson(`https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=${inst}`),
+  ]);
+  if (f.status === "fulfilled") {
+    const d = f.value?.data?.[0];
+    if (d) { v.funding = num(d.fundingRate); v.nextFunding = num(d.fundingTime); v.mark = num(d.markPx); }
+  }
+  if (oi.status === "fulfilled") {
+    const d = oi.value?.data?.[0];
+    if (d) { v.oi = num(d.oiUsd) ?? num(d.oiCcy); v.oiUnit = num(d.oiUsd) ? "USD" : "coin"; }
+  }
+  if (v.funding === null && v.oi === null) v.error = f.status === "rejected" ? String(f.reason).slice(0, 50) : "no data";
+  return v;
+}
+
+async function bitget(coin: string): Promise<FutVenue> {
+  const sym = `${coin}USDT`;
+  const v: FutVenue = { venue: "Bitget", funding: null, intervalHours: 8, nextFunding: null, oi: null, oiUnit: null, mark: null, error: null };
+  const [f, oi] = await Promise.allSettled([
+    getJson(`https://api.bitget.com/api/v2/mix/market/current-fund-rate?symbol=${sym}&productType=usdt-futures`),
+    getJson(`https://api.bitget.com/api/v2/mix/market/open-interest?symbol=${sym}&productType=usdt-futures`),
+  ]);
+  if (f.status === "fulfilled") {
+    const d = f.value?.data?.[0];
+    if (d) { v.funding = num(d.fundingRate); v.nextFunding = num(d.nextFundingTime); v.intervalHours = Number(d.fundingRateInterval) || 8; }
+  }
+  if (oi.status === "fulfilled") {
+    const d = oi.value?.data?.openInterestList?.[0];
+    if (d) { v.oi = num(d.size); v.oiUnit = "coin"; }
+  }
+  if (v.funding === null && v.oi === null) v.error = f.status === "rejected" ? String(f.reason).slice(0, 50) : "no data";
+  return v;
+}
+
+/** Binance and Bybit are attempted too: if a future network change lets them through, the row fills itself. */
+async function binance(coin: string): Promise<FutVenue> {
+  const v: FutVenue = { venue: "Binance", funding: null, intervalHours: 8, nextFunding: null, oi: null, oiUnit: null, mark: null, error: null };
+  try {
+    const j = await getJson(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${coin}USDT`);
+    v.funding = num(j.lastFundingRate); v.nextFunding = num(j.nextFundingTime); v.mark = num(j.markPrice);
+  } catch (e) { v.error = String((e as Error).message || e).slice(0, 50); }
+  return v;
+}
+
+async function bybit(coin: string): Promise<FutVenue> {
+  const v: FutVenue = { venue: "Bybit", funding: null, intervalHours: 8, nextFunding: null, oi: null, oiUnit: null, mark: null, error: null };
+  try {
+    const j = await getJson(`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${coin}USDT`);
+    const d = j?.result?.list?.[0];
+    if (!d) throw new Error("no ticker");
+    v.funding = num(d.fundingRate); v.nextFunding = num(d.nextFundingTime); v.mark = num(d.markPrice);
+    v.oi = num(d.openInterestValue) ?? num(d.openInterest); v.oiUnit = num(d.openInterestValue) ? "USD" : "coin";
+  } catch (e) { v.error = String((e as Error).message || e).slice(0, 50); }
+  return v;
+}
+
+/** Spot prices for the basis, from OKX spot (public, reachable from the browser). */
+export async function fetchSpot(coins: string[]): Promise<Record<string, number | null>> {
+  const out: Record<string, number | null> = {};
+  await Promise.all(coins.map(async (c) => {
+    try { const j = await getJson(`https://www.okx.com/api/v5/market/ticker?instId=${c}-USDT`); out[c] = num(j?.data?.[0]?.last); }
+    catch { out[c] = null; }
+  }));
+  return out;
+}
+
+/** The Worker's proxy, which can reach the statistics endpoints the browser is not allowed to call.
+ *  Returns null when the route is not live, so the panel falls back to the direct venue calls. */
+async function viaWorker(coins: string[]): Promise<FutRow[] | null> {
+  try {
+    const js = await Promise.all(coins.map((c) => getJson(`${HISTORY_API}/api/futures?coin=${c}`, 9000)));
+    const rows: FutRow[] = [];
+    for (let i = 0; i < coins.length; i++) {
+      const j = js[i];
+      if (!j || !j.venues) return null;
+      const venues: FutVenue[] = Object.keys(j.venues).map((name) => {
+        const v = j.venues[name] || {};
+        return {
+          venue: name,
+          funding: v.funding ? num(v.funding.rate) : null,
+          intervalHours: Number(v.funding?.intervalHours) || 8,
+          nextFunding: v.funding ? num(v.funding.next) : null,
+          oi: v.oi ? num(v.oi.now) : null,
+          oiUnit: v.oi ? (v.oi.unit === "coin" ? "coin" : "USD") : null,
+          mark: num(v.mark),
+          error: v.error ? String(v.error).slice(0, 50) : null,
+          oiShiftPct: v.oi ? num(v.oi.shiftPct) : null,
+          oiShiftHours: v.oi ? Number(v.oi.hours) || 0 : 0,
+          longShort: v.longShort ? num(v.longShort.ratio) : null,
+        };
+      });
+      rows.push({ coin: coins[i], spot: num(j.spot), spotSource: j.spotSource || null, venues });
+    }
+    return rows.some((r) => r.venues.some((v) => v.funding !== null || v.oi !== null)) ? rows : null;
+  } catch { return null; }
+}
+
+export async function fetchFutures(coins: string[] = FUT_MAJORS): Promise<{ rows: FutRow[]; spotSource: string | null; proxied: boolean }> {
+  const proxied = await viaWorker(coins);
+  if (proxied) return { rows: proxied, spotSource: "OKX spot", proxied: true };
+  const spot = await fetchSpot(coins);
+  const rows = await Promise.all(coins.map(async (coin) => ({
+    coin,
+    spot: spot[coin] ?? null,
+    spotSource: spot[coin] ? "OKX spot" : null,
+    venues: await Promise.all([okx(coin), bitget(coin), binance(coin), bybit(coin)]),
+  })));
+  return { rows, spotSource: Object.values(spot).some((v) => v) ? "OKX spot" : null, proxied: false };
+}
