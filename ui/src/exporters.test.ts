@@ -43,3 +43,31 @@ describe("file names and text safety", () => {
     expect(pdfSafe("plain ascii")).toBe("plain ascii");
   });
 });
+
+import { storyRows } from "./exporters";
+import type { StoryPayload } from "./news";
+
+describe("story export rows", () => {
+  const base: StoryPayload = {
+    ok: true, url: "https://example.com/a", headline: "ETF inflows hit a record", source: "Decrypt",
+    published: 1796820000000, generated: 1796820100000, model: "llama-4-scout",
+    article: { ok: true, site: "example.com", title: "ETF inflows hit a record", chars: 2400, excerpt: "text", error: null, status: 200 },
+    analysis: {
+      whatHappened: "ETFs took in $418M", articleFacts: ["$418 million in one day"], whyItMatters: "demand",
+      assets: [{ symbol: "BTC", effect: "positive", why: "direct inflows" }], whatToWatch: ["next day flows"],
+      confidence: "medium", limits: "one article only",
+    },
+    parsed: true, raw: null, error: null, note: "model output",
+  };
+  it("keeps article facts and model reading in separate sections", () => {
+    const rows = storyRows(base);
+    expect(rows.some((r) => r.section === "article facts" && r.detail === "$418 million in one day")).toBe(true);
+    expect(rows.some((r) => r.section === "model" && r.item === "Why it matters")).toBe(true);
+    expect(rows.find((r) => r.item === "Confidence")?.detail).toBe("medium");
+  });
+  it("says plainly when the article could not be read", () => {
+    const rows = storyRows({ ...base, analysis: null, ok: false, error: "the publisher answered http 403", article: { ok: false, site: "example.com", title: null, chars: 0, excerpt: "", error: "the publisher answered http 403", status: 403 } });
+    expect(rows.find((r) => r.item === "Article body")?.detail).toContain("not readable");
+    expect(rows.some((r) => r.section === "limits")).toBe(true);
+  });
+});
