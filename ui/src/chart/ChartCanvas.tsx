@@ -10,7 +10,7 @@ import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
 import { VpPanel, type VpData } from "./VpPanel";
 import { backtest, dayOf, priorDayLevels } from "./vpstrategy";
-import { atr, footprintBins, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, profileStats, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { atr, footprintBins, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, profileStats, spreadLabels, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, sessionLevels, candlePatterns, stochastic, supertrend } from "./indicators2";
@@ -271,15 +271,20 @@ export function ChartCanvas(p: Props) {
         vp.total.forEach((t, j) => { const y1 = sc.y(vp.lo + bh * (j + 1)), y0 = sc.y(vp.lo + bh * j), w = (t / mx) * pw, wu = (vp.up[j] / mx) * pw; g.fillStyle = col.down + "40"; g.fillRect(plotW - w, y1 + 0.5, w, Math.max(1, y0 - y1 - 1)); g.fillStyle = col.up + "40"; g.fillRect(plotW - w, y1 + 0.5, wu, Math.max(1, y0 - y1 - 1)); });
         const st = profileStats(vp);
         g.font = "10px monospace"; g.textAlign = "right";
-        for (const row of [["POC", st.poc, col.a], ["VAH", st.vah, "#5aa9ff"], ["VAL", st.val, "#5aa9ff"]] as [string, number, string][]) {
-          const y = sc.y(row[1]); if (y < mainTop || y > mainBot) continue;
+        // POC, VAH and VAL sit a few dollars apart on a tight value area, which used to print three labels on top of
+        // each other. The lines stay at the true price; only the text is pushed apart.
+        const rows = ([["POC", st.poc, col.a], ["VAH", st.vah, "#5aa9ff"], ["VAL", st.val, "#5aa9ff"]] as [string, number, string][])
+          .map((r) => ({ r, y: sc.y(r[1]) })).filter((q) => q.y >= mainTop && q.y <= mainBot);
+        const labelY = spreadLabels(rows.map((q) => q.y), 12, mainTop + 10, mainBot);
+        rows.forEach((q, k) => {
+          const row = q.r, y = q.y;
           g.strokeStyle = row[2]; g.setLineDash(row[0] === "POC" ? [] : [4, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(plotW - pw - 4, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]);
           // A chip behind the level label so it stays readable where it crosses a line or another label.
-          const lab = `${row[0]} ${fmtPrice(row[1])}`;
+          const lab = `${row[0]} ${fmtPrice(row[1])}`, ly = labelY[k];
           const lw = g.measureText(lab).width;
-          g.fillStyle = col.bg + "cc"; g.fillRect(plotW - pw - 10 - lw, y - 13, lw + 6, 13);
-          g.fillStyle = row[2]; g.fillText(lab, plotW - pw - 6, y - 3);
-        }
+          g.fillStyle = col.bg + "cc"; g.fillRect(plotW - pw - 10 - lw, ly - 13, lw + 6, 13);
+          g.fillStyle = row[2]; g.fillText(lab, plotW - pw - 6, ly - 3);
+        });
         g.textAlign = "left"; g.fillStyle = col.text;
         g.fillText(tp ? `profile: measured from ${tp.prints.toLocaleString()} prints` : "profile: candle model (tape has not covered this window)", 4, mainTop + 11);
       }
@@ -864,4 +869,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                    }
+                        }
