@@ -3,7 +3,7 @@
 
 export type Pt = { t: number; p: number };
 export type DrawKind = "trend" | "hline" | "fib" | "rect" | "ray" | "arrow" | "text" | "range" | "channel" | "pitchfork" | "fibext" | "avwap" | "alert" | "vline" | "ellipse" | "long" | "short";
-export type Drawing = { id: string; kind: DrawKind; a: Pt; b: Pt; c?: Pt; text?: string; color: string };
+export type Drawing = { id: string; kind: DrawKind; a: Pt; b: Pt; c?: Pt; text?: string; color: string; w?: number; dash?: boolean };
 /** Clicks needed to place each tool. */
 export const POINTS: Record<DrawKind, number> = { trend: 2, hline: 1, fib: 2, rect: 2, ray: 2, arrow: 2, text: 1, range: 2, channel: 3, pitchfork: 3, fibext: 3, avwap: 1, alert: 1, vline: 1, ellipse: 2, long: 3, short: 3 };
 export const FIB_EXT_LEVELS = [0, 0.618, 1, 1.272, 1.618, 2.618];
@@ -28,7 +28,7 @@ export function sanitizeDrawings(v: unknown): Drawing[] {
     const a = pt(o.a), b = pt(o.b);
     if (!a || !b || !KINDS.includes(o.kind as DrawKind)) continue;
     const c = pt(o.c);
-    out.push({ ...(c ? { c } : {}), ...(typeof o.text === "string" ? { text: o.text.slice(0, 80) } : {}), id: typeof o.id === "string" ? o.id.slice(0, 40) : String(out.length), kind: o.kind as DrawKind, a, b, color: typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : DRAW_COLORS[0] });
+    out.push({ ...(c ? { c } : {}), ...(typeof o.text === "string" ? { text: o.text.slice(0, 80) } : {}), id: typeof o.id === "string" ? o.id.slice(0, 40) : String(out.length), kind: o.kind as DrawKind, a, b, ...(typeof o.w === "number" && o.w >= 1 && o.w <= 6 ? { w: o.w } : {}), ...(o.dash === true ? { dash: true } : {}), color: typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : DRAW_COLORS[0] });
   }
   return out;
 }
