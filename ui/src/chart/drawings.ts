@@ -3,7 +3,7 @@
 
 export type Pt = { t: number; p: number };
 export type DrawKind = "trend" | "hline" | "fib" | "rect" | "ray" | "arrow" | "text" | "range" | "channel" | "pitchfork" | "fibext" | "avwap" | "alert" | "vline" | "ellipse" | "long" | "short" | "vpr";
-export type Drawing = { id: string; kind: DrawKind; a: Pt; b: Pt; c?: Pt; text?: string; color: string; w?: number; dash?: boolean };
+export type Drawing = { id: string; kind: DrawKind; a: Pt; b: Pt; c?: Pt; text?: string; color: string; w?: number; dash?: boolean; al?: boolean };
 /** Clicks needed to place each tool. */
 export const POINTS: Record<DrawKind, number> = { trend: 2, hline: 1, fib: 2, rect: 2, ray: 2, arrow: 2, text: 1, range: 2, channel: 3, pitchfork: 3, fibext: 3, avwap: 1, alert: 1, vline: 1, ellipse: 2, long: 3, short: 3, vpr: 2 };
 export const FIB_EXT_LEVELS = [0, 0.618, 1, 1.272, 1.618, 2.618];
@@ -28,7 +28,7 @@ export function sanitizeDrawings(v: unknown): Drawing[] {
     const a = pt(o.a), b = pt(o.b);
     if (!a || !b || !KINDS.includes(o.kind as DrawKind)) continue;
     const c = pt(o.c);
-    out.push({ ...(c ? { c } : {}), ...(typeof o.text === "string" ? { text: o.text.slice(0, 80) } : {}), id: typeof o.id === "string" ? o.id.slice(0, 40) : String(out.length), kind: o.kind as DrawKind, a, b, ...(typeof o.w === "number" && o.w >= 1 && o.w <= 6 ? { w: o.w } : {}), ...(o.dash === true ? { dash: true } : {}), color: typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : DRAW_COLORS[0] });
+    out.push({ ...(c ? { c } : {}), ...(typeof o.text === "string" ? { text: o.text.slice(0, 80) } : {}), id: typeof o.id === "string" ? o.id.slice(0, 40) : String(out.length), kind: o.kind as DrawKind, a, b, ...(typeof o.w === "number" && o.w >= 1 && o.w <= 6 ? { w: o.w } : {}), ...(o.dash === true ? { dash: true } : {}), ...(o.al === true ? { al: true } : {}), color: typeof o.color === "string" && /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : DRAW_COLORS[0] });
   }
   return out;
 }
@@ -71,4 +71,22 @@ export function positionStats(side: "long" | "short", entry: number, target: num
   const reward = side === "long" ? target - entry : entry - target, risk = side === "long" ? entry - stop : stop - entry;
   if (!(reward > 0) || !(risk > 0) || entry === 0) return null;
   return { reward, risk, rr: reward / risk, rewardPct: (reward / entry) * 100, riskPct: (risk / entry) * 100 };
+}
+
+/** Price a line drawing has at time t. Horizontal and alert lines are flat, a ray runs on past its second point, a trend line only exists between its two points. Other kinds have no single price line. */
+export function levelAt(d: Drawing, t: number): number | null {
+  if (d.kind === "hline" || d.kind === "alert") return d.a.p;
+  if (d.kind !== "trend" && d.kind !== "ray") return null;
+  const dt = d.b.t - d.a.t; if (dt === 0) return null;
+  const lo = Math.min(d.a.t, d.b.t), hi = Math.max(d.a.t, d.b.t);
+  if (d.kind === "trend" && (t < lo || t > hi)) return null;
+  if (d.kind === "ray" && (dt > 0 ? t < d.a.t : t > d.a.t)) return null;
+  return d.a.p + ((t - d.a.t) / dt) * (d.b.p - d.a.p);
+}
+/** True when the price moved across the drawing between two samples. Both samples must see the line. */
+export function crossedLine(d: Drawing, prev: Pt, cur: Pt): boolean {
+  const l0 = levelAt(d, prev.t), l1 = levelAt(d, cur.t);
+  if (l0 === null || l1 === null) return false;
+  const s0 = prev.p - l0, s1 = cur.p - l1;
+  return s0 !== s1 && ((s0 < 0 && s1 >= 0) || (s0 > 0 && s1 <= 0));
 }
