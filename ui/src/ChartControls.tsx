@@ -8,7 +8,7 @@ const PANEL_LABELS: Record<PanelId, string> = { watchlist: "Watchlist", signal: 
 type Props = {
   chartType: ChartType; setChartType: (t: ChartType) => void;
   ind: Indicators; setInd: (i: Indicators) => void;
-  compare: string | null; setCompare: (s: string | null) => void;
+  compare: string[]; setCompare: (s: string[]) => void;
   panels: PanelState; setPanels: (p: PanelState) => void;
   workspaces: Workspace[]; setWorkspaces: (w: Workspace[]) => void;
   current: () => Workspace; apply: (w: Workspace) => void;
@@ -21,10 +21,12 @@ export function ChartControls(p: Props) {
   const [sel, setSel] = useState("");
   const [name, setName] = useState("");
 
-  async function setCompare() {
+  function addCompare() {
     const s = cleanPair(cmp);
     if (!isPair(s)) { setCmpErr("Use a pair like ETHUSDT."); return; }
-    setCmpErr(null); p.setCompare(s); setCmp("");
+    if (p.compare.includes(s)) { setCmpErr(`${s} is already compared.`); return; }
+    if (p.compare.length >= 3) { setCmpErr("Up to 3 compare symbols."); return; }
+    setCmpErr(null); p.setCompare([...p.compare, s]); setCmp("");
   }
   return (
     <div className="controls">
@@ -32,9 +34,9 @@ export function ChartControls(p: Props) {
         <span className="dim small">Type</span>
         {CHART_TYPES.map((c) => <button key={c.id} className={p.chartType === c.id ? "active" : ""} onClick={() => p.setChartType(c.id)}>{c.label}</button>)}
         <span className="dim small" style={{ marginLeft: 10 }}>Compare</span>
-        {p.compare ? <button className="active" onClick={() => p.setCompare(null)} title="Clear comparison">{p.compare} x</button> : (
-          <><input aria-label="Compare with pair" placeholder="ETHUSDT" value={cmp} onChange={(e) => setCmp(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void setCompare()} style={{ width: 90 }} /><button onClick={() => void setCompare()}>go</button></>
-        )}
+        {p.compare.map((s) => <button key={s} className="active" onClick={() => p.setCompare(p.compare.filter((x) => x !== s))} title={`Stop comparing ${s}`}>{s} x</button>)}
+        {p.compare.length < 3 && <><input aria-label="Compare with pair" placeholder="ETHUSDT" value={cmp} onChange={(e) => setCmp(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addCompare()} style={{ width: 90 }} /><button onClick={addCompare}>add</button></>}
+        {p.compare.length > 0 && <button onClick={() => p.setCompare([])} title="Clear all comparisons">clear</button>}
         {cmpErr && <span className="down small">{cmpErr}</span>}
       </div>
       <div className="toolbar">
