@@ -44,9 +44,16 @@ export function briefFilename(kind: "pdf" | "xlsx", at = Date.now()): string {
   return `krypto-shesha-news-brief-${stamp(at)}.${kind}`;
 }
 
-/** jsPDF's built-in fonts are Latin-1 only, so anything else is replaced instead of dropped silently. */
+/** jsPDF's built-in fonts are Latin-1 only. Common punctuation is transliterated; anything else becomes "?". */
 export function pdfSafe(s: string): string {
-  return String(s ?? "").replace(/[^\u0000-\u00ff]/g, "?");
+  return String(s ?? "")
+    .replace(/[\u2018\u2019\u201a\u201b]/g, "'")
+    .replace(/[\u201c\u201d\u201e]/g, '"')
+    .replace(/[\u2013\u2014\u2212]/g, "-")
+    .replace(/\u2026/g, "...")
+    .replace(/[\u2022\u00b7]/g, "-")
+    .replace(/\u2192/g, "->")
+    .replace(/[^\u0000-\u00ff]/g, "?");
 }
 
 export interface ExportResult { name: string; bytes: number }
