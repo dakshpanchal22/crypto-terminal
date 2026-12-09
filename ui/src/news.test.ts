@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, assetsIn, baseOf, matchSymbol, parseNewsPayload, type NewsItem } from "./news";
+import { ago, assetsIn, baseOf, cleanSummary, matchSymbol, parseNewsPayload, type NewsItem } from "./news";
 
 const item = (over: Partial<NewsItem> = {}): NewsItem => ({
   id: "https://a.com/1", source: "Decrypt", title: "Bitcoin tests $50K", link: "https://a.com/1",
@@ -53,6 +53,14 @@ describe("payload parsing", () => {
     expect(parseNewsPayload(null).items).toEqual([]);
     expect(parseNewsPayload({ items: "x" }).items).toEqual([]);
     expect(parseNewsPayload({ error: "news fetch failed" }).error).toBe("news fetch failed");
+  });
+});
+
+describe("summary cleanup", () => {
+  it("drops feed promo and the stray CDATA tail", () => {
+    expect(cleanSummary("The Foundation favors a 2027 rollout. Read the full story on CryptoSlate Get the app ]]>")).toBe("The Foundation favors a 2027 rollout.");
+    expect(cleanSummary("Short. Subscribe")).toBe("Short. Subscribe");
+    expect(cleanSummary("")).toBe("");
   });
 });
 
