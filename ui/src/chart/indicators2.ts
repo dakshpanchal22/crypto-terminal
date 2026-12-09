@@ -233,3 +233,22 @@ export function sessionLevels(c: { time: number; open: number; high: number; low
   if (pw) out.push({ label: "PWH", price: pw.hi }, { label: "PWL", price: pw.lo });
   return out;
 }
+
+export type CandlePattern = { i: number; label: string; bias: "bull" | "bear" | "neutral" };
+/** Simple rule-based candlestick patterns: doji, hammer, shooting star, bullish and bearish engulfing. Hammer and shooting star need a 3-candle move into them. These are plain rules on one to two candles, not a statistical edge. */
+export function candlePatterns(c: { open: number; high: number; low: number; close: number }[], from = 0, to = c.length - 1): CandlePattern[] {
+  const out: CandlePattern[] = [];
+  for (let i = Math.max(1, from); i <= Math.min(c.length - 1, to); i++) {
+    const k = c[i], p = c[i - 1], rng = k.high - k.low, body = Math.abs(k.close - k.open);
+    if (!(rng > 0)) continue;
+    const up = k.high - Math.max(k.open, k.close), dn = Math.min(k.open, k.close) - k.low;
+    const down3 = i >= 4 && c[i - 1].close < c[i - 4].close, up3 = i >= 4 && c[i - 1].close > c[i - 4].close;
+    const pb = Math.abs(p.close - p.open);
+    if (p.close < p.open && k.close > k.open && k.open <= p.close && k.close >= p.open && body > pb) out.push({ i, label: "Eng+", bias: "bull" });
+    else if (p.close > p.open && k.close < k.open && k.open >= p.close && k.close <= p.open && body > pb) out.push({ i, label: "Eng-", bias: "bear" });
+    else if (body <= 0.1 * rng) out.push({ i, label: "Doji", bias: "neutral" });
+    else if (dn >= 2 * body && up <= 0.25 * rng && down3) out.push({ i, label: "Hammer", bias: "bull" });
+    else if (up >= 2 * body && dn <= 0.25 * rng && up3) out.push({ i, label: "Star", bias: "bear" });
+  }
+  return out;
+}
