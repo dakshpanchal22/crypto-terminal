@@ -1,5 +1,5 @@
 // Tiny hash router: #/ (terminal), #/assets, #/asset/<id>, #/coverage.
-export type Route = { view: "terminal" } | { view: "assets" } | { view: "asset"; id: string } | { view: "coverage" } | { view: "exchanges" } | { view: "dex" } | { view: "defi" } | { view: "options" } | { view: "wallet" } | { view: "futures" };
+export type Route = { view: "terminal" } | { view: "assets" } | { view: "asset"; id: string } | { view: "coverage" } | { view: "exchanges" } | { view: "dex" } | { view: "defi" } | { view: "options" } | { view: "wallet" } | { view: "futures" } | { view: "orderflow" };
 
 export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#\/?/, "");
@@ -12,6 +12,7 @@ export function parseRoute(hash: string): Route {
   if (head === "options") return { view: "options" };
   if (head === "wallet") return { view: "wallet" };
   if (head === "futures") return { view: "futures" };
+  if (head === "orderflow") return { view: "orderflow" };
   if (head === "asset" && rest.length > 0) {
     let id = rest.join("/");
     try { id = decodeURIComponent(id); } catch { /* keep raw */ }
