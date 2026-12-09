@@ -83,7 +83,7 @@ describe("greeks and smile", () => {
 import { SOURCES } from "./sources";
 describe("sources table", () => {
   it("covers the nav screens F1 to F7 with a limit stated for each", () => {
-    expect(new Set(SOURCES.map((r) => r.key))).toEqual(new Set(["F1", "F2", "F3", "F4", "F5", "F6", "F7"]));
+    expect(new Set(SOURCES.map((r) => r.key))).toEqual(new Set(["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"]));
     for (const r of SOURCES) { expect(r.limits.length).toBeGreaterThan(10); expect(r.source.length).toBeGreaterThan(3); }
   });
 });
