@@ -35,3 +35,14 @@ describe("round 8 indicators", () => {
   it("hma tracks a linear series closely", () => { const c = rise(80); expect(Math.abs(L(hma(c)) - L(c.map((k) => k.close)))).toBeLessThan(2); });
   it("psar sits below price in an uptrend and above in a downtrend", () => { const r = rise(60); expect(L(psar(r).dir)).toBe(1); expect(L(psar(r).sar)).toBeLessThan(L(r.map((k) => k.low))); expect(L(psar(fall(60)).dir)).toBe(-1); });
 });
+
+import { htfEma } from "./indicators2";
+describe("htfEma", () => {
+  const mk = (n: number, f: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ time: i * 60, open: f(i), high: f(i), low: f(i), close: f(i), volume: 1 }));
+  it("is NaN until enough higher-timeframe buckets are complete", () => { const c = mk(600, () => 100); const v = htfEma(c, 3600, 3); expect(Number.isNaN(v[100])).toBe(true); expect(v[599]).toBeCloseTo(100); });
+  it("uses only completed buckets (no look-ahead)", () => {
+    const c = mk(600, (i) => (i < 590 ? 100 : 500)); const v = htfEma(c, 3600, 3);
+    expect(v[599]).toBeCloseTo(100); // last bucket is still open, its spike must not leak in
+  });
+  it("returns NaNs for a bad bucket size", () => { expect(htfEma(mk(10, () => 1), 0, 3).every(Number.isNaN)).toBe(true); });
+});
