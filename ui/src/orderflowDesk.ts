@@ -139,13 +139,17 @@ export interface Iceberg {
  */
 export function icebergs(
   trades: Trade[] | null | undefined,
-  opts: { windowMs?: number; minPrints?: number; sizeMult?: number; tickPct?: number; top?: number } = {},
+  opts: { windowMs?: number; minPrints?: number; sizeMult?: number; tickPct?: number; top?: number; minShare?: number; touchPct?: number } = {},
 ): Iceberg[] {
   const windowMs = opts.windowMs ?? 60_000;
   const minPrints = opts.minPrints ?? 5;
   const sizeMult = opts.sizeMult ?? 4;
   const tickPct = opts.tickPct ?? 0.02; // prints within this % of each other count as one level
   const top = opts.top ?? 5;
+  // A level also has to be a real share of everything that traded in the window, not just big
+  // against a quiet median, and it has to sit away from the touch, where refilling is market making.
+  const minShare = opts.minShare ?? 0.05;
+  const touchPct = opts.touchPct ?? 0.05;
   const list = (trades ?? []).filter((t) => Number.isFinite(t.qty) && t.qty > 0 && Number.isFinite(t.price) && t.price > 0);
   if (list.length < minPrints) return [];
   const sizes = list.map((t) => t.qty).sort((a, b) => a - b);
@@ -159,18 +163,24 @@ export function icebergs(
     let size = 0;
     let prints = 0;
     let buys = 0;
+    let windowVolume = 0;
+    let lastPrice = head.price;
     let j = i;
     let last = head.time;
     for (; j < sorted.length; j++) {
       const t = sorted[j];
       if (t.time - head.time > windowMs) break;
+      windowVolume += t.qty;
+      lastPrice = t.price;
       if (Math.abs(t.price - head.price) / head.price * 100 > tickPct) continue;
       size += t.qty;
       prints++;
       if (!t.isSell) buys++;
       last = t.time;
     }
-    if (prints >= minPrints && size >= floor) {
+    const awayFromTouch = Math.abs(head.price - lastPrice) / lastPrice * 100 >= touchPct;
+    const share = windowVolume > 0 ? size / windowVolume : 0;
+    if (prints >= minPrints && size >= floor && share >= minShare && awayFromTouch) {
       out.push({ price: head.price, from: head.time, to: last, prints, size, buyShare: (buys / prints) * 100 });
       i = j - 1; // do not count the same burst twice
     }
