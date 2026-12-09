@@ -15,6 +15,9 @@ import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, sessionLevels, candlePatterns, stochastic, supertrend } from "./indicators2";
 import { bigPrints, cumulativeDelta, realFootprint, tapeCoverage, tapeProfile } from "./realfootprint";
+import { EVENT_CODE, chartEvents } from "./events";
+import { fetchNewsFeed, type NewsItem } from "../news";
+import { HISTORY_API } from "../hosted";
 import { DRAW_COLORS, POINTS, crossedLine, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
@@ -50,6 +53,19 @@ export function ChartCanvas(p: Props) {
   // Real trade prints for the bars the tape actually reaches. Empty unless the footprint view is on.
   const real = useMemo(() => realFootprint(p.trades, allCandles, step, 8), [p.trades, allCandles, step]);
   const realCoverage = tapeCoverage(real);
+  // Headlines for the pinned-event layer. One fetch per pair, cached for the session; a failure leaves the
+  // layer empty rather than inventing markers.
+  const [feed, setFeed] = useState<NewsItem[] | null>(null);
+  useEffect(() => {
+    let dead = false;
+    fetchNewsFeed(HISTORY_API).then((p) => { if (!dead) setFeed(p.items); }).catch(() => { /* no headlines: no news markers */ });
+    return () => { dead = true; };
+  }, [symbol]);
+  const evs = useMemo(() => {
+    if (!ind.events || allCandles.length === 0) return [];
+    const from = allCandles[0].time, to = allCandles[allCandles.length - 1].time + step;
+    return chartEvents(feed, symbol, from, to);
+  }, [ind.events, feed, symbol, allCandles, step]);
   const comparing = !!(compare && compare.length > 0);
   const wrap = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
@@ -254,8 +270,8 @@ export function ChartCanvas(p: Props) {
         g.font = "10px monospace"; g.textAlign = "right";
         for (const row of [["POC", st.poc, col.a], ["VAH", st.vah, "#5aa9ff"], ["VAL", st.val, "#5aa9ff"]] as [string, number, string][]) {
           const y = sc.y(row[1]); if (y < mainTop || y > mainBot) continue;
-          g.strokeStyle = row[2]; g.setLineDash(row[0] === "POC" ? [] : [4, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(plotW - pw - 2, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]);
-          g.fillStyle = row[2]; g.fillText(`${row[0]} ${fmtPrice(row[1])}`, plotW - 3, y - 3);
+          g.strokeStyle = row[2]; g.setLineDash(row[0] === "POC" ? [] : [4, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(plotW - pw - 4, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]);
+          g.fillStyle = row[2]; g.fillText(`${row[0]} ${fmtPrice(row[1])}`, plotW - pw - 6, y - 3);
         }
         g.textAlign = "left"; g.fillStyle = col.text;
         g.fillText(tp ? `profile: measured from ${tp.prints.toLocaleString()} prints` : "profile: candle model (tape has not covered this window)", 4, mainTop + 11);
@@ -401,6 +417,23 @@ export function ChartCanvas(p: Props) {
       if (ind.pivots) { const pv = pivotsFn(S, lo, hi); if (pv) for (const [k, val] of Object.entries(pv)) { const y = sc.y(val); g.strokeStyle = k === "p" ? col.a : k.startsWith("r") ? col.up + "99" : col.down + "99"; g.setLineDash([2, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]); g.fillStyle = col.text; g.textAlign = "left"; g.fillText(k.toUpperCase(), 4, y - 6); } }
     }
 
+    // events pinned to the bars: funding times and headlines this pair actually has
+    if (ind.events && !model.cmp) {
+      const fromSec = S[Math.max(0, lo)].time, toSec = S[Math.min(n - 1, hi)].time + step;
+      const evs = chartEvents(feed, symbol, fromSec, toSec);
+      const times = S.map((k) => k.time), used = new Set<number>();
+      g.font = "9px monospace"; g.textAlign = "center";
+      for (const e of evs) {
+        const i = Math.round(timeToIndex(times, e.time, step));
+        if (!Number.isFinite(i) || i < lo || i > hi) continue;
+        const x = Math.round(xOf(i)), colr = e.kind === "funding" ? col.a : e.kind === "announcement" ? "#19e3c8" : col.text;
+        if (used.has(x)) continue; // one marker per column keeps the axis readable
+        used.add(x);
+        g.fillStyle = colr; g.beginPath(); g.moveTo(x, mainTop); g.lineTo(x - 3, mainTop + 5); g.lineTo(x + 3, mainTop + 5); g.closePath(); g.fill();
+        g.fillText(EVENT_CODE[e.kind], x, mainTop + 15);
+      }
+      g.textAlign = "left";
+    }
     // drawings
     if (!model.cmp) {
       const toXY = (q: Pt) => ({ x: xOf(timeToIndex(times, q.t, step)), y: sc.y(q.p) });
@@ -764,6 +797,13 @@ export function ChartCanvas(p: Props) {
         </span></details>
         <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : chartType === "kagi" ? "lines" : chartType === "footprint" ? "footprint bars" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
+      {ind.events && (
+        <div className="small dim chartnote">
+          Pinned to the bars: {evs.length === 0 ? "no funding times or headlines for this pair inside the loaded history yet." : `${evs.length} event${evs.length === 1 ? "" : "s"} from real timestamps.`}{" "}
+          {evs.slice(-4).reverse().map((e) => `${new Date(e.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} ${EVENT_CODE[e.kind]} ${e.label}`).join(" | ")}
+          {" "}F is an 8-hour funding settlement (00:00, 08:00, 16:00 UTC, no rate shown), A is an exchange announcement and N is a headline for this coin. A marker sits on the bar that contains the event time, not on the exact second.
+        </div>
+      )}
       {chartType === "footprint" && !comparing && <div className="small dim chartnote">Footprint view: {real && real.bars > 0 ? `bars outlined in grey are real trade prints from the live tape: ${real.bars} bar${real.bars === 1 ? "" : "s"} covered, ${real.trades.toLocaleString()} trades${realCoverage === null ? "" : `, ${Math.round(realCoverage * 100)}% of those bars' volume`}. Every other bar is a model: its volume split by where the candle closed inside its range. The tape only starts when this page was opened, so older bars cannot be real.` : "each candle's volume is split into buy and sell from where it closed inside its range, then spread over 8 price rows. That is a model built from candle data, not real bid/ask or order flow; the live tape has not covered a bar yet (it starts when the page opens, so a bar has to close first)."} Green is the buy side (right), red the sell side (left); the tick is the close. Zoom in for wider cells.</div>}
       {ind.patterns && !comparing && <div className="small dim chartnote">Pattern labels are plain rules on one or two candles (doji, hammer, shooting star, bullish and bearish engulfing). They mark candle shapes on the loaded candles, not a statistical edge, and nothing is fitted or tuned to this symbol.</div>}
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {[p.compareSymbol, ...(p.extraCompare ?? []).map((e) => e.symbol)].filter(Boolean).join(", ")} as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
@@ -796,4 +836,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-        }
+      }
