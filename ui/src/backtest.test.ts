@@ -2,7 +2,7 @@
 // know what the right answer must be.
 
 import { describe, expect, it } from "vitest";
-import { runBacktest, scoreAt, walkForward, WARMUP } from "./backtest";
+import { runBacktest, scoreAt, walkForward, windowStartIndex, WARMUP } from "./backtest";
 import { Candle } from "./types";
 
 function candlesFromCloses(closes: number[]): Candle[] {
@@ -97,5 +97,33 @@ describe("walkForward", () => {
   it("skips folds too small to warm up the indicators", () => {
     const folds = walkForward(wave(200), 10, { feeBps: 10, slippageBps: 5 });
     expect(folds.length).toBe(0);
+  });
+});
+
+describe("windowed replay", () => {
+  const cs = candlesFromCloses(Array.from({ length: 400 }, (_, i) => 100 + i * 0.25));
+
+  it("stays flat before the start index and measures from there", () => {
+    const from = 300;
+    const res = runBacktest(cs, { feeBps: 10, slippageBps: 5, fromIndex: from });
+    for (let i = 0; i <= from; i++) expect(res.equity[i]).toBe(1);
+    // buy and hold over the window only, not from candle zero
+    expect(res.metrics.buyHoldPct).toBeCloseTo((cs[cs.length - 1].close / cs[from].close - 1) * 100, 6);
+    expect(res.metrics.buyHoldPct).toBeLessThan((cs[cs.length - 1].close / cs[0].close - 1) * 100);
+  });
+
+  it("matches a replay of the slice itself, so the window is honest", () => {
+    const from = 200;
+    const windowed = runBacktest(cs, { feeBps: 10, slippageBps: 5, fromIndex: from });
+    const sliced = runBacktest(cs.slice(from), { feeBps: 10, slippageBps: 5 });
+    expect(windowed.metrics.buyHoldPct).toBeCloseTo(sliced.metrics.buyHoldPct, 6);
+  });
+
+  it("finds the first candle at or after a moment in time", () => {
+    expect(windowStartIndex(cs, cs[10].time * 1000)).toBe(10);
+    expect(windowStartIndex(cs, cs[10].time * 1000 - 1)).toBe(10);
+    expect(windowStartIndex(cs, cs[10].time * 1000 + 1)).toBe(11);
+    expect(windowStartIndex(cs, cs[0].time * 1000 - 5000)).toBe(0);
+    expect(windowStartIndex(cs, cs[cs.length - 1].time * 1000 + 5000)).toBe(-1);
   });
 });
