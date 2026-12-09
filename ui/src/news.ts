@@ -86,12 +86,18 @@ function dropTitleEcho(t: string, title: string): string {
   const tw = norm(title).split(" ").filter(Boolean);
   if (tw.length < 4) return t;
   const words = t.split(/\s+/).filter(Boolean);
-  let i = 0;
-  while (i < words.length && i < tw.length && norm(words[i]) === tw[i]) i++;
   const need = Math.max(4, Math.ceil(tw.length * 0.6));
-  if (i < need) return t;
-  const rest = words.slice(i).join(" ").replace(/^[\s,;:·|\-–—]+/, "");
-  return rest || t;
+  // Several feeds put the outlet name in front of the repeated headline ("Bitcoin Magazine Fed raises..."), so the
+  // match is allowed to start a few words in. The longest run wins, and it has to cover most of the title.
+  let best = 0, bestSkip = 0;
+  for (let skip = 0; skip <= 3 && skip < words.length; skip++) {
+    let i = 0;
+    while (skip + i < words.length && i < tw.length && norm(words[skip + i]) === tw[i]) i++;
+    if (i > best) { best = i; bestSkip = skip; }
+    if (best >= tw.length) break;
+  }
+  if (best < need) return t;
+  return words.slice(bestSkip + best).join(" ").replace(/^[\s,;:·|\-–—]+/, "");
 }
 
 export function cleanSummary(s: string, title = ""): string {
