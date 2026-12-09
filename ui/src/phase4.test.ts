@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseExpiry, parseOptions, expiries, chainFor, putCallRatio, maxPain, atmIv, termStructure, skew10, skew25, dvolStats, parseFutures, parseDvol, parseFundingHist } from "./options";
+import { parseExpiry, parseOptions, expiries, chainFor, putCallRatio, maxPain, atmIv, termStructure, skew10, skew25, dvolStats, itmSide, parseFutures, parseDvol, parseFundingHist } from "./options";
 import { parseRoute } from "./router";
 
 const row = (name: string, o: Record<string, unknown> = {}) => ({ instrument_name: name, mark_iv: 50, bid_price: 0.01, ask_price: 0.02, mark_price: 0.015, open_interest: 10, volume: 1, underlying_price: 100000, ...o });
@@ -126,5 +126,15 @@ describe("sources table", () => {
   it("every tab has a route of its own", () => {
     for (const t of TABS) expect(parseRoute(t.href).view).toBe(t.views[0]);
     expect(new Set(TABS.map((t) => t.views[0])).size).toBe(12);
+  });
+});
+
+describe("in-the-money side", () => {
+  it("marks the side whose IV is a model output", () => {
+    expect(itmSide(90000, 100000)).toBe("call");
+    expect(itmSide(110000, 100000)).toBe("put");
+    expect(itmSide(100000, 100000)).toBeNull();
+    expect(itmSide(90000, null)).toBeNull();
+    expect(itmSide(0, 100000)).toBeNull();
   });
 });
