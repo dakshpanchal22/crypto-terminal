@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CHART_TYPES, cleanPair, isPair, type ChartType } from "./chartTools";
+import { indLabel, useParams } from "./chart/params";
 import { IND_LABELS, PANELS, upsertWorkspace, type Indicators, type PanelId, type PanelState, type Workspace } from "./workspace";
 
 const PANEL_LABELS: Record<PanelId, string> = { watchlist: "Watchlist", signal: "Signal", alerts: "Alerts", paper: "Paper (fake money)", orderbook: "Order book", trades: "Trades", derivatives: "Derivatives", liquidations: "Liquidations", spot: "Spot", news: "News", screener: "Screener", risk: "Risk" };
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export function ChartControls(p: Props) {
+  const prm = useParams();
   const [cmp, setCmp] = useState("");
   const [cmpErr, setCmpErr] = useState<string | null>(null);
   const [sel, setSel] = useState("");
@@ -37,7 +39,7 @@ export function ChartControls(p: Props) {
       </div>
       <div className="toolbar">
         <span className="dim small">Indicators</span>
-        {(Object.keys(IND_LABELS) as (keyof Indicators)[]).map((k) => <label key={k} className="chip"><input type="checkbox" checked={p.ind[k]} onChange={(e) => p.setInd({ ...p.ind, [k]: e.target.checked })} />{IND_LABELS[k]}</label>)}
+        {(Object.keys(IND_LABELS) as (keyof Indicators)[]).map((k) => <label key={k} className="chip"><input type="checkbox" checked={p.ind[k]} onChange={(e) => p.setInd({ ...p.ind, [k]: e.target.checked })} />{indLabel(k, IND_LABELS[k], prm)}</label>)}
       </div>
       <div className="toolbar">
         <span className="dim small">Workspace</span>
