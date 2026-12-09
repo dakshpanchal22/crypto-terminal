@@ -1,5 +1,6 @@
 // Screener + heatmap panel: all OKX spot USDT pairs (public data).
 import { useEffect, useState } from "react";
+import { Fresh } from "./Fresh";
 import { breadth, fetchScreener, formatUsd, heatColor, heatmap, PRESETS, Preset, Row, screen } from "./screener";
 import { pct, pctOf } from "./format";
 
@@ -8,6 +9,7 @@ const FLOORS: [string, number][] = [["$100K", 1e5], ["$1M", 1e6], ["$10M", 1e7]]
 export function ScreenerPanel() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [at, setAt] = useState<number | null>(null);
   const [preset, setPreset] = useState<Preset>("gainers");
   const [floor, setFloor] = useState(1);
   const [view, setView] = useState<"table" | "map">("table");
@@ -19,6 +21,7 @@ export function ScreenerPanel() {
         .then((r) => {
           if (cancelled) return;
           setRows(r);
+          setAt(Date.now());
           setErr(null);
         })
         .catch((e) => !cancelled && setErr(String(e?.message ?? e)));
@@ -79,7 +82,8 @@ export function ScreenerPanel() {
           {b && <p className="small dim">{b.up} up, {b.down} down ({pctOf(b.pctUp, 0)} up) among the {tiles.length} biggest coins by volume. Tile size is roughly volume, color is the 24h move (full color at 10%).</p>}
         </>
       )}
-      <p className="small dim">Research only. Small coins on thin volume can swing a lot. Not advice.</p>
+      <Fresh at={at} every="30 s" />
+            <p className="small dim">Research only. Small coins on thin volume can swing a lot. Not advice.</p>
     </div>
   );
 }
