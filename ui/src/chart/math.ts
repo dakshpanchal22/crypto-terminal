@@ -154,6 +154,37 @@ export function pointFigure(c: Candle[], box: number, rev = 3): Candle[] {
   return cols.map((q) => { const bot = q.lo * box, top = (q.hi + 1) * box; return { time: q.time, open: q.up ? bot : top, close: q.up ? top : bot, high: top, low: bot, volume: q.vol }; });
 }
 
+/** Kagi lines from closes: the line keeps its direction until price reverses by `rev` (price units). One Candle per line: open = where it started, close = where it ended. Approximation: closes only, one slot per line, no true time axis. */
+export function kagi(c: Candle[], rev: number): Candle[] {
+  if (c.length < 2 || !(rev > 0)) return [];
+  const out: Candle[] = [];
+  let dir = 0, start = c[0].close, ext = start, t = c[0].time, vol = c[0].volume;
+  for (let n = 1; n < c.length; n++) {
+    const p = c[n].close; vol += c[n].volume;
+    if (dir === 0) { if (p >= start + rev) { dir = 1; ext = p; t = c[n].time; } else if (p <= start - rev) { dir = -1; ext = p; t = c[n].time; } continue; }
+    if (dir === 1) {
+      if (p > ext) { ext = p; t = c[n].time; }
+      else if (p <= ext - rev) { out.push({ time: t, open: start, close: ext, high: ext, low: start, volume: vol }); vol = 0; start = ext; ext = p; dir = -1; t = c[n].time; }
+    } else {
+      if (p < ext) { ext = p; t = c[n].time; }
+      else if (p >= ext + rev) { out.push({ time: t, open: start, close: ext, high: start, low: ext, volume: vol }); vol = 0; start = ext; ext = p; dir = 1; t = c[n].time; }
+    }
+  }
+  if (dir !== 0) out.push({ time: t, open: start, close: ext, high: Math.max(start, ext), low: Math.min(start, ext), volume: vol });
+  return out;
+}
+/** Thick (yang) or thin (yin) flag per Kagi line: thick after a close above the prior swing high, thin after a close below the prior swing low. */
+export function kagiThick(k: Candle[]): boolean[] {
+  const r: boolean[] = [];
+  for (let i = 0; i < k.length; i++) {
+    const up = k[i].close > k[i].open;
+    if (i === 0) { r.push(up); continue; }
+    const pv = k[i - 1].open;
+    r.push(up ? (k[i].close > pv ? true : r[i - 1]) : (k[i].close < pv ? false : r[i - 1]));
+  }
+  return r;
+}
+
 /** Volume profile of a candle range. Each candle's volume is spread evenly over its low-high range. This is an approximation from candles, not tick data. */
 export function volumeProfile(c: Candle[], from: number, to: number, buckets = 48): { lo: number; hi: number; total: number[]; up: number[] } | null {
   let lo = Infinity, hi = -Infinity;
