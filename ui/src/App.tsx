@@ -184,8 +184,8 @@ export default function App() {
           {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
         </div>
         <div className="col-right">
-          {panels.orderbook && <OrderBook depth={live.depth} />}
-          {panels.trades && <TradesTape trades={live.trades} />}
+          {panels.orderbook && <OrderBook depth={live.depth} symbol={symbol} />}
+          {panels.trades && <TradesTape trades={live.trades} symbol={symbol} />}
           {panels.derivatives && <FundingOiPanel symbol={symbol} />}
           {panels.liquidations && <LiquidationsPanel symbol={symbol} />}
           {panels.spot && <SpotPanel symbol={symbol} />}
