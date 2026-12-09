@@ -128,7 +128,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       <div className="toolbar" style={{ flexWrap: "wrap" }}>
         <b className="small">Perp chart</b>
         {PERP_INTERVALS.map((i) => <button key={i} className={i === interval ? "active" : ""} onClick={() => setInterval(i)}>{i}</button>)}
-        <span className="dim small">{coin}USDT perp, {candleVenue || "no venue"} candles, {trades.length} prints on the tape{tapeWindow ? ` covering the last ${tapeWindow >= 3_600_000 ? `${(tapeWindow / 3_600_000).toFixed(1)}h` : tapeWindow >= 60_000 ? `${Math.round(tapeWindow / 60_000)}m` : `${Math.round(tapeWindow / 1000)}s`}` : ""}, ${tapeStatus.connected ? "live stream" : tapeStatus.note ?? "connecting"}</span>
+        <span className="dim small">{coin}USDT perp, {candleVenue || "no venue"} candles, {trades.length} prints on the tape{tapeWindow ? ` covering the last ${tapeWindow >= 3_600_000 ? `${(tapeWindow / 3_600_000).toFixed(1)}h` : tapeWindow >= 60_000 ? `${Math.round(tapeWindow / 60_000)}m` : `${Math.round(tapeWindow / 1000)}s`}` : ""}, {tapeStatus.connected ? "live stream" : tapeStatus.note ?? "connecting"}</span>
       </div>
 
       <div className="toolbar" style={{ flexWrap: "wrap" }}>
@@ -225,4 +225,4 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       </div>
     </div>
   );
-                                         }
+}
