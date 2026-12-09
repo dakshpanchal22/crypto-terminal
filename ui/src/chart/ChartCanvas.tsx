@@ -20,6 +20,7 @@ type Tool = DrawKind | "measure" | null;
 type Props = {
   candles: Candle[]; chartType: ChartType; ind: Indicators; theme: Theme; interval: string; symbol: string;
   compare: Candle[] | null; compareSymbol: string | null;
+  extraCompare?: { symbol: string; candles: Candle[] }[];
   reachedStart: boolean; loadingOlder: boolean; onNeedOlder: () => void;
   compact?: boolean; syncId?: string;
 };
@@ -119,17 +120,18 @@ export function ChartCanvas(p: Props) {
     const base = chartType === "heikin" ? candles : series;
     const closes = base.map((k) => k.close);
     const cmp = comparing ? rebasePct(candles, compare ?? []) : null;
+    const extra = comparing ? (p.extraCompare ?? []).filter((e) => e.candles.length > 1).map((e) => ({ symbol: e.symbol, pts: rebasePct(candles, e.candles).b })) : [];
     const bb = ind.bb ? bollinger(closes, prm.bbN, prm.bbK) : null;
     return {
       series, closes,
       e20: ind.ema20 ? ema(closes, prm.emaA) : null, e50: ind.ema50 ? ema(closes, prm.emaB) : null, s200: ind.sma200 ? sma(closes, prm.sma) : null,
       bbU: bb?.upper ?? null, bbL: bb?.lower ?? null, vw: ind.vwap ? vwap(base) : null,
-      rsi: showRsi ? rsi(closes, prm.rsi) : null, macd: showMacd ? macd(closes, prm.macdF, prm.macdS, prm.macdG) : null, cmp,
+      rsi: showRsi ? rsi(closes, prm.rsi) : null, macd: showMacd ? macd(closes, prm.macdF, prm.macdS, prm.macdG) : null, cmp, extra,
       st: ind.supertrend ? supertrend(base, prm.stN, prm.stK) : null, dc: ind.donchian ? donchian(base, prm.donN) : null, kc: ind.keltner ? keltner(base, prm.kcN, 10, prm.kcM) : null, ichi: ind.ichimoku ? ichimoku(base) : null,
       atr: ind.atr ? atrSeries(base, prm.atrN) : null, stoch: ind.stoch ? stochastic(base, prm.stochN) : null, obv: ind.obv ? obvFn(base) : null, adx: ind.adx ? adxFn(base, prm.adxN) : null,
       cci: ind.cci ? cciFn(base, prm.cciN) : null, willr: ind.willr ? williamsR(base, prm.wrN) : null, mfi: ind.mfi ? mfiFn(base, prm.mfiN) : null, roc: ind.roc ? rocFn(base, prm.rocN) : null, srsi: ind.srsi ? stochRsi(base) : null, cmf: ind.cmf ? cmfFn(base, prm.cmfN) : null, ps: ind.psar ? psarFn(base) : null, hm: ind.hma ? hmaFn(base) : null, mt: mtf && INTERVAL_SECONDS[mtf] && INTERVAL_SECONDS[mtf] > (INTERVAL_SECONDS[interval] ?? 0) && chartType !== "renko" && chartType !== "linebreak" ? htfEma(base, INTERVAL_SECONDS[mtf], 20) : null,
     };
-  }, [candles, chartType, ind, comparing, compare, showRsi, showMacd, prm, mtf, interval]);
+  }, [candles, chartType, ind, comparing, compare, p.extraCompare, showRsi, showMacd, prm, mtf, interval]);
   const times = useMemo(() => model.series.map((k) => k.time), [model.series]);
 
   const request = useCallback(() => {
@@ -197,7 +199,7 @@ export function ChartCanvas(p: Props) {
     if (model.cmp) {
       const vals: number[] = [];
       const tset = new Set(S.slice(lo, hi + 1).map((k) => k.time));
-      for (const q of [...model.cmp.a, ...model.cmp.b]) if (tset.has(q.time)) vals.push(q.value);
+      for (const q of [...model.cmp.a, ...model.cmp.b, ...model.extra.flatMap((e) => e.pts)]) if (tset.has(q.time)) vals.push(q.value);
       rng = vals.length ? { min: Math.min(...vals) - 1, max: Math.max(...vals) + 1 } : null;
     } else {
       rng = chartType === "line" || chartType === "area" ? lineRange(S, lo, hi) : priceRange(S, lo, hi);
@@ -244,6 +246,13 @@ export function ChartCanvas(p: Props) {
       const am = new Map(model.cmp.a.map((q) => [q.time, q.value])), bm = new Map(model.cmp.b.map((q) => [q.time, q.value]));
       poly(S.map((k) => am.get(k.time) ?? NaN), col.a, 2); poly(S.map((k) => bm.get(k.time) ?? NaN), col.b, 2);
       const y0 = sc.y(0); g.strokeStyle = col.mute; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, y0); g.lineTo(plotW, y0); g.stroke(); g.setLineDash([]);
+      const EXTRA_C = ["#b46bff", "#5aa9ff"];
+      model.extra.forEach((e, j) => { const m = new Map(e.pts.map((q) => [q.time, q.value])); poly(S.map((k) => m.get(k.time) ?? NaN), EXTRA_C[j % 2], 2); });
+      g.font = "10px monospace"; g.textAlign = "left";
+      const visT = new Set(S.slice(lo, hi + 1).map((k) => k.time));
+      g.textAlign = "right";
+      model.extra.forEach((e, j) => { const lastPt = e.pts.filter((q) => visT.has(q.time)).slice(-1)[0]; if (!lastPt) return; const y = sc.y(lastPt.value); if (y < mainTop || y > mainBot) return; g.fillStyle = EXTRA_C[j % 2]; g.fillText(`${e.symbol} ${lastPt.value >= 0 ? "+" : ""}${lastPt.value.toFixed(2)}%`, plotW - 4, Math.min(mainBot - 2, y - 3 + j * 12)); });
+      g.textAlign = "left";
     } else {
       if (chartType === "line" || chartType === "area") {
         const cl = S.map((k) => k.close);
@@ -469,7 +478,7 @@ export function ChartCanvas(p: Props) {
     if (k) {
       const chg = k.open ? ((k.close / k.open - 1) * 100) : 0;
       g.textAlign = "left"; g.fillStyle = col.text;
-      const txt = model.cmp ? `${symbol} vs ${p.compareSymbol}  (% from first shared candle)` : `${symbol} ${interval}  O ${fmtPrice(k.open)}  H ${fmtPrice(k.high)}  L ${fmtPrice(k.low)}  C ${fmtPrice(k.close)}  ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%  Vol ${fmtVol(k.volume)}${chartType === "renko" ? "  (Renko brick = ATR14)" : ""}${chartType === "linebreak" ? "  (3-line break)" : ""}${chartType === "heikin" ? "  (Heikin-Ashi)" : ""}`;
+      const txt = model.cmp ? `${symbol} vs ${[p.compareSymbol, ...model.extra.map((e) => e.symbol)].filter(Boolean).join(", ")}  (% from first shared candle)` : `${symbol} ${interval}  O ${fmtPrice(k.open)}  H ${fmtPrice(k.high)}  L ${fmtPrice(k.low)}  C ${fmtPrice(k.close)}  ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%  Vol ${fmtVol(k.volume)}${chartType === "renko" ? "  (Renko brick = ATR14)" : ""}${chartType === "linebreak" ? "  (3-line break)" : ""}${chartType === "heikin" ? "  (Heikin-Ashi)" : ""}`;
       g.fillStyle = col.bg + "cc"; g.fillRect(4, 22, g.measureText(txt).width + 10, 16); g.fillStyle = chg >= 0 ? col.up : col.down; g.fillText(txt, 8, 30);
       if (!model.cmp) {
         const at = (a: ArrayLike<number> | null | undefined) => (a && Number.isFinite(a[li]) ? a[li] : null);
@@ -677,7 +686,7 @@ export function ChartCanvas(p: Props) {
         </span></details>
         <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : chartType === "kagi" ? "lines" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
-      {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {p.compareSymbol} (teal) as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
+      {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {[p.compareSymbol, ...(p.extraCompare ?? []).map((e) => e.symbol)].filter(Boolean).join(", ")} as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
       {firedMsgs.length > 0 && <div className="warn small" role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><b>ALERT</b><span>{firedMsgs.join(" | ")}</span><button onClick={() => setFiredMsgs([])}>Dismiss</button></div>}
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
         onPointerLeave={() => { mouse.current = null; if (p.syncId) syncBus.dispatchEvent(new CustomEvent<SyncMsg>("sync", { detail: { src: me.current, group: p.syncId, t: null } })); request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
@@ -706,4 +715,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+                                                                      }
