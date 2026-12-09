@@ -4,6 +4,7 @@
 // positioning, which spot charts cannot see.
 
 import { useEffect, useState } from "react";
+import { Fresh } from "./Fresh";
 import { annualizeFunding, fetchDerivatives, formatOi, fundingSpread, fundingTone, VenueRow } from "./derivatives";
 
 const pct = (x: number | null, d = 4) => (x === null ? "-" : (x * 100).toFixed(d) + "%");
@@ -61,7 +62,7 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
       </table>
       {best && <p className="small dim">Funding {pct(best.fundingRate)} on {best.venue}: {fundingTone(best.fundingRate!)}.</p>}
       {spread !== null && <p className="small dim">Cross-venue funding spread: {pct(spread)} (wide spreads can mean arbitrage or stress).</p>}
-      {when && <p className="small dim">Updated {new Date(when).toLocaleTimeString()}, refreshes every minute. Public data, research only.</p>}
+      <Fresh at={when} every="every minute" />
     </div>
   );
 }
