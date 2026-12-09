@@ -1,8 +1,10 @@
-// Network view: what the Bitcoin and Ethereum chains say right now, and what a transaction costs at those rates.
-// Free public endpoints only, read by this browser: mempool.space for Bitcoin, a public JSON-RPC for Ethereum gas,
-// and OKX tickers for the two prices used to put the costs in dollars.
+// Network view: what the Bitcoin and Ethereum chains say right now, what a transaction costs at those rates, and how
+// much value and volume sits on the chains themselves. Free public endpoints only, read by this browser:
+// mempool.space for Bitcoin, a public JSON-RPC for Ethereum gas, DefiLlama for TVL / DEX volume / stablecoin supply,
+// and OKX tickers for the prices used to put costs in dollars.
 import { useEffect, useMemo, useState } from "react";
 import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
+import { moveClass, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
 import { parseOkxSpot } from "./spotVenues";
 
 const ETH_RPC = "https://ethereum-rpc.publicnode.com";
@@ -36,6 +38,44 @@ async function getGasPrice(): Promise<{ gwei: number | null; error: string | nul
   } finally { clearTimeout(t); }
 }
 
+// DefiLlama's aggregates move over hours, not seconds, and its DEX overview is a few MB. Read it at most once every
+// ten minutes and keep the answer in memory, so tabbing back to Network does not refetch it.
+export interface DefiData {
+  tvl: TvlHistory;
+  chains: ChainTvl[];
+  dex: DexVolume;
+  stables: StableSupply;
+  at: number;
+  errors: string[];
+}
+const DEFI_TTL_MS = 10 * 60 * 1000;
+let defiCache: DefiData | null = null;
+
+async function loadDefi(): Promise<DefiData> {
+  if (defiCache && Date.now() - defiCache.at < DEFI_TTL_MS) return defiCache;
+  const errors: string[] = [];
+  const grab = async (url: string, what: string): Promise<any> => {
+    try { return await getJson(url, 12_000); } catch (e) { errors.push(`${what}: ${String((e as Error)?.message ?? e).slice(0, 40)}`); return null; }
+  };
+  const [tvlFeed, chainFeed, dexFeed, stableFeed] = await Promise.all([
+    grab("https://api.llama.fi/charts", "TVL history"),
+    grab("https://api.llama.fi/v2/chains", "chain TVL"),
+    grab("https://api.llama.fi/overview/dexs?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true&dataType=dailyVolume", "DEX volume"),
+    grab("https://stablecoins.llama.fi/stablecoins?includePrices=false", "stablecoins"),
+  ]);
+  const data: DefiData = {
+    tvl: parseTvlHistory(tvlFeed),
+    chains: parseChainTvls(chainFeed),
+    dex: parseDexOverview(dexFeed ?? {}, 6),
+    stables: parseStablecoins(stableFeed ?? {}, 5),
+    at: Date.now(),
+    errors,
+  };
+  // Only cache a read that actually produced something; a failed feed is retried on the next load.
+  if (!errors.length) defiCache = data;
+  return data;
+}
+
 export function NetworkView() {
   const [btc, setBtc] = useState<BtcNetwork | null>(null);
   const [gas, setGas] = useState<{ gwei: number | null; error: string | null } | null>(null);
@@ -43,6 +83,8 @@ export function NetworkView() {
   const [ethUsd, setEthUsd] = useState<number | null>(null);
   const [when, setWhen] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
+  const [defi, setDefi] = useState<DefiData | null>(null);
+  const [defiBusy, setDefiBusy] = useState(true);
 
   useEffect(() => {
     let dead = false;
@@ -79,6 +121,19 @@ export function NetworkView() {
     return () => { dead = true; window.clearInterval(t); };
   }, []);
 
+  useEffect(() => {
+    let dead = false;
+    const load = async () => {
+      const d = await loadDefi();
+      if (dead) return;
+      setDefi(d);
+      setDefiBusy(false);
+    };
+    load();
+    const t = window.setInterval(load, 10 * 60 * 1000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, []);
+
   const summary = useMemo(() => (btc ? btcNetworkSummary(btc, btcUsd) : []), [btc, btcUsd]);
   const tiers = btc?.fees ? [
     { name: "next block", rate: btc.fees.fastest },
@@ -86,6 +141,10 @@ export function NetworkView() {
     { name: "an hour", rate: btc.fees.hour },
     { name: "economy", rate: btc.fees.economy },
   ] : [];
+
+  const chainTotal = useMemo(() => (defi ? defi.chains.reduce((s, c) => s + c.tvl, 0) : 0), [defi]);
+  const topChains = useMemo(() => (defi ? defi.chains.slice(0, 8) : []), [defi]);
+  const chainName = useMemo(() => (defi ? defi.chains.length : 0), [defi]);
 
   return (
     <div className="page">
@@ -147,7 +206,98 @@ export function NetworkView() {
             <p className="small dim">eth_gasPrice is the node's suggested price, not a priority-fee estimate, and the gas limits are the usual figures for those two transactions, not a quote from a specific wallet.</p>
           </>
         )}
+
+        <h4>DeFi depth <small className="dim">DefiLlama, free public API</small></h4>
+        <p className="small dim">
+          Chain TVL, spot DEX volume and stablecoin supply all come from DefiLlama's own aggregates, read by this browser. They move over hours, so they refresh every ten minutes{defi ? `, last read ${new Date(defi.at).toLocaleTimeString()}` : ""}.
+        </p>
+        {defiBusy && !defi && <div className="dim">Reading DefiLlama...</div>}
+        {defi?.errors.length ? <div className="warn">DefiLlama did not answer for {defi.errors.join("; ")}. Those figures are left blank rather than filled in.</div> : null}
+        {defi && (
+          <>
+            <table className="small"><tbody>
+              <tr>
+                <td className="dim">DeFi TVL, all chains</td>
+                <td><b>{usdCompact(defi.tvl.total)}</b>{" "}
+                  {defi.tvl.changePct !== null && <span className={moveClass(defi.tvl.changePct)}>{pctText(defi.tvl.changePct)} vs yesterday</span>}
+                </td>
+              </tr>
+              <tr>
+                <td className="dim">spot DEX volume, 24h</td>
+                <td><b>{usdCompact(defi.dex.total24h)}</b>{" "}
+                  {defi.dex.change1d !== null && <span className={moveClass(defi.dex.change1d)}>{pctText(defi.dex.change1d)} vs previous 24h</span>}
+                  {defi.dex.total7d !== null && <span className="dim">{" "}· {usdCompact(defi.dex.total7d)} over 7d</span>}
+                </td>
+              </tr>
+              <tr>
+                <td className="dim">USD stablecoin supply</td>
+                <td><b>{usdCompact(defi.stables.total)}</b>{" "}
+                  {defi.stables.change24hPct !== null && <span className={moveClass(defi.stables.change24hPct)}>{pctText(defi.stables.change24hPct)} over 24h</span>}
+                </td>
+              </tr>
+            </tbody></table>
+
+            {topChains.length > 0 && (
+              <>
+                <div className="small dim" style={{ marginTop: 8 }}>
+                  Chain TVL, top {topChains.length} of {chainName} chains DefiLlama tracks. Share is of those {chainName} chains' combined {usdCompact(chainTotal)}.
+                </div>
+                <table className="small">
+                  <thead><tr><th>chain</th><th>TVL</th><th>share</th></tr></thead>
+                  <tbody>
+                    {topChains.map((c) => (
+                      <tr key={c.name}>
+                        <td>{c.name}</td>
+                        <td>{usdCompact(c.tvl)}</td>
+                        <td className="dim">{chainTotal > 0 ? `${((c.tvl / chainTotal) * 100).toFixed(1)}%` : "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+
+            {defi.dex.venues.length > 0 && (
+              <>
+                <div className="small dim" style={{ marginTop: 8 }}>Busiest spot DEXes by 24h volume. DefiLlama's DEX overview also counts prediction markets and perp venues; those are left out so this list is spot only.</div>
+                <table className="small">
+                  <thead><tr><th>venue</th><th>24h volume</th><th>top chains</th></tr></thead>
+                  <tbody>
+                    {defi.dex.venues.map((v) => (
+                      <tr key={v.name}>
+                        <td>{v.name}</td>
+                        <td>{usdCompact(v.vol24h)}</td>
+                        <td className="dim">{v.chains.slice(0, 3).join(", ") || "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+
+            {defi.stables.coins.length > 0 && (
+              <>
+                <div className="small dim" style={{ marginTop: 8 }}>Largest USD-pegged stablecoins by supply. Coins pegged to something else (euro, gold) are not counted in the dollar total above.</div>
+                <table className="small">
+                  <thead><tr><th>stablecoin</th><th>supply</th><th>24h</th></tr></thead>
+                  <tbody>
+                    {defi.stables.coins.map((c) => (
+                      <tr key={c.symbol + c.name}>
+                        <td>{c.symbol || c.name} <span className="dim">{c.symbol ? c.name : ""}</span></td>
+                        <td>{usdCompact(c.supply)}</td>
+                        <td className={moveClass(c.change24hPct)}>{pctText(c.change24hPct, 2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+            <p className="small dim">
+              DefiLlama counts TVL as the dollar value of tokens deposited in a chain's protocols, so it moves with price as well as with flows. A rising TVL is not proof of new money. These are third-party aggregates, not reads from a node: when the feed is down the rows stay blank.
+            </p>
+          </>
+        )}
       </div>
     </div>
   );
-        }
+}
