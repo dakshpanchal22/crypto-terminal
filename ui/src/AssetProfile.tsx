@@ -98,7 +98,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
 
       <div className="panel">
         <h3>Price history <small>daily, 365 days, CoinGecko</small></h3>
-        {hist.length > 1 ? <Line pts={hist} /> : <div className="dim">{histErr ? `Unavailable: ${histErr}` : "Loading..."}</div>}
+        {hist.length > 1 ? <Line pts={hist} /> : <div className="dim">{histErr ? `Unavailable: ${histErr}` : "reading price history from CoinGecko..."}</div>}
       </div>
 
       {profile && (
