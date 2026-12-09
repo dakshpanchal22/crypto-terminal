@@ -138,3 +138,25 @@ export function moveClass(v: number | null): string {
   if (v === null || !Number.isFinite(v)) return "dim";
   return v > 0 ? "up" : v < 0 ? "down" : "dim";
 }
+
+/** Per-chain DEX volume. DefiLlama has no small endpoint for this: each chain costs a ~300 KB response even with
+ *  both charts excluded, because the payload carries every protocol on that chain. So the page asks before paying
+ *  for it, and reads only the biggest chains. Measured 2026-12-10: Ethereum 307 KB, Solana 236 KB, BSC 316 KB,
+ *  Arbitrum 258 KB, Base 363 KB, each about 1 s, CORS open, no key. */
+export const chainDexUrl = (chain: string) =>
+  `https://api.llama.fi/overview/dexs/${encodeURIComponent(chain)}?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true&dataType=dailyVolume`;
+
+export interface ChainDex { chain: string; vol24h: number | null; change1d: number | null; top: { name: string; vol24h: number } | null }
+
+/** 24h DEX volume for one chain, plus the single biggest venue on it. DefiLlama's own figures, nothing added. */
+export function parseChainDex(chain: string, j: any): ChainDex {
+  const rows = Array.isArray(j?.protocols) ? j.protocols : [];
+  let top: { name: string; vol24h: number } | null = null;
+  for (const r of rows) {
+    const v = num(r?.total24h);
+    const name = typeof r?.name === "string" ? r.name : null;
+    if (v === null || v <= 0 || !name) continue;
+    if (!top || v > top.vol24h) top = { name, vol24h: v };
+  }
+  return { chain, vol24h: num(j?.total24h), change1d: num(j?.change_1d), top };
+}
