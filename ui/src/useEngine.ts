@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Depth, ENGINE_WS, Ticker, Trade } from "./types";
-import { HOSTED, HOSTED_SYMBOLS, streamUrl } from "./hosted";
+import { HOSTED, HOSTED_SYMBOLS, recentPrints, streamUrl } from "./hosted";
 
 /** How many recent prints to keep per pair: enough for the chart footprint to cover a few bars. */
 const TAPE_MAX = 8000;
@@ -61,6 +61,19 @@ export function useEngine(symbol: string): EngineData {
       };
     };
     connect();
+
+    // Seed the tape with the exchange's own recent prints, so the bars already on screen have real
+    // footprint cells instead of waiting for the page to have watched the stream long enough.
+    if (HOSTED) {
+      const seedSym = symbol;
+      recentPrints(seedSym, 1000).then((rows) => {
+        if (closed || !rows.length) return;
+        const have = trades.current[seedSym] ?? [];
+        const seen = new Set(have.map((t) => t.id));
+        const merged = [...have, ...rows.filter((t) => !seen.has(t.id))].sort((a, b) => b.time - a.time).slice(0, TAPE_MAX);
+        trades.current[seedSym] = merged;
+      }).catch(() => { /* no seed: the chart says which bars are real */ });
+    }
 
     // Copy refs into state 4 times a second.
     const flush = setInterval(() => {
