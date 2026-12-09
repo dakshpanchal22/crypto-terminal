@@ -292,7 +292,7 @@ export function ChartCanvas(p: Props) {
   };
 
   const onDown = (e: React.PointerEvent) => {
-    const m = pos(e); (e.target as Element).setPointerCapture?.(e.pointerId);
+    const m = pos(e); try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* synthetic or finished pointer */ }
     const { plotW } = geom();
     if (m.x > plotW) return;
     if (tool && !model.cmp && m.y < MAIN_H) {
@@ -300,7 +300,10 @@ export function ChartCanvas(p: Props) {
       if (tool === "hline") { addDrawing("hline", a, a); setTool(null); return; }
       if (!pending.current) { pending.current = a; measureRef.current = null; request(); return; }
       if (tool === "measure") { measureRef.current = { a: pending.current, b: a }; pending.current = null; request(); return; }
-      addDrawing(tool, pending.current, a); pending.current = null; setTool(null); return;
+      const A0 = pending.current, sc0 = mainScaleNow();
+      const far = sc0 ? Math.hypot(xOf(timeToIndex(times, A0.t, step)) - m.x, sc0.y(A0.p) - m.y) > 4 : false;
+      if (!far) return; // second point on top of the first: wait for a real second click
+      addDrawing(tool, A0, a); pending.current = null; setTool(null); return;
     }
     drag.current = { x: m.x, right: view.current.right, moved: false };
   };
@@ -379,4 +382,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-    }
+}
