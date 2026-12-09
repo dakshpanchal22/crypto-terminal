@@ -62,6 +62,9 @@ export function ChartCanvas(p: Props) {
   const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(symbol));
   const prm = useParams();
   const [tbOpen, setTbOpen] = useState(false);
+  const [narrow, setNarrow] = useState(typeof window !== "undefined" && window.innerWidth < 700);
+  useEffect(() => { const f = () => setNarrow(window.innerWidth < 700); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  const slim = !!p.compact || narrow;
   const [mtf, setMtf] = useState<string>("");
   useEffect(() => { setMtf(""); }, [interval]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -557,8 +560,8 @@ export function ChartCanvas(p: Props) {
 
   return (
     <div className="chartwrap" ref={wrap}>
-      {p.compact && <div className="toolbar chartbar"><button className={tbOpen ? "active" : ""} onClick={() => setTbOpen(!tbOpen)} title="Show drawing tools and chart controls for this pane">Tools</button><button onClick={() => latest()} title="Jump to latest">Latest</button><button className={log ? "active" : ""} onClick={() => setLog(!log)}>Log</button><button onClick={snapshot}>Snapshot</button></div>}
-      <div className="toolbar chartbar" style={p.compact && !tbOpen ? { display: "none" } : undefined}>
+      {slim && <div className="toolbar chartbar"><button className={tbOpen ? "active" : ""} onClick={() => setTbOpen(!tbOpen)} title="Show drawing tools and chart controls for this pane">Tools</button><button onClick={() => latest()} title="Jump to latest">Latest</button><button className={log ? "active" : ""} onClick={() => setLog(!log)}>Log</button><button onClick={snapshot}>Snapshot</button></div>}
+      <div className="toolbar chartbar" style={slim && !tbOpen ? { display: "none" } : undefined}>
         {TOOLS.map((t) => <button key={t.label} className={tool === t.id ? "active" : ""} title={`${t.label} (${t.key})`} onClick={() => { setTool(t.id); pending.current = null; mid.current = null; measureRef.current = null; request(); }}>{t.label}</button>)}
         {tool === "text" && <input aria-label="Text label" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} style={{ width: 120 }} />}
         {selected && (() => { const sd = drawings.find((d) => d.id === selected); if (!sd) return null; const upd = (patch: Partial<Drawing>) => { pushHist(); const next = drawings.map((d) => (d.id === selected ? { ...d, ...patch } : d)); setDrawings(next); saveDrawings(symbol, next); request(); };
@@ -612,4 +615,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                              }
+                                                                                                                                                                                          }
