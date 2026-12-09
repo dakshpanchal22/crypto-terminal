@@ -64,6 +64,8 @@ export function ChartCanvas(p: Props) {
   const [label, setLabel] = useState("Note");
   const measureRef = useRef<{ a: Pt; b: Pt } | null>(null);
   const drag = useRef<{ x: number; right: number; moved: boolean } | null>(null);
+  const undoSt = useRef<Drawing[][]>([]); const redoSt = useRef<Drawing[][]>([]);
+  const [magnet, setMagnet] = useState(() => { try { return localStorage.getItem("ks.magnet") === "1"; } catch { return false; } });
   const edit = useRef<{ id: string; mode: "a" | "b" | "c" | "move"; x: number; y: number; orig: Drawing; changed: boolean } | null>(null);
 
   const [vh, setVh] = useState(typeof window === "undefined" ? 900 : window.innerHeight);
@@ -112,7 +114,7 @@ export function ChartCanvas(p: Props) {
     request();
   }, [model.series, times, size.w, request]);
   useEffect(() => { if (!p.syncId) return; const f = (e: Event) => { const d = (e as CustomEvent<SyncMsg>).detail; if (d.group !== p.syncId || d.src === me.current) return; ext.current = d.t; request(); }; syncBus.addEventListener("sync", f); return () => syncBus.removeEventListener("sync", f); }, [p.syncId, request]);
-  useEffect(() => { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); view.current.init = false; view.current.firstTime = 0; pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
+  useEffect(() => { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); view.current.init = false; view.current.firstTime = 0; pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); undoSt.current = []; redoSt.current = []; setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
   useEffect(() => { try { localStorage.setItem(LOG_KEY, log ? "1" : "0"); } catch { /* ignore */ } request(); }, [log, request]);
   useEffect(() => { request(); }, [theme, chartType, ind, drawings, selected, tool, compare, request]);
   useEffect(() => { const el = wrap.current; if (!el) return; const ro = new ResizeObserver(() => setSize({ w: el.clientWidth })); ro.observe(el); setSize({ w: el.clientWidth }); return () => ro.disconnect(); }, []);
@@ -385,8 +387,19 @@ export function ChartCanvas(p: Props) {
     const rng = chartType === "line" || chartType === "area" ? lineRange(model.series, lo, hi) : priceRange(model.series, lo, hi);
     return rng ? makeScale(applyPz(rng).min, applyPz(rng).max, 8, MAIN_H - 12, log) : null;
   };
-  const anchor = (x: number, y: number): Pt | null => { const sc = mainScaleNow(); if (!sc || model.series.length === 0) return null; return { t: Math.round(indexToTime(times, idxAt(x), step)), p: sc.p(y) }; };
-  const addDrawing = (kind: DrawKind, a: Pt, b: Pt, c?: Pt) => { const d: Drawing = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), kind, a, b, ...(c ? { c } : {}), ...(kind === "text" ? { text: label.slice(0, 80) || "Note" } : {}), color: DRAW_COLORS[0] }; const next = [...drawings, d]; setDrawings(next); saveDrawings(symbol, next); setSelected(d.id); };
+  const anchor = (x: number, y: number): Pt | null => {
+    const sc = mainScaleNow(); if (!sc || model.series.length === 0) return null;
+    const pt0: Pt = { t: Math.round(indexToTime(times, idxAt(x), step)), p: sc.p(y) };
+    if (!magnet) return pt0;
+    const k = model.series[Math.round(idxAt(x))]; if (!k) return pt0;
+    let best = pt0.p, bd = 16; for (const v of [k.open, k.high, k.low, k.close]) { const d = Math.abs(sc.y(v) - y); if (d < bd) { bd = d; best = v; } }
+    return { t: k.time, p: best };
+  };
+  const pushHist = () => { undoSt.current.push(drawings); if (undoSt.current.length > 50) undoSt.current.shift(); redoSt.current = []; };
+  const undo = () => { const prev = undoSt.current.pop(); if (!prev) return; redoSt.current.push(drawings); setDrawings(prev); saveDrawings(symbol, prev); setSelected(null); request(); };
+  const redo = () => { const nx = redoSt.current.pop(); if (!nx) return; undoSt.current.push(drawings); setDrawings(nx); saveDrawings(symbol, nx); setSelected(null); request(); };
+  const duplicate = () => { const sd = drawings.find((d) => d.id === selected); if (!sd) return; pushHist(); const sc = mainScaleNow(); const off = (q: Pt): Pt => (sc ? { t: q.t + step * 4, p: sc.p(sc.y(q.p) + 14) } : q); const d: Drawing = { ...sd, id: String(Date.now()) + Math.random().toString(36).slice(2, 6), a: off(sd.a), b: POINTS[sd.kind] === 1 ? off(sd.a) : off(sd.b), ...(sd.c ? { c: off(sd.c) } : {}) }; const next = [...drawings, d]; setDrawings(next); saveDrawings(symbol, next); setSelected(d.id); };
+  const addDrawing = (kind: DrawKind, a: Pt, b: Pt, c?: Pt) => { const d: Drawing = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), kind, a, b, ...(c ? { c } : {}), ...(kind === "text" ? { text: label.slice(0, 80) || "Note" } : {}), color: DRAW_COLORS[0] }; pushHist(); const next = [...drawings, d]; setDrawings(next); saveDrawings(symbol, next); setSelected(d.id); };
   const hit = (x: number, y: number): string | null => {
     const sc = mainScaleNow(); if (!sc) return null;
     const { plotW } = geom(), far = plotW + 40;
@@ -465,7 +478,7 @@ export function ChartCanvas(p: Props) {
         else if (ed.mode === "a") nd = { ...o, a: mv(o.a), ...(single ? { b: mv(o.a) } : {}) };
         else if (ed.mode === "b") nd = { ...o, b: mv(o.b) };
         else nd = { ...o, c: mv(o.c as Pt) };
-        if (Math.abs(dx) + Math.abs(dy) > 2) ed.changed = true;
+        if (!ed.changed && Math.abs(dx) + Math.abs(dy) > 2) { ed.changed = true; pushHist(); }
         if (ed.changed) setDrawings((cur) => cur.map((d) => (d.id === ed.id ? nd : d)));
       }
       request(); return;
@@ -503,10 +516,14 @@ export function ChartCanvas(p: Props) {
   const snapshot = () => { const c = cv.current; if (!c) return; const a = document.createElement("a"); a.download = `krypto-shesha-${symbol}-${interval}.png`; a.href = c.toDataURL("image/png"); a.click(); };
   const zoom = (f: number) => { const v = view.current; v.spacing = Math.max(MIN_SP, Math.min(MAX_SP, v.spacing * f)); clampView(); request(); };
   const latest = () => { const v = view.current; v.right = model.series.length - 1 + 6; request(); };
-  const clearAll = () => { setDrawings([]); saveDrawings(symbol, []); setSelected(null); measureRef.current = null; pending.current = null; };
-  const delSelected = () => { if (!selected) return; const next = drawings.filter((d) => d.id !== selected); setDrawings(next); saveDrawings(symbol, next); setSelected(null); };
+  const clearAll = () => { pushHist(); setDrawings([]); saveDrawings(symbol, []); setSelected(null); measureRef.current = null; pending.current = null; };
+  const delSelected = () => { if (!selected) return; pushHist(); const next = drawings.filter((d) => d.id !== selected); setDrawings(next); saveDrawings(symbol, next); setSelected(null); };
   const onKey = (e: React.KeyboardEvent) => {
     const k = e.key.toLowerCase(), v = view.current;
+    if (e.ctrlKey || e.metaKey) {
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); } else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); } else if (k === "d") { e.preventDefault(); duplicate(); }
+      return;
+    }
     if (k === "+" || k === "=") zoom(1.2); else if (k === "-" || k === "_") zoom(1 / 1.2);
     else if (k === "arrowleft") { v.right -= 10; clampView(); request(); } else if (k === "arrowright") { v.right += 10; clampView(); request(); }
     else if (k === "home") { v.right = 0; clampView(); request(); } else if (k === "end") latest();
@@ -523,10 +540,13 @@ export function ChartCanvas(p: Props) {
       <div className="toolbar chartbar">
         {TOOLS.map((t) => <button key={t.label} className={tool === t.id ? "active" : ""} title={`${t.label} (${t.key})`} onClick={() => { setTool(t.id); pending.current = null; mid.current = null; measureRef.current = null; request(); }}>{t.label}</button>)}
         {tool === "text" && <input aria-label="Text label" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} style={{ width: 120 }} />}
-        {selected && (() => { const sd = drawings.find((d) => d.id === selected); if (!sd) return null; const upd = (patch: Partial<Drawing>) => { const next = drawings.map((d) => (d.id === selected ? { ...d, ...patch } : d)); setDrawings(next); saveDrawings(symbol, next); request(); };
+        {selected && (() => { const sd = drawings.find((d) => d.id === selected); if (!sd) return null; const upd = (patch: Partial<Drawing>) => { pushHist(); const next = drawings.map((d) => (d.id === selected ? { ...d, ...patch } : d)); setDrawings(next); saveDrawings(symbol, next); request(); };
           return (<span className="drawstyle">{DRAW_COLORS.map((c) => <button key={c} title={`Colour ${c}`} aria-label={`Colour ${c}`} onClick={() => upd({ color: c })} style={{ width: 18, height: 18, padding: 0, background: c, border: sd.color === c ? "2px solid #fff" : "1px solid #555" }} />)}
             <select aria-label="Line width" value={sd.w ?? 1.5} onChange={(e) => upd({ w: Number(e.target.value) })}>{[1, 1.5, 2, 3, 4].map((w) => <option key={w} value={w}>{w}px</option>)}</select>
             <label className="small"><input type="checkbox" checked={!!sd.dash} onChange={(e) => upd({ dash: e.target.checked })} /> dashed</label></span>); })()}
+        <button className={magnet ? "active" : ""} onClick={() => { const n = !magnet; setMagnet(n); try { localStorage.setItem("ks.magnet", n ? "1" : "0"); } catch { /* blocked */ } }} title="Snap new drawing points to the nearest candle open, high, low or close">Magnet</button>
+        <button onClick={undo} title="Undo drawing change (Ctrl+Z)">Undo</button><button onClick={redo} title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button disabled={!selected} onClick={duplicate} title="Duplicate selected drawing (Ctrl+D)">Duplicate</button>
         <button disabled={!selected} onClick={delSelected} title="Delete selected drawing (Del)">Delete</button>
         <button disabled={drawings.length === 0} onClick={clearAll}>Clear all</button>
         <span className="dim small">|</span>
@@ -543,7 +563,7 @@ export function ChartCanvas(p: Props) {
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {p.compareSymbol} (teal) as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
         onPointerLeave={() => { mouse.current = null; if (p.syncId) syncBus.dispatchEvent(new CustomEvent<SyncMsg>("sync", { detail: { src: me.current, group: p.syncId, t: null } })); request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
-      <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, Y ray, A arrow, H h-line, C channel, P pitchfork, F fib, E fib ext, B box, R range, X text, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Esc cancel. Drawings are saved in this browser only.</div>
+      <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, Y ray, A arrow, H h-line, C channel, P pitchfork, F fib, E fib ext, B box, R range, X text, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Esc cancel. Drawings are saved in this browser only.</div>
     </div>
   );
 }
@@ -567,4 +587,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-    }
+                            }
