@@ -46,15 +46,18 @@ export function OptionsView() {
   const [dvolStamp, setDvolStamp] = useState<number | null>(null);
   const [fund, setFund] = useState<{ t: number; rate8h: number }[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  // A blank sparkline with no reason is the worst outcome: name the feed that did not answer.
+  const [dvolErr, setDvolErr] = useState<string | null>(null);
+  const [fundErr, setFundErr] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
 
   useEffect(() => {
     let dead = false; const now = Date.now();
-    setOpts(null); setFuts(null); setDvolYear([]); setFund([]); setErr(null); setTag(null); setOptStamp(null); setDvolStamp(null);
+    setOpts(null); setFuts(null); setDvolYear([]); setFund([]); setErr(null); setTag(null); setOptStamp(null); setDvolStamp(null); setDvolErr(null); setFundErr(null);
     cachedJson<unknown>(optionsUrl(ccy), 60_000).then(({ data, fetchedAt }) => { if (!dead) { setOpts(parseOptions(data)); setOptStamp(fetchedAt); } }).catch((e) => { if (!dead) setErr(String(e.message ?? e)); });
     cachedJson<unknown>(futuresUrl(ccy), 60_000).then(({ data }) => { if (!dead) setFuts(parseFutures(data, Date.now())); }).catch(() => { if (!dead) setFuts([]); });
-    cachedJson<unknown>(dvolYearUrl(ccy, now), 1_800_000).then(({ data, fetchedAt }) => { if (!dead) { setDvolYear(parseDvol(data)); setDvolStamp(fetchedAt); } }).catch(() => {});
-    cachedJson<unknown>(fundingHistUrl(ccy, now), 300_000).then(({ data }) => { if (!dead) setFund(parseFundingHist(data)); }).catch(() => {});
+    cachedJson<unknown>(dvolYearUrl(ccy, now), 1_800_000).then(({ data, fetchedAt }) => { if (!dead) { setDvolYear(parseDvol(data)); setDvolStamp(fetchedAt); setDvolErr(null); } }).catch((e) => { if (!dead) setDvolErr(String(e?.message ?? e)); });
+    cachedJson<unknown>(fundingHistUrl(ccy, now), 300_000).then(({ data }) => { if (!dead) { setFund(parseFundingHist(data)); setFundErr(null); } }).catch((e) => { if (!dead) setFundErr(String(e?.message ?? e)); });
     return () => { dead = true; };
   }, [ccy]);
 
@@ -135,9 +138,15 @@ export function OptionsView() {
           <span>Daily closes used <b>{ds.points}</b></span>
         </div>
         <div className="toolbar" style={{ gap: 24, flexWrap: "wrap" }}>
-          <Spark pts={dvolYear.map((d) => d.v)} label={`Deribit ${ccy} volatility index (DVOL), daily close, past year`} />
-          <Spark pts={fund.map((d) => d.rate8h * 100)} label={`${ccy}-PERPETUAL funding, % per 8h (Deribit)`} />
+          {dvolYear.length > 0 && <Spark pts={dvolYear.map((d) => d.v)} label={`Deribit ${ccy} volatility index (DVOL), daily close, past year`} />}
+          {fund.length > 0 && <Spark pts={fund.map((d) => d.rate8h * 100)} label={`${ccy}-PERPETUAL funding, % per 8h (Deribit)`} />}
         </div>
+        {dvolYear.length === 0 && (
+          <p className="small dim">{dvolErr ? `Deribit's volatility index did not answer (${dvolErr}), so there is no DVOL line rather than a filled-in one.` : "Reading Deribit's volatility index..."}</p>
+        )}
+        {fund.length === 0 && (
+          <p className="small dim">{fundErr ? `Deribit's funding history did not answer (${fundErr}), so there is no funding line rather than a guessed one.` : "Reading Deribit's funding history..."}</p>
+        )}
       </div>
     </div>
   );
