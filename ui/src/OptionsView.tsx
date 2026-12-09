@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { cachedJson } from "./profile";
-import { OPT_CCYS, atmIv, chainFor, dvolStats, dvolYearUrl, expiries, fundingHistUrl, futuresUrl, maxPain, optionsUrl, parseDvol, parseFundingHist, parseFutures, parseOptions, putCallRatio, skew25, bsGreeks, smilePoints, spotOf, termStructure, type OptCcy, type Opt, type Fut } from "./options";
+import { OPT_CCYS, atmIv, chainFor, dvolStats, dvolYearUrl, itmSide, expiries, fundingHistUrl, futuresUrl, maxPain, optionsUrl, parseDvol, parseFundingHist, parseFutures, parseOptions, putCallRatio, skew25, bsGreeks, smilePoints, spotOf, termStructure, type OptCcy, type Opt, type Fut } from "./options";
 import { num0, usdShort } from "./format";
 
 const f1 = (x: number | null, d = 1) => (x === null ? "n/a" : x.toFixed(d));
@@ -106,14 +106,14 @@ export function OptionsView() {
           </tbody></table>
           <h4>IV smile {cur} <small>out-of-the-money options only (puts below the index, calls above), and only strikes with both a bid and an ask, so an ask-only quote cannot flatten the curve</small></h4>
           <Smile pts={smile} spot={spot} />
-          <h4>Chain {cur} <label className="small"><input type="checkbox" checked={greeks} onChange={(e) => setGreeks(e.target.checked)} /> show Greeks</label> <small>strikes within 25% of the index. Prices are mark values in USD, OI in {ccy} and 24h volume in {ccy} contracts.{greeks ? ` Greeks are Black-Scholes at zero interest, computed here from mark IV (not Deribit's own), per 1 ${ccy}, vega per vol point. Hidden under 6 hours to expiry.` : ""}</small></h4>
+          <h4>Chain {cur} <label className="small"><input type="checkbox" checked={greeks} onChange={(e) => setGreeks(e.target.checked)} /> show Greeks</label> <small>strikes within 25% of the index. In-the-money IVs are dimmed: Deribit reports a model mark IV there, not a tradeable quote. Prices are mark values in USD, OI in {ccy} and 24h volume in {ccy} contracts.{greeks ? ` Greeks are Black-Scholes at zero interest, computed here from mark IV (not Deribit's own), per 1 ${ccy}, vega per vol point. Hidden under 6 hours to expiry.` : ""}</small></h4>
           <table className="chain"><thead><tr><th>Call OI / 24h vol</th><th>Call IV</th><th>Call bid / ask</th><th>Strike</th>{greeks && <th>C delta</th>}{greeks && <th>P delta</th>}{greeks && <th>Gamma</th>}{greeks && <th>Vega</th>}{greeks && <th>Theta/d</th>}<th>Put bid / ask</th><th>Put IV</th><th>Put OI / 24h vol</th></tr></thead><tbody>
             {band.map((s) => <tr key={s.strike} className={mp === s.strike ? "sel" : ""}>
               <td className="up">{s.call ? `${s.call.oi.toFixed(1)} / ${s.call.volume.toFixed(1)}` : "-"}<i style={{ display: "block", height: 3, width: `${((s.call?.oi ?? 0) / maxOi) * 100}%`, background: "currentColor" }} /></td>
-              <td>{f1(s.call?.markIv ?? null)}</td><td className="dim">{s.call ? `${f1(s.call.bid, 0)} / ${f1(s.call.ask, 0)}` : "-"}</td>
+              <td className={itmSide(s.strike, spot) === "call" ? "dim" : ""} title={itmSide(s.strike, spot) === "call" ? "In the money: this is Deribit's model mark IV, not a market quote" : undefined}>{f1(s.call?.markIv ?? null)}</td><td className="dim">{s.call ? `${f1(s.call.bid, 0)} / ${f1(s.call.ask, 0)}` : "-"}</td>
               <td><b>{num0(s.strike)}</b>{mp === s.strike ? " (max pain)" : ""}</td>
               {greeks && (() => { const gc = spot && s.call?.markIv ? bsGreeks(spot, s.strike, days, s.call.markIv, "C") : null; const gp = spot && s.put?.markIv ? bsGreeks(spot, s.strike, days, s.put.markIv, "P") : null; const g = gc ?? gp; return <><td>{gc ? gc.delta.toFixed(2) : "n/a"}</td><td>{gp ? gp.delta.toFixed(2) : "n/a"}</td><td>{g ? g.gamma.toExponential(1) : "n/a"}</td><td>{g ? g.vegaPer1.toFixed(1) : "n/a"}</td><td>{g ? g.thetaPerDay.toFixed(1) : "n/a"}</td></>; })()}
-              <td className="dim">{s.put ? `${f1(s.put.bid, 0)} / ${f1(s.put.ask, 0)}` : "-"}</td><td>{f1(s.put?.markIv ?? null)}</td>
+              <td className="dim">{s.put ? `${f1(s.put.bid, 0)} / ${f1(s.put.ask, 0)}` : "-"}</td><td className={itmSide(s.strike, spot) === "put" ? "dim" : ""} title={itmSide(s.strike, spot) === "put" ? "In the money: this is Deribit's model mark IV, not a market quote" : undefined}>{f1(s.put?.markIv ?? null)}</td>
               <td className="down">{s.put ? `${s.put.oi.toFixed(1)} / ${s.put.volume.toFixed(1)}` : "-"}<i style={{ display: "block", height: 3, width: `${((s.put?.oi ?? 0) / maxOi) * 100}%`, background: "currentColor" }} /></td></tr>)}
           </tbody></table>
         </>}
