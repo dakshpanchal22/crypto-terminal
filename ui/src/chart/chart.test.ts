@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { atr, fmtTimeLabel, indexToTime, makeScale, mergeCandles, niceStep, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
-import { distToSegment, fibPrices, loadDrawings, measure, sanitizeDrawings, saveDrawings } from "./drawings";
+import { POINTS, extendTo, fibExtPrices, distToSegment, fibPrices, loadDrawings, measure, sanitizeDrawings, saveDrawings } from "./drawings";
 import type { Candle } from "../types";
 
 const k = (time: number, o: number, h: number, l: number, c: number, v = 10): Candle => ({ time, open: o, high: h, low: l, close: c, volume: v });
@@ -86,4 +86,12 @@ describe("drawings", () => {
     expect(m.pct).toBeCloseTo(10); expect(m.bars).toBe(2);
   });
   it("segment distance", () => { expect(distToSegment(5, 3, 0, 0, 10, 0)).toBe(3); expect(distToSegment(-4, 3, 0, 0, 10, 0)).toBe(5); });
+  it("new tools: point counts, extension prices, ray extension, sanitize keeps third point and text", () => {
+    expect(POINTS.channel).toBe(3); expect(POINTS.hline).toBe(1); expect(POINTS.ray).toBe(2);
+    const e = fibExtPrices(100, 200, 150);
+    expect(e.find((x) => x.level === 1)!.price).toBe(250); expect(e.find((x) => x.level === 0)!.price).toBe(150);
+    expect(extendTo(0, 0, 10, 10, 30)).toEqual([30, 30]); expect(extendTo(5, 0, 5, 9, 30)).toBeNull();
+    const d = sanitizeDrawings([{ id: "x", kind: "channel", a: { t: 1, p: 1 }, b: { t: 2, p: 2 }, c: { t: 3, p: 3 }, text: "hi", color: "#ffa21f" }]);
+    expect(d[0].c).toEqual({ t: 3, p: 3 }); expect(d[0].text).toBe("hi");
+  });
 });
