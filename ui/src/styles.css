@@ -252,3 +252,5 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .brief-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
 .brief-list li { border-left: 2px solid #2a2e35; padding-left: 8px; }
 .brief-raw { white-space: pre-wrap; font-size: 11px; color: #d0d0d0; background: #0a0c0f; border: 1px solid #222; padding: 8px; max-height: 300px; overflow: auto; }
+.news-export { background: none; border: 1px solid var(--amber); color: var(--amber); font-size: 10px; padding: 1px 7px; cursor: pointer; }
+.news-export:disabled { opacity: .5; cursor: default; }
