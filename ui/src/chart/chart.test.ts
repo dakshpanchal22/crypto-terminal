@@ -128,3 +128,22 @@ describe("line break", () => {
   });
   it("has no lines for flat or tiny input", () => { expect(lineBreak(mk([5]), 3)).toEqual([]); expect(lineBreak(mk([5, 5, 5, 5]), 3)).toEqual([]); });
 });
+
+import { pointFigure } from "./math";
+describe("point and figure", () => {
+  const mk = (cl: number[]) => cl.map((c, i) => ({ time: i * 60, open: c, high: c, low: c, close: c, volume: 1 }));
+  it("builds an up column then reverses after 3 boxes", () => {
+    const p = pointFigure(mk([10, 11, 12, 13, 12, 11, 10]), 1, 3);
+    expect(p.length).toBe(2);
+    expect(p[0].open).toBe(10); expect(p[0].close).toBe(14);
+    expect(p[1].open).toBe(13); expect(p[1].close).toBe(10);
+  });
+  it("ignores pullbacks smaller than the reversal", () => {
+    const p = pointFigure(mk([10, 12, 11, 12, 13]), 1, 3);
+    expect(p.length).toBe(1); expect(p[0].close).toBe(14);
+  });
+  it("is empty for flat or tiny input or bad box", () => {
+    expect(pointFigure(mk([5]), 1)).toEqual([]); expect(pointFigure(mk([5, 5, 5]), 1)).toEqual([]); expect(pointFigure(mk([5, 6]), 0)).toEqual([]);
+  });
+  it("keeps total volume", () => { const p = pointFigure(mk([10, 11, 12, 13, 12, 11, 10, 9]), 1, 3); expect(p.reduce((a, k) => a + k.volume, 0)).toBe(8); });
+});
