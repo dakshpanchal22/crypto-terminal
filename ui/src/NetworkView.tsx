@@ -240,7 +240,7 @@ export function NetworkView() {
             {topChains.length > 0 && (
               <>
                 <div className="small dim" style={{ marginTop: 8 }}>
-                  Chain TVL, top {topChains.length} of {chainName} chains DefiLlama tracks. Share is of those {chainName} chains' combined {usdCompact(chainTotal)}.
+                  Chain TVL, top {topChains.length} of {chainName} chains DefiLlama tracks. These are DefiLlama's per-chain figures and they sum to {usdCompact(chainTotal)}, well below its all-chains total above; the two are DefiLlama's own numbers and are not reconciled here. Share is of that per-chain sum.
                 </div>
                 <table className="small">
                   <thead><tr><th>chain</th><th>TVL</th><th>share</th></tr></thead>
