@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Fresh } from "./Fresh";
 import { BS, MP, classifyQuery, fromUnits, parseBtcAddress, parseBtcBlocks, parseBtcTx, parseBtcTxList, parseEthBlocks, parseEvmAddress, parseEvmTx, parseEvmTxList, topTokens, type BtcAddress, type BtcBlock, type BtcTx, type EthBlock, type EvmAddress, type EvmTx, type Query } from "./wallet";
 import { ago } from "./news";
 import { num0, pctOf } from "./format";
@@ -85,13 +86,14 @@ export function WalletView() {
         {heads.err && <div className="warn">Latest blocks unavailable: {heads.err}. The lookup below still works.</div>}
         {(heads.btc || heads.eth) && (
           <div className="small">
-            <b>Latest blocks</b> <span className="dim">read from mempool.space and Blockscout{heads.at ? `, ${ago(heads.at)}` : ""}. Paste an address or transaction below to look one up.</span>
+            <b>Latest blocks</b> <span className="dim">read from mempool.space and Blockscout. Paste an address or transaction below to look one up.</span>
             <table className="small" style={{ marginTop: 4 }}><thead><tr><th>chain</th><th>height</th><th>mined</th><th>transactions</th><th>detail</th></tr></thead><tbody>
               {heads.btc && <tr><td>Bitcoin</td><td>{num0(heads.btc.height)}</td><td className="dim">{ago(heads.btc.timestamp * 1000)}</td><td>{num0(heads.btc.txs)}</td><td className="dim">{heads.btc.sizeMb.toFixed(2)} MB block</td></tr>}
               {heads.eth && <tr><td>Ethereum</td><td>{num0(heads.eth.height)}</td><td className="dim">{ago(heads.eth.timestamp * 1000)}</td><td>{num0(heads.eth.txs)}</td><td className="dim">{heads.eth.gasUsedPct === null ? "gas used n/a" : `${pctOf(heads.eth.gasUsedPct, 1)} of the gas limit used`}</td></tr>}
             </tbody></table>
           </div>
         )}
+        <Fresh at={heads.at} every="1 min" />
         <div className="toolbar">
           <input aria-label="Address or transaction" placeholder="0x address, 0x tx hash, bc1... address or txid" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} style={{ width: 520 }} />
           <button onClick={() => void go()} disabled={busy}>{busy ? "looking up..." : "look up"}</button>
