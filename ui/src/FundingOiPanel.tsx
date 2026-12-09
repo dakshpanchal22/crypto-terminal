@@ -45,7 +45,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
       <h3>Funding &amp; open interest <span className="dim">({base} perpetuals)</span></h3>
       <table className="deriv-table">
         <thead>
-          <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next</th><th className="r">Open interest</th><th>24h</th></tr>
+          <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next</th><th className="r">Open interest</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -55,13 +55,19 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
               <td className="r">{r.funding === null ? "-" : pct(annualizeFunding(r.funding, r.intervalHours), 1)}</td>
               <td className="r">{countdown(r.nextFunding, when ?? Date.now())}</td>
               <td className="r">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small" style={{ display: "block" }}>{num(r.oiCcy, 0)} {base}</span>}</td>
-              <td><Spark data={r.history} /></td>
             </tr>
           ))}
-          {busy && rows.length === 0 && <tr><td colSpan={6} className="dim">Loading funding and open interest...</td></tr>}
-          {!busy && rows.length === 0 && <tr><td colSpan={6} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
+          {busy && rows.length === 0 && <tr><td colSpan={5} className="dim">Loading funding and open interest...</td></tr>}
+          {!busy && rows.length === 0 && <tr><td colSpan={5} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
         </tbody>
       </table>
+      <div className="small" style={{ display: "grid", gap: 2, marginTop: 4 }}>
+        <b>Funding history (last 24 readings, oldest left)</b>
+        {rows.filter((r) => r.source === "direct").map((r) => {
+          const h = r.history, lo = h.length ? Math.min(...h) : null, hi = h.length ? Math.max(...h) : null, avg = h.length ? h.reduce((a, b) => a + b, 0) / h.length : null;
+          return (<div key={r.venue} style={{ display: "flex", gap: 6, alignItems: "center" }}><span style={{ width: 46 }}>{r.venue}</span><Spark data={h} /><span className="dim">{h.length ? `${pct(lo)} to ${pct(hi)}, mean ${pct(avg)}` : "not reported"}</span></div>);
+        })}
+      </div>
       {spread && <p className="small dim">Funding spread {pct(spread.spread)}: {spread.high.venue} pays the most ({pct(spread.high.funding)}), {spread.low.venue} the least ({pct(spread.low.funding)}). A wide spread is a positioning difference, not a trade signal.</p>}
       {totalOi > 0 && <p className="small dim">Open interest across the {rows.filter((r) => r.oiUsd !== null).length} rows that report it: {usd(totalOi)}. Sum of the venues shown, not the whole market.</p>}
       {missing.length > 0 && <p className="small dim">No data from {missing.map((m) => m.venue).join(", ")} right now{missing.some((m) => m.error) ? ` (${missing.filter((m) => m.error).map((m) => `${m.venue}: ${m.error}`).join("; ")})` : ""}.</p>}
