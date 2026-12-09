@@ -106,13 +106,22 @@ export interface StoryCluster {
 }
 
 const IMPACT_WORDS: [string, string[]][] = [
-  ["regulatory", ["sec", "cftc", "lawsuit", "sues", "charges", "court", "judge", "settlement", "ban", "regulat", "approval", "approved", "reject", "rejected"]],
-  ["fund flows", ["etf", "inflow", "outflow", "inflows", "outflows", "treasury", "reserve", "buyback", "accumulat"]],
-  ["security incident", ["hack", "hacked", "exploit", "breach", "stolen", "drained", "vulnerab"]],
-  ["market structure", ["delist", "delisting", "halt", "halted", "listing", "suspend", "margin", "liquidation"]],
-  ["corporate action", ["bankrupt", "insolven", "merger", "acquisition", "acquire", "partnership", "invest", "raise"]],
-  ["protocol change", ["upgrade", "hard fork", "fork", "mainnet", "migration", "unlock", "halving"]],
+  ["regulatory", ["sec", "cftc", "lawsuit", "sues", "charges", "court", "judge", "settlement", "ban", "regulat*", "approv*", "reject*"]],
+  ["fund flows", ["etf", "inflow", "outflow", "inflows", "outflows", "treasury", "reserve", "buyback", "accumulat*"]],
+  ["security incident", ["hack", "hacked", "exploit", "breach", "stolen", "drained", "vulnerab*"]],
+  ["market structure", ["delist*", "halt*", "listing", "suspend*", "margin", "liquidat*"]],
+  ["corporate action", ["bankrupt*", "insolven*", "merger", "acquisition", "acquire", "partnership", "invest*", "raise"]],
+  ["protocol change", ["upgrade*", "fork", "mainnet", "migration", "unlock*", "halving"]],
 ];
+
+/** A trailing * means "starts with", anything else must match a whole word. Whole-word matching matters: a plain
+ *  substring test let "seconds" count as a regulatory "sec" hit and inflated the score on unrelated stories. */
+export function wordMatch(text: string, w: string): boolean {
+  const stem = w.endsWith("*");
+  const body = (stem ? w.slice(0, -1) : w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = stem ? new RegExp(`\\b${body}`) : new RegExp(`\\b${body}\\b`);
+  return re.test(text);
+}
 
 /** The impact score and the components behind it. The number is only useful with the basis next to it. */
 export function impactOf(c: { items: NewsItem[]; assets: string[]; entities: string[]; first: number; last: number }, now = Date.now()): { score: number; basis: string[] } {
@@ -136,7 +145,7 @@ export function impactOf(c: { items: NewsItem[]; assets: string[]; entities: str
 
   const text = c.items.map((i) => `${i.title} ${i.summary}`).join(" ").toLowerCase();
   for (const [name, words] of IMPACT_WORDS) {
-    if (words.some((w) => text.includes(w))) { score += 8; basis.push(name); }
+    if (words.some((w) => wordMatch(text, w))) { score += 8; basis.push(name); }
   }
 
   const age = Math.max(0, now - c.last);
