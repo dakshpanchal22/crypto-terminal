@@ -7,6 +7,7 @@ import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, pars
 import { lendingProtocols, loadDefi as loadDefiSnapshot, type DefiSnapshot } from "./defi";
 import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainDex, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
 import { parseOkxSpot } from "./spotVenues";
+import { num0 } from "./format";
 
 const ETH_RPC = "https://ethereum-rpc.publicnode.com";
 const px = (v: number | null) => (v === null ? "-" : v >= 1 ? `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${v.toFixed(4)}`);
@@ -199,7 +200,7 @@ export function NetworkView() {
                   <tr key={t.name}>
                     <td>{t.name}</td>
                     <td>{t.rate}</td>
-                    <td>{txCostSat(VB_TYPICAL, t.rate)?.toLocaleString("en-US") ?? "-"}</td>
+                    <td>{num0(txCostSat(VB_TYPICAL, t.rate) ?? null)}</td>
                     <td>{small(txCostUsd(VB_TYPICAL, t.rate, btcUsd))}</td>
                   </tr>
                 ))}
@@ -220,7 +221,7 @@ export function NetworkView() {
                   return (
                     <tr key={t.name}>
                       <td>{t.name}</td>
-                      <td className="dim">{t.limit.toLocaleString("en-US")}</td>
+                      <td className="dim">{num0(t.limit)}</td>
                       <td>{eth === null ? "-" : eth.toFixed(6)}</td>
                       <td>{eth === null || ethUsd === null ? "-" : small(eth * ethUsd)}</td>
                     </tr>
