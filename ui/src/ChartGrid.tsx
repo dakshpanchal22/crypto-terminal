@@ -2,12 +2,21 @@ import { useState } from "react";
 import { ChartCanvas } from "./chart/ChartCanvas";
 import { useCandleHistory } from "./useCandleHistory";
 import type { ChartType } from "./chartTools";
-import type { Indicators } from "./workspace";
+import { IND_LABELS, sanitizeInd, type Indicators } from "./workspace";
+import { indLabel, useParams } from "./chart/params";
 import type { Theme } from "./theme";
 
-type CellProps = { symbol: string; interval: string; onSymbol: (s: string) => void; onInterval: (i: string) => void; intervals: string[]; chartType: ChartType; ind: Indicators; theme: Theme };
+type CellProps = { idx: number; symbol: string; interval: string; onSymbol: (s: string) => void; onInterval: (i: string) => void; intervals: string[]; chartType: ChartType; ind: Indicators; theme: Theme };
+
+const IND_KEY = "ks.grid.ind.v1";
+function loadOwn(i: number): Indicators | null { try { const v = JSON.parse(localStorage.getItem(IND_KEY) || "[]"); return v && v[i] ? sanitizeInd(v[i]) : null; } catch { return null; } }
+function saveOwn(i: number, v: Indicators | null) { try { const a = JSON.parse(localStorage.getItem(IND_KEY) || "[]"); const arr = Array.isArray(a) ? a : []; arr[i] = v; localStorage.setItem(IND_KEY, JSON.stringify(arr)); } catch { /* blocked */ } }
 
 function Cell(p: CellProps) {
+  const prm = useParams();
+  const [own, setOwn] = useState<Indicators | null>(() => loadOwn(p.idx));
+  const setOwnSaved = (v: Indicators | null) => { setOwn(v); saveOwn(p.idx, v); };
+  const ind = own ?? p.ind;
   const { candles, error, loadingOlder, reachedStart, loadOlder } = useCandleHistory(p.symbol, p.interval);
   const [draft, setDraft] = useState(p.symbol);
   return (
@@ -17,9 +26,13 @@ function Cell(p: CellProps) {
         <select aria-label="Interval" value={p.interval} onChange={(e) => p.onInterval(e.target.value)}>{p.intervals.map((i) => <option key={i} value={i}>{i}</option>)}</select>
         <span className="dim small">Enter applies the pair (Binance spot)</span>
       </div>
+      <details className="params"><summary title="Indicators for this pane">Indicators{own ? " (own set)" : " (shared)"}</summary>
+        <label className="small"><input type="checkbox" checked={!!own} onChange={(e) => setOwnSaved(e.target.checked ? { ...p.ind } : null)} /> own set for this pane</label>
+        {own && <span className="paramrow">{(Object.keys(IND_LABELS) as (keyof Indicators)[]).map((k) => <label key={k} className="chip"><input type="checkbox" checked={own[k]} onChange={(e) => setOwnSaved({ ...own, [k]: e.target.checked })} />{indLabel(k, IND_LABELS[k], prm)}</label>)}</span>}
+      </details>
       {error && <div className="warn">Could not load {p.symbol}: {error}</div>}
       {candles.length === 0 && !error ? <div className="dim">Loading candles...</div> :
-        <ChartCanvas candles={candles} chartType={p.chartType} ind={p.ind} theme={p.theme} interval={p.interval} compare={null} symbol={p.symbol} compareSymbol={null} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} compact syncId="grid" />}
+        <ChartCanvas candles={candles} chartType={p.chartType} ind={ind} theme={p.theme} interval={p.interval} compare={null} symbol={p.symbol} compareSymbol={null} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} compact syncId="grid" />}
     </div>
   );
 }
@@ -39,7 +52,7 @@ export function ChartGrid({ count, intervals, chartType, ind, theme }: { count: 
     <div>
       <div className="dim small" style={{ marginBottom: 4 }}>Each pane has its own pair and timeframe. The crosshair time is synced across panes. Drawings are saved per pair and timeframe.</div>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${count === 3 || count === 6 ? 3 : 2}, minmax(0, 1fr))`, gap: 8 }}>
-        {cells.slice(0, count).map((c, i) => <Cell key={i} symbol={c.symbol} interval={c.interval} intervals={intervals} onSymbol={(s) => set(i, { symbol: s })} onInterval={(v) => set(i, { interval: v })} chartType={chartType} ind={ind} theme={theme} />)}
+        {cells.slice(0, count).map((c, i) => <Cell key={i} idx={i} symbol={c.symbol} interval={c.interval} intervals={intervals} onSymbol={(s) => set(i, { symbol: s })} onInterval={(v) => set(i, { interval: v })} chartType={chartType} ind={ind} theme={theme} />)}
       </div>
     </div>
   );
