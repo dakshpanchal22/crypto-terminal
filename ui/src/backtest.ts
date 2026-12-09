@@ -20,6 +20,7 @@ export interface BacktestOptions {
   feeBps: number; // exchange fee per buy or sell, in basis points (10 bps = 0.1%)
   slippageBps: number; // assumed price slip per execution, in basis points
   longOnly?: boolean; // when true, never go short (default false)
+  fromIndex?: number; // start the replay at this candle and measure from there (default 0)
 }
 
 export const WARMUP = 60; // candles needed before every indicator is valid
@@ -81,13 +82,14 @@ export function scoreAt(
   return score;
 }
 
-function computeMetrics(equity: number[], trades: TradeRecord[], closes: number[], secondsPerCandle: number): Metrics {
-  const totalReturnPct = (equity[equity.length - 1] - 1) * 100;
-  const buyHoldPct = (closes[closes.length - 1] / closes[0] - 1) * 100;
+function computeMetrics(equity: number[], trades: TradeRecord[], closes: number[], secondsPerCandle: number, from = 0): Metrics {
+  const window = equity.slice(from);
+  const totalReturnPct = (window[window.length - 1] - 1) * 100;
+  const buyHoldPct = (closes[closes.length - 1] / closes[from] - 1) * 100;
 
-  let peak = equity[0];
+  let peak = window[0];
   let maxDd = 0;
-  for (const e of equity) {
+  for (const e of window) {
     peak = Math.max(peak, e);
     maxDd = Math.max(maxDd, (peak - e) / peak);
   }
@@ -99,7 +101,7 @@ function computeMetrics(equity: number[], trades: TradeRecord[], closes: number[
   const profitFactor = grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? Infinity : 0;
 
   const rets: number[] = [];
-  for (let i = 1; i < equity.length; i++) rets.push(equity[i] / equity[i - 1] - 1);
+  for (let i = 1; i < window.length; i++) rets.push(window[i] / window[i - 1] - 1);
   const mean = rets.reduce((s, x) => s + x, 0) / (rets.length || 1);
   const variance = rets.reduce((s, x) => s + (x - mean) ** 2, 0) / (rets.length || 1);
   const std = Math.sqrt(variance);
@@ -119,8 +121,9 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
   const m = macd(closes);
   const bb = bollinger(closes);
 
+  const from = Math.max(0, Math.min(Math.floor(opts.fromIndex ?? 0), n - 1));
   const cost = (opts.feeBps + opts.slippageBps) / 1e4; // per execution, as a fraction
-  const equity: number[] = [1];
+  const equity: number[] = new Array(n).fill(1); // flat before `from`: the replay starts there
   const trades: TradeRecord[] = [];
   let position: 0 | 1 | -1 = 0;
   let entryPrice = 0;
@@ -129,7 +132,7 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
 
   const secondsPerCandle = n > 1 ? (candles[n - 1].time - candles[0].time) / (n - 1) || 300 : 300;
 
-  for (let i = 1; i < n; i++) {
+  for (let i = from + 1; i < n; i++) {
     const priceRet = closes[i] / closes[i - 1] - 1;
     let eq = equity[i - 1] * (1 + position * priceRet);
 
@@ -156,7 +159,7 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
         position = desired;
       }
     }
-    equity.push(eq);
+    equity[i] = eq;
   }
 
   // close any trade still open at the last candle, so every trade is counted
@@ -167,7 +170,7 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
     trades.push({ side: position, entryIndex, exitIndex: n - 1, entryPrice, exitPrice, returnPct: net * 100 });
   }
 
-  return { metrics: computeMetrics(equity, trades, closes, secondsPerCandle), trades, equity };
+  return { metrics: computeMetrics(equity, trades, closes, secondsPerCandle, from), trades, equity };
 }
 
 /**
@@ -185,4 +188,9 @@ export function walkForward(candles: Candle[], folds: number, opts: BacktestOpti
     out.push({ fold: f + 1, fromTime: chunk[0].time, toTime: chunk[chunk.length - 1].time, metrics: res.metrics });
   }
   return out;
+}
+
+/** First candle at or after `sinceMs`, for lining a replay up with a live book. -1 when the window does not reach back that far. */
+export function windowStartIndex(candles: Candle[], sinceMs: number): number {
+  return candles.findIndex((c) => c.time * 1000 >= sinceMs);
 }
