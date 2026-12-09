@@ -291,7 +291,8 @@ export function NetworkView() {
               classifies as lending. Yield pools are the biggest by TVL at build time; pools under $1M and anything above
               1000% APY are left out, because a four-digit APY is almost always a short-lived reward game. APY is
               DefiLlama's own figure and includes reward tokens, so it is not what a deposit actually pays in cash. A dash
-              means DefiLlama reports no rate for that pool, which is not the same as a zero rate.
+              means DefiLlama reports no rate for that pool, which is not the same as a zero rate; a rate too small to
+              show at two decimals reads {"<0.01%"} instead of a false zero.
             </div>
             {snapErr && <div className="warn">DeFi snapshot unavailable: {snapErr}. Lending and yield figures are left blank.</div>}
             {!snap && !snapErr && <div className="dim">reading the snapshot...</div>}
@@ -321,7 +322,7 @@ export function NetworkView() {
                           <td>{y.symbol}{y.stablecoin ? <span className="dim"> · stable</span> : null}</td>
                           <td className="dim">{y.chain}</td>
                           <td>{usdCompact(y.tvlUsd)}</td>
-                          <td><b>{y.apy > 0 ? `${y.apy.toFixed(2)}%` : "-"}</b></td>
+                          <td><b>{y.apy >= 0.005 ? `${y.apy.toFixed(2)}%` : y.apy > 0 ? "<0.01%" : "-"}</b></td>
                           <td className="dim">{y.apyBase === null ? "-" : `${y.apyBase.toFixed(2)}%`} / {y.apyReward === null ? "-" : `${y.apyReward.toFixed(2)}%`}</td>
                         </tr>
                       ))}
