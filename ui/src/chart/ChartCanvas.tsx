@@ -263,7 +263,11 @@ export function ChartCanvas(p: Props) {
       } else {
         const kagiTh = chartType === "kagi" ? kagiThick(S) : [];
         let fpMax = 0;
-        if (chartType === "footprint") for (let i = Math.max(0, lo); i <= hi; i++) { const f = footprintBins(S[i], 8); for (let j = 0; j < 8; j++) fpMax = Math.max(fpMax, f.buy[j] + f.sell[j]); }
+        if (chartType === "footprint") {
+          const tot: number[] = [];
+          for (let i = Math.max(0, lo); i <= hi; i++) { const f = footprintBins(S[i], 8); for (let j = 0; j < 8; j++) tot.push(f.buy[j] + f.sell[j]); }
+          tot.sort((a, b) => a - b); fpMax = tot[Math.floor(tot.length * 0.9)] || 0; // 90th percentile, so a few huge bars do not flatten every other cell
+        }
         for (let i = Math.max(0, lo); i <= hi; i++) {
           const k = S[i], x = Math.round(xOf(i)), up = k.close >= k.open, c = up ? col.up : col.down;
           g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
@@ -273,8 +277,8 @@ export function ChartCanvas(p: Props) {
             if (bw < 9) { g.fillRect(x - 1, sc.y(k.high), 2, Math.max(1, sc.y(k.low) - sc.y(k.high))); continue; }
             for (let j = 0; j < 8; j++) {
               const yT = sc.y(k.low + bh2 * (j + 1)), hgt = Math.max(1, sc.y(k.low + bh2 * j) - yT - 1), sc2 = fpMax ? half / fpMax : 0;
-              g.fillStyle = col.up + "bb"; g.fillRect(x - 0.5, yT, Math.max(0.5, fp.buy[j] * sc2), hgt);
-              g.fillStyle = col.down + "bb"; g.fillRect(x + 0.5 - Math.max(0.5, fp.sell[j] * sc2), yT, Math.max(0.5, fp.sell[j] * sc2), hgt);
+              g.fillStyle = col.up + "bb"; g.fillRect(x - 0.5, yT, Math.min(half, Math.max(0.5, fp.buy[j] * sc2)), hgt);
+              g.fillStyle = col.down + "bb"; const ws2 = Math.min(half, Math.max(0.5, fp.sell[j] * sc2)); g.fillRect(x + 0.5 - ws2, yT, ws2, hgt);
             }
             const yc = sc.y(k.close); g.strokeStyle = up ? col.up : col.down; g.lineWidth = 1; g.beginPath(); g.moveTo(x - 2, yc); g.lineTo(x + 2, yc); g.stroke();
             continue;
@@ -740,4 +744,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                          }
+      }
