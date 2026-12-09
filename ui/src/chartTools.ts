@@ -1,9 +1,9 @@
 // Pure helpers for chart types, extra indicators and symbol comparison.
 import type { Candle } from "./types";
 
-export type ChartType = "candles" | "bars" | "line" | "area" | "heikin" | "hollow" | "renko";
+export type ChartType = "candles" | "bars" | "line" | "area" | "heikin" | "hollow" | "renko" | "linebreak";
 export const CHART_TYPES: { id: ChartType; label: string }[] = [
-  { id: "candles", label: "Candles" }, { id: "heikin", label: "Heikin-Ashi" }, { id: "bars", label: "Bars" }, { id: "line", label: "Line" }, { id: "area", label: "Area" }, { id: "hollow", label: "Hollow" }, { id: "renko", label: "Renko" },
+  { id: "candles", label: "Candles" }, { id: "heikin", label: "Heikin-Ashi" }, { id: "bars", label: "Bars" }, { id: "line", label: "Line" }, { id: "area", label: "Area" }, { id: "hollow", label: "Hollow" }, { id: "renko", label: "Renko" }, { id: "linebreak", label: "Line break" },
 ];
 
 /** Heikin-Ashi candles: smoothed candles built from the real ones. Volume is kept as is. */
