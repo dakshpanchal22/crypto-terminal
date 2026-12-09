@@ -41,8 +41,8 @@ export default function App() {
   const theme = useTheme();
   const [chartType, setChartType] = useState<ChartType>("candles");
   const [ind, setInd] = useState<Indicators>(DEFAULT_IND);
-  const [compare, setCompare] = useState<string | null>(null);
-  const [cmpCandles, setCmpCandles] = useState<Candle[] | null>(null);
+  const [compare, setCompare] = useState<string[]>([]);
+  const [cmpList, setCmpList] = useState<{ symbol: string; candles: Candle[] }[]>([]);
   const [cmpErr, setCmpErr] = useState<string | null>(null);
   const [panels, setPanelsState] = useState<PanelState>(loadPanels);
   const setPanels = (p: PanelState) => { setPanelsState(p); savePanels(p); };
@@ -50,14 +50,17 @@ export default function App() {
   const setWorkspaces = (w: Workspace[]) => { setWorkspacesState(w); saveWorkspaces(w); };
   const currentWs = (): Workspace => ({ name: "", symbol, interval, chartType, ind, compare, panels });
   const applyWs = (w: Workspace) => { setSymbol(w.symbol); setIntervalValue(w.interval); setChartType(w.chartType); setInd(w.ind); setCompare(w.compare); setPanels(w.panels); };
+  const cmpKey = compare.join(",");
   useEffect(() => {
-    if (!compare) { setCmpCandles(null); setCmpErr(null); return; }
+    const syms = cmpKey ? cmpKey.split(",") : [];
+    if (syms.length === 0) { setCmpList([]); setCmpErr(null); return; }
     let dead = false;
-    const go = () => fetchCmp(compare, interval, 1000).then((c) => { if (!dead) { setCmpCandles(c); setCmpErr(null); } }).catch(() => { if (!dead) { setCmpCandles(null); setCmpErr(`Could not load ${compare} (is it a Binance spot pair?)`); } });
+    const go = () => Promise.all(syms.map((s) => fetchCmp(s, interval, 1000).then((c) => ({ symbol: s, candles: c })).catch(() => null)))
+      .then((r) => { if (dead) return; const ok = r.filter((x): x is { symbol: string; candles: Candle[] } => !!x); setCmpList(ok); setCmpErr(ok.length === syms.length ? null : `Could not load ${syms.filter((s) => !ok.some((o) => o.symbol === s)).join(", ")} (Binance spot pairs only)`); });
     go();
     const t = setInterval(go, 30000);
     return () => { dead = true; clearInterval(t); };
-  }, [compare, interval]);
+  }, [cmpKey, interval]);
   // Keeps the stored 5-minute history fresh while the terminal is open (the Worker refreshes when older than 5 min).
   useEffect(() => {
     const ping = () => { fetch(`${HISTORY_API}/api/health`).catch(() => {}); };
@@ -150,7 +153,7 @@ export default function App() {
             {([1, 2, 3, 4, 6] as const).map((n) => <button key={n} className={layout === n ? "active" : ""} onClick={() => { setLayout(n); setTab("chart"); }} title={n === 1 ? "Single chart" : `${n} synced charts`}>{n === 1 ? "1 chart" : `${n} charts`}</button>)}
           </div>
           {tab === "chart" && layout !== 1 && <ChartGrid count={layout} intervals={INTERVALS} chartType={chartType} ind={ind} theme={theme} />}
-          {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpCandles} symbol={symbol} compareSymbol={compare} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} />)}
+          {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpList[0]?.candles ?? null} symbol={symbol} compareSymbol={cmpList[0]?.symbol ?? null} extraCompare={cmpList.slice(1)} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} />)}
           {tab === "cloud" && <CloudPanel />}
           {tab === "ai" && <AssistantPanel symbol={symbol} context={buildContext({ symbol, interval, candles, signal, lastPrice: live.lastPrice ?? null })} />}
           {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
