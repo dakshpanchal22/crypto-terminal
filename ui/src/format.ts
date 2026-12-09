@@ -16,3 +16,7 @@ export function freshness(at: number | null, now: number, opts: { every?: string
   if (stale) parts.push("stale: the last refresh has not landed");
   return { text: parts.join(", "), stale };
 }
+
+/** The site's one price rule: two decimals at or above 1000, four decimals above 1, six below, dash when missing.
+ *  Prices of the same coin must read the same on every tab, so panels use this instead of their own rounding. */
+export const price = (n: number | null): string => (n === null ? "-" : n >= 1000 ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : n.toFixed(n >= 1 ? 4 : 6));
