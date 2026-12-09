@@ -17,7 +17,8 @@ const span = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)}h
 const toMs = (t: number) => (t > 1e11 ? t : t * 1000);
 const hm = (t: number) => new Date(toMs(t)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + "Z";
 const px = (v: number) => (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
-const qty = (v: number) => (!Number.isFinite(v) ? "-" : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(3));
+// Small prints are common on a perp tape, so anything under 1 keeps enough digits to stay non-zero.
+const qty = (v: number) => (!Number.isFinite(v) ? "-" : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v >= 0.01 ? v.toFixed(3) : v.toFixed(5));
 
 interface GridCell { buy: number; sell: number }
 
