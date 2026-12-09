@@ -7,7 +7,7 @@ import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
-import { absorption, deltaSeries, divergences, icebergs, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
 import { num0 } from "./format";
 import { BookHeatmap } from "./BookHeatmap";
 
@@ -112,7 +112,6 @@ export function OrderFlowView() {
   const series = useMemo(() => deltaSeries(trades, candles, intervalSec, 12), [trades, candles, intervalSec]);
   const divs = useMemo(() => divergences(series, 3, 2), [series]);
   const abs = useMemo(() => absorption(trades, candles, intervalSec), [trades, candles, intervalSec]);
-  const imb = useMemo(() => imbalanceCells(fp, candles, 3), [fp, candles]);
   const sess = useMemo(() => sessions(Date.now(), 3).map((w) => ({ w, p: sessionProfile(trades, w.fromMs, w.toMs, 36) })), [trades]);
   const big = useMemo(() => (trades.length ? bigPrints(trades, trades[0].time, trades[trades.length - 1].time + 1, 15) : []), [trades]);
   const lastPrints = useMemo(() => trades.slice(-12).reverse(), [trades]);
@@ -151,6 +150,24 @@ export function OrderFlowView() {
     return { times, rows, cells, delta, prints: fp.trades };
   }, [fp, series, candles]);
 
+  // Diagonal imbalances on the same ladder the table draws: a buy band against the sell one tick below it, and the
+  // mirror. Computed here so the highlight and the list underneath can never disagree.
+  const flags = useMemo(() => (grid ? diagonalFlags(grid.cells, 3, 0.01) : null), [grid]);
+  const imb = useMemo(() => {
+    if (!grid || !flags) return [] as { time: number; price: number; side: "bid" | "ask"; ratio: number }[];
+    const out: { time: number; price: number; side: "bid" | "ask"; ratio: number }[] = [];
+    for (let b = 0; b < grid.times.length; b++) {
+      for (let r = 0; r < grid.rows.length; r++) {
+        const side = flags[r][b];
+        if (!side) continue;
+        const heavy = side === "ask" ? grid.cells[r][b].buy : grid.cells[r][b].sell;
+        const light = side === "ask" ? (r > 0 ? grid.cells[r - 1][b].sell : 0) : (r + 1 < grid.rows.length ? grid.cells[r + 1][b].buy : 0);
+        out.push({ time: grid.times[b], price: grid.rows[r].lo, side, ratio: light > 0 ? heavy / light : Number.POSITIVE_INFINITY });
+      }
+    }
+    return out.sort((a, b2) => a.time - b2.time);
+  }, [grid, flags]);
+
   const maxDelta = useMemo(() => series.reduce((a, p) => Math.max(a, Math.abs(p.delta)), 0) || 1, [series]);
   const cumLo = useMemo(() => series.reduce((a, p) => Math.min(a, p.cum), 0), [series]);
   const cumHi = useMemo(() => series.reduce((a, p) => Math.max(a, p.cum), 0), [series]);
@@ -182,7 +199,7 @@ export function OrderFlowView() {
         {!grid && <div className="dim">Waiting for prints. The ladder fills as the tape covers bars.</div>}
         {grid && (<>
           <p className="dim small">
-            {grid.times.length} bars of {interval}, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are 3x imbalances: one side traded at least three times the other inside that band, and the heavier side is also at least 1% of that bar's busiest cell, so a cell of rounding dust is not flagged.
+            {grid.times.length} bars of {interval}, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are diagonal imbalances, the footprint convention: a buy band is highlighted when its buy volume is at least three times the sell volume in the band one tick below it, and a sell band is the mirror. Both sides of that diagonal have to have traded, and the heavier one has to be at least 1% of the busiest cell in the bar, so a band that is merely one-sided, or a cell of rounding dust, is not flagged.
           </p>
           <div className="of-wrap">
             <table className="of-grid">
@@ -196,9 +213,7 @@ export function OrderFlowView() {
                     <tr key={row.lo}>
                       <td className="of-px">{px(row.lo)}</td>
                       {grid.cells[rIdx].map((cell, b) => {
-                        const barMax = Math.max(...grid.cells[rIdx].map((c) => Math.max(c.buy, c.sell)));
-                        const floor = barMax * 0.01; // ignore rounding dust, the same rule the flag list uses
-                        const imbSide = cell.buy > 0 && cell.buy >= cell.sell * 3 && cell.buy >= floor ? "ask" : cell.sell > 0 && cell.sell >= cell.buy * 3 && cell.sell >= floor ? "bid" : null;
+                        const imbSide = flags ? flags[rIdx][b] : null;
                         return (
                           <td key={b} className={"of-cell" + (imbSide ? ` of-imb of-${imbSide}` : "")} title={`${px(row.lo)} to ${px(row.hi)} at ${hm(grid.times[b])}: sell ${sizeOf(cell.sell)}, buy ${sizeOf(cell.buy)}`}>
                             {cell.sell > 0 || cell.buy > 0 ? <><span className="of-sell">{sizeOf(cell.sell)}</span><span className="of-x">x</span><span className="of-buy">{sizeOf(cell.buy)}</span></> : ""}
@@ -219,7 +234,7 @@ export function OrderFlowView() {
           </div>
           {imb.length > 0 && (
             <p className="dim small">
-              Largest single-band imbalances on the tape: {imb.slice(-4).reverse().map((c) => `${hm(c.time)} ${px(c.price)} ${c.side === "ask" ? "buy" : "sell"} ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + "x" : "one-sided"}`).join(", ")}.
+              Largest diagonal imbalances on the tape: {imb.slice(-4).reverse().map((c) => `${hm(c.time)} ${px(c.price)} ${c.side === "ask" ? "buy" : "sell"} ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + "x" : "one-sided"}`).join(", ")}.
             </p>
           )}
         </>)}
