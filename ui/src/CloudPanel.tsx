@@ -36,7 +36,7 @@ function StoredHistory() {
       <div className="dim small" style={{ marginBottom: 6 }}>Snapshots of Coinbase Exchange 24h stats (USD pairs), written every 5 minutes by our own Cloudflare Worker into a D1 database. Not exchange-grade candles. Coverage starts at the first snapshot below.</div>
       {err && <div className="warn">Could not reach the history API: {err}</div>}
       {health && <div className="small">Stored: {health.snapshots} snapshot rows across {health.symbols.length} symbols, from {health.first ? fmtT(health.first) : "n/a"} to {health.last ? fmtT(health.last) : "n/a"}.{health.lastRun && <> Last run stored {health.lastRun.ok} symbols, {health.lastRun.failed} failed{health.lastRun.errors?.length ? ` (${health.lastRun.errors.join(", ")})` : ""}.</>}</div>}
-      {pts === null && !err && <div className="dim">Loading...</div>}
+      {pts === null && !err && <div className="dim">reading the saved workspace...</div>}
       {pts && pts.length < 2 && <div className="dim">Not enough stored points for {sym} in the last {hours}h yet. Nothing is filled in.</div>}
       {path && first && last && (<>
         <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", maxWidth: W, background: "var(--bg2, #0b0b0b)", border: "1px solid var(--line)", marginTop: 6 }} role="img" aria-label={`${sym} stored price history`}>
