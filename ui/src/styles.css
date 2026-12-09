@@ -226,3 +226,7 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 }
 @media (max-width: 1000px) { .chartgrid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
 @media (max-width: 700px) { .chartgrid { grid-template-columns: minmax(0, 1fr) !important; } }
+
+/* Order-flow: depth chart and big prints */
+.depth-chart { display: block; margin: 4px 0 2px; }
+.big-print { color: var(--amber); font-weight: 600; }
