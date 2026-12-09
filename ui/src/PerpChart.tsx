@@ -10,6 +10,7 @@ import { CHART_TYPES, type ChartType } from "./chartTools";
 import { useTheme } from "./theme";
 import type { Candle, Depth, Trade } from "./types";
 import { PERP_COINS, PERP_INTERVALS, fetchOlderPerpCandles, fetchPerpCandles, fetchPerpDepth, fetchPerpTickers, fetchPerpTrades, type PerpTicker } from "./perp";
+import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 
 const fmt = (v: number | null, d = 2) => (v === null || !Number.isFinite(v) ? "-" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const usd = (v: number | null) => (v === null ? "-" : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}K`);
@@ -24,6 +25,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
   const [trades, setTrades] = useState<Trade[]>([]);
   const [tradeNote, setTradeNote] = useState<string | null>(null);
   const [tapeWindow, setTapeWindow] = useState(0);
+  const [tapeStatus, setTapeStatus] = useState<TapeStatus>({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: null });
   const [depth, setDepth] = useState<Depth | null>(null);
   const [depthVenue, setDepthVenue] = useState("");
   const [depthErrors, setDepthErrors] = useState<string[]>([]);
@@ -53,20 +55,32 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
     return () => { dead = true; window.clearInterval(t); };
   }, [coin, interval]);
 
-  // Trade tape: the source of the measured footprint, delta and big prints.
+  // Live trade tape: seeded from the newest REST prints, then grown by the venue's public trade websocket for as
+  // long as this tab is open. The panel states the window the buffer actually holds.
   useEffect(() => {
     let dead = false;
-    const load = () => {
-      fetchPerpTrades(coin).then((r) => {
-        if (dead) return;
-        setTrades(r.trades);
-        setTapeWindow(r.windowMs);
-        setTradeNote(r.errors.length ? `Tape: ${r.errors.join(", ")}` : r.trades.length ? null : "the venue returned no prints");
-      }).catch((e) => !dead && setTradeNote(String(e.message ?? e)));
+    const buffer: Trade[] = [];
+    const push = (batch: Trade[]) => {
+      const merged = mergePrints(buffer.slice(), batch);
+      buffer.length = 0;
+      for (const t of merged) buffer.push(t);
+      if (dead) return;
+      setTrades(merged);
+      setTapeWindow(spanMs(merged));
     };
-    load();
-    const t = window.setInterval(load, 60_000);
-    return () => { dead = true; window.clearInterval(t); };
+    setTrades([]); setTapeWindow(0); setTradeNote(null);
+    setTapeStatus({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
+    let handle: { close: () => void } | null = null;
+    void (async () => {
+      const ctVal = await fetchCtVal(coin);
+      if (dead) return;
+      const seed = await fetchPerpTrades(coin).catch(() => ({ trades: [], windowMs: 0, errors: [] as string[] }));
+      if (dead) return;
+      if (seed.trades.length) push(seed.trades);
+      if (seed.errors.length) setTradeNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
+      handle = openPerpTape(coin, ctVal, push, (st: TapeStatus) => { if (!dead) setTapeStatus(st); });
+    })();
+    return () => { dead = true; handle?.close(); };
   }, [coin]);
 
   // Book and watchlist.
@@ -114,7 +128,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       <div className="toolbar" style={{ flexWrap: "wrap" }}>
         <b className="small">Perp chart</b>
         {PERP_INTERVALS.map((i) => <button key={i} className={i === interval ? "active" : ""} onClick={() => setInterval(i)}>{i}</button>)}
-        <span className="dim small">{coin}USDT perp, {candleVenue || "no venue"} candles, {trades.length} prints on the tape{tapeWindow ? ` covering the last ${tapeWindow >= 60_000 ? `${Math.round(tapeWindow / 60_000)}m` : `${Math.round(tapeWindow / 1000)}s`}` : ""}</span>
+        <span className="dim small">{coin}USDT perp, {candleVenue || "no venue"} candles, {trades.length} prints on the tape{tapeWindow ? ` covering the last ${tapeWindow >= 3_600_000 ? `${(tapeWindow / 3_600_000).toFixed(1)}h` : tapeWindow >= 60_000 ? `${Math.round(tapeWindow / 60_000)}m` : `${Math.round(tapeWindow / 1000)}s`}` : ""}, ${tapeStatus.connected ? "live stream" : tapeStatus.note ?? "connecting"}</span>
       </div>
 
       <div className="toolbar" style={{ flexWrap: "wrap" }}>
@@ -211,4 +225,4 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       </div>
     </div>
   );
-}
+                                         }
