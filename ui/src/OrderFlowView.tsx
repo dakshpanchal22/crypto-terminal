@@ -19,6 +19,17 @@ const hm = (t: number) => new Date(toMs(t)).toLocaleTimeString("en-GB", { hour: 
 const px = (v: number) => (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
 // Small prints are common on a perp tape, so anything under 1 keeps enough digits to stay non-zero.
 const qty = (v: number) => (!Number.isFinite(v) ? "-" : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v >= 0.01 ? v.toFixed(3) : v.toFixed(5));
+// Footprint cells can hold sizes far below a thousandth of a coin, so this keeps significant
+// digits rather than a fixed number of decimals: a size that exists never prints as all zeros.
+const sizeOf = (v: number) => {
+  if (!Number.isFinite(v) || v <= 0) return "0";
+  if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
+  if (v >= 10) return v.toFixed(0);
+  if (v >= 1) return v.toFixed(1);
+  if (v >= 0.01) return v.toFixed(3);
+  if (v >= 0.001) return v.toFixed(4);
+  return v.toPrecision(2);
+};
 
 interface GridCell { buy: number; sell: number }
 
@@ -171,7 +182,7 @@ export function OrderFlowView() {
         {!grid && <div className="dim">Waiting for prints. The ladder fills as the tape covers bars.</div>}
         {grid && (<>
           <p className="dim small">
-            {grid.times.length} bars of {interval}, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are 3x imbalances: one side traded at least three times the other inside that band.
+            {grid.times.length} bars of {interval}, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are 3x imbalances: one side traded at least three times the other inside that band, and the heavier side is also at least 1% of that bar's busiest cell, so a cell of rounding dust is not flagged.
           </p>
           <div className="of-wrap">
             <table className="of-grid">
@@ -185,10 +196,12 @@ export function OrderFlowView() {
                     <tr key={row.lo}>
                       <td className="of-px">{px(row.lo)}</td>
                       {grid.cells[rIdx].map((cell, b) => {
-                        const imbSide = cell.buy > 0 && cell.buy >= cell.sell * 3 ? "ask" : cell.sell > 0 && cell.sell >= cell.buy * 3 ? "bid" : null;
+                        const barMax = Math.max(...grid.cells[rIdx].map((c) => Math.max(c.buy, c.sell)));
+                        const floor = barMax * 0.01; // ignore rounding dust, the same rule the flag list uses
+                        const imbSide = cell.buy > 0 && cell.buy >= cell.sell * 3 && cell.buy >= floor ? "ask" : cell.sell > 0 && cell.sell >= cell.buy * 3 && cell.sell >= floor ? "bid" : null;
                         return (
-                          <td key={b} className={"of-cell" + (imbSide ? ` of-imb of-${imbSide}` : "")} title={`${px(row.lo)} to ${px(row.hi)} at ${hm(grid.times[b])}: sell ${qty(cell.sell)}, buy ${qty(cell.buy)}`}>
-                            {cell.sell > 0 || cell.buy > 0 ? <><span className="of-sell">{qty(cell.sell)}</span><span className="of-x">x</span><span className="of-buy">{qty(cell.buy)}</span></> : ""}
+                          <td key={b} className={"of-cell" + (imbSide ? ` of-imb of-${imbSide}` : "")} title={`${px(row.lo)} to ${px(row.hi)} at ${hm(grid.times[b])}: sell ${sizeOf(cell.sell)}, buy ${sizeOf(cell.buy)}`}>
+                            {cell.sell > 0 || cell.buy > 0 ? <><span className="of-sell">{sizeOf(cell.sell)}</span><span className="of-x">x</span><span className="of-buy">{sizeOf(cell.buy)}</span></> : ""}
                           </td>
                         );
                       })}
