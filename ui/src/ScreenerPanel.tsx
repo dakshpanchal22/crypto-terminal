@@ -42,7 +42,7 @@ export function ScreenerPanel() {
         {FLOORS.map(([n], i) => <button key={n} className={i === floor ? "active" : ""} onClick={() => setFloor(i)}>{n}</button>)}
       </div>
       {err && <p className="small warn">Could not load OKX tickers: {err}</p>}
-      {!rows && !err && <p className="dim">Loading...</p>}
+      {!rows && !err && <p className="dim">reading venue tickers...</p>}
       {rows && view === "table" && (
         <>
           <div className="toolbar screener-presets">
