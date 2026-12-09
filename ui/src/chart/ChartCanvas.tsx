@@ -64,6 +64,7 @@ export function ChartCanvas(p: Props) {
   const [label, setLabel] = useState("Note");
   const measureRef = useRef<{ a: Pt; b: Pt } | null>(null);
   const drag = useRef<{ x: number; right: number; moved: boolean } | null>(null);
+  const edit = useRef<{ id: string; mode: "a" | "b" | "c" | "move"; x: number; y: number; orig: Drawing; changed: boolean } | null>(null);
 
   const [vh, setVh] = useState(typeof window === "undefined" ? 900 : window.innerHeight);
   useEffect(() => { const f = () => setVh(window.innerHeight); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
@@ -244,7 +245,7 @@ export function ChartCanvas(p: Props) {
       const ray = (P: { x: number; y: number }, Q: { x: number; y: number }) => { const e = extendTo(P.x, P.y, Q.x, Q.y, Q.x >= P.x ? far : -40); if (e) line(P.x, P.y, e[0], e[1]); else line(P.x, P.y, Q.x, Q.y); };
       const renderD = (d: Drawing, sel: boolean) => {
         const A = toXY(d.a), B = toXY(d.b), C = d.c ? toXY(d.c) : B;
-        g.strokeStyle = d.color; g.fillStyle = d.color; g.lineWidth = sel ? 2.5 : 1.5; g.setLineDash([]); g.textAlign = "left";
+        g.strokeStyle = d.color; g.fillStyle = d.color; g.lineWidth = (d.w ?? 1.5) + (sel ? 1 : 0); g.setLineDash(d.dash ? [6, 4] : []); g.textAlign = "left";
         if (d.kind === "hline") { line(0, A.y, plotW, A.y); tag(g, plotW, A.y, fmtPrice(d.a.p), d.color, col.bg); }
         else if (d.kind === "trend") { line(A.x, A.y, B.x, B.y); }
         else if (d.kind === "alert") {
@@ -431,6 +432,19 @@ export function ChartCanvas(p: Props) {
       if (need === 3) addDrawing(tool as DrawKind, pending.current, mid.current as Pt, a); else addDrawing(tool as DrawKind, pending.current, a);
       pending.current = null; mid.current = null; setTool(null); return;
     }
+    if (!tool && !model.cmp && m.y < MAIN_H) {
+      const sc1 = mainScaleNow();
+      if (sc1) {
+        const px = (q: Pt) => ({ x: xOf(timeToIndex(times, q.t, step)), y: sc1.y(q.p) });
+        const sd = drawings.find((d) => d.id === selected);
+        if (sd) {
+          const pts3: ["a" | "b" | "c", Pt][] = [["a", sd.a]]; if (POINTS[sd.kind] >= 2) pts3.push(["b", sd.b]); if (sd.c) pts3.push(["c", sd.c]);
+          for (const [k, q] of pts3) { const P = px(q); if (Math.hypot(P.x - m.x, P.y - m.y) <= 9) { edit.current = { id: sd.id, mode: k, x: m.x, y: m.y, orig: sd, changed: false }; return; } }
+        }
+        const hid = hit(m.x, m.y);
+        if (hid) { const od = drawings.find((d) => d.id === hid); if (od) { setSelected(hid); edit.current = { id: hid, mode: "move", x: m.x, y: m.y, orig: od, changed: false }; return; } }
+      }
+    }
     drag.current = { x: m.x, right: view.current.right, moved: false };
   };
   const onMove = (e: React.PointerEvent) => {
@@ -439,12 +453,31 @@ export function ChartCanvas(p: Props) {
     if (pts.current.has(e.pointerId)) pts.current.set(e.pointerId, m);
     if (pinch.current && pts.current.size >= 2) { const [p1, p2] = [...pts.current.values()]; const dd = Math.hypot(p1.x - p2.x, p1.y - p2.y); view.current.spacing = Math.max(MIN_SP, Math.min(MAX_SP, pinch.current.sp0 * (dd / pinch.current.d0))); clampView(); request(); return; }
     if (axisDrag.current) { pz.current.zoom = Math.max(0.1, Math.min(10, axisDrag.current.zoom * Math.exp((m.y - axisDrag.current.y) / 150))); setManualPx(true); request(); return; }
+    const ed = edit.current;
+    if (ed) {
+      const sc2 = mainScaleNow();
+      if (sc2) {
+        const dx = m.x - ed.x, dy = m.y - ed.y, o = ed.orig;
+        const mv = (q: Pt): Pt => { const X = xOf(timeToIndex(times, q.t, step)) + dx, Y = sc2.y(q.p) + dy; return { t: Math.round(indexToTime(times, idxAt(X), step)), p: sc2.p(Y) }; };
+        const single = POINTS[o.kind] === 1;
+        let nd: Drawing = o;
+        if (ed.mode === "move") nd = { ...o, a: mv(o.a), b: single ? mv(o.a) : mv(o.b), ...(o.c ? { c: mv(o.c) } : {}) };
+        else if (ed.mode === "a") nd = { ...o, a: mv(o.a), ...(single ? { b: mv(o.a) } : {}) };
+        else if (ed.mode === "b") nd = { ...o, b: mv(o.b) };
+        else nd = { ...o, c: mv(o.c as Pt) };
+        if (Math.abs(dx) + Math.abs(dy) > 2) ed.changed = true;
+        if (ed.changed) setDrawings((cur) => cur.map((d) => (d.id === ed.id ? nd : d)));
+      }
+      request(); return;
+    }
     const d = drag.current;
     if (d) { const dx = m.x - d.x; if (Math.abs(dx) > 2) d.moved = true; view.current.right = d.right - dx / view.current.spacing; clampView(); }
     request();
   };
   const onUp = (e: React.PointerEvent) => {
     pts.current.delete(e.pointerId); if (pts.current.size < 2) pinch.current = null; axisDrag.current = null;
+    const ed = edit.current; edit.current = null;
+    if (ed) { if (ed.changed) setDrawings((cur) => { saveDrawings(symbol, cur); return cur; }); return; }
     const d = drag.current; drag.current = null;
     if (d && !d.moved) { const m = pos(e); setSelected(hit(m.x, m.y)); }
   };
@@ -490,6 +523,10 @@ export function ChartCanvas(p: Props) {
       <div className="toolbar chartbar">
         {TOOLS.map((t) => <button key={t.label} className={tool === t.id ? "active" : ""} title={`${t.label} (${t.key})`} onClick={() => { setTool(t.id); pending.current = null; mid.current = null; measureRef.current = null; request(); }}>{t.label}</button>)}
         {tool === "text" && <input aria-label="Text label" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} style={{ width: 120 }} />}
+        {selected && (() => { const sd = drawings.find((d) => d.id === selected); if (!sd) return null; const upd = (patch: Partial<Drawing>) => { const next = drawings.map((d) => (d.id === selected ? { ...d, ...patch } : d)); setDrawings(next); saveDrawings(symbol, next); request(); };
+          return (<span className="drawstyle">{DRAW_COLORS.map((c) => <button key={c} title={`Colour ${c}`} aria-label={`Colour ${c}`} onClick={() => upd({ color: c })} style={{ width: 18, height: 18, padding: 0, background: c, border: sd.color === c ? "2px solid #fff" : "1px solid #555" }} />)}
+            <select aria-label="Line width" value={sd.w ?? 1.5} onChange={(e) => upd({ w: Number(e.target.value) })}>{[1, 1.5, 2, 3, 4].map((w) => <option key={w} value={w}>{w}px</option>)}</select>
+            <label className="small"><input type="checkbox" checked={!!sd.dash} onChange={(e) => upd({ dash: e.target.checked })} /> dashed</label></span>); })()}
         <button disabled={!selected} onClick={delSelected} title="Delete selected drawing (Del)">Delete</button>
         <button disabled={drawings.length === 0} onClick={clearAll}>Clear all</button>
         <span className="dim small">|</span>
