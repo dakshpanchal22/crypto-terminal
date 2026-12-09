@@ -266,3 +266,59 @@ describe("real footprint from the tape", () => {
     expect(realFootprint([tr(99, 1, T0 + 1000)], bars, 0, 8).bars).toBe(0);
   });
 });
+
+import { tapeProfile, cumulativeDelta, bigPrints, realFootprint as rfp } from "./realfootprint";
+import type { Candle as C3, Trade as T3 } from "../types";
+describe("tape profile, delta and big prints", () => {
+  const t = (price: number, qty: number, time: number, isSell = false): T3 => ({ id: time, price, qty, time, isSell });
+  const many = (n: number, price: number, qty: number, from: number, isSell = false): T3[] =>
+    Array.from({ length: n }, (_, i) => t(price, qty, from + i * 10, isSell));
+
+  it("measures the profile from prints, with the buy side split out", () => {
+    const trades = [...many(30, 100, 1, 1000), ...many(10, 105, 2, 1000, true)];
+    const p = tapeProfile(trades, 0, 10_000, 10);
+    expect(p).not.toBeNull();
+    expect(p!.prints).toBe(40);
+    expect(p!.volume).toBe(30 + 20);
+    expect(p!.lo).toBe(100);
+    expect(p!.hi).toBe(105);
+    expect(p!.total[0]).toBe(30);          // 100 sits in the lowest of ten rows over 100..105
+    expect(p!.up[0]).toBe(30);             // all buys
+    expect(p!.up[9]).toBe(0);              // the 105 prints were sellers
+    expect(p!.total[9]).toBe(20);
+  });
+
+  it("refuses to call a thin tape a profile", () => {
+    expect(tapeProfile([t(100, 1, 1000)], 0, 10_000)).toBeNull();
+    expect(tapeProfile(null, 0, 10_000)).toBeNull();
+    expect(tapeProfile(many(30, 100, 1, 1000), 0, 500)).toBeNull(); // outside the window
+  });
+
+  it("accumulates delta over covered bars only", () => {
+    const T0 = 1700000000000;
+    const bars: C3[] = [
+      { time: T0, open: 100, high: 102, low: 98, close: 101, volume: 10 },
+      { time: T0 + 60000, open: 101, high: 103, low: 100, close: 102, volume: 8 },
+    ];
+    const fp = rfp([t(101, 5, T0 + 1000), t(100, 2, T0 + 2000, true), t(102, 4, T0 + 61000)], bars, 60, 8);
+    const cd = cumulativeDelta(fp);
+    expect(cd).toHaveLength(2);
+    expect(cd[0].value).toBe(3);           // +5 bought, -2 sold
+    expect(cd[1].value).toBe(7);           // +4 more bought
+    expect(cd[0].time).toBe(T0);
+  });
+
+  it("picks only the largest prints", () => {
+    const trades = [...many(60, 100, 1, 1000), t(101, 50, 5000), t(99, 40, 6000, true)];
+    const big = bigPrints(trades, 0, 10_000, 10);
+    expect(big).toHaveLength(1);           // the 99th percentile of 62 prints is the single largest
+    expect(big[0].qty).toBe(50);
+    expect(big[0].isSell).toBe(false);
+    // when most prints are the same size the percentile cut is weak, so the cap and the size sort do the work
+    const mixed = bigPrints([...many(300, 100, 1, 1000), t(99, 40, 6000, true)], 0, 20_000, 10);
+    expect(mixed).toHaveLength(10);
+    expect(mixed[0].qty).toBe(40);
+    expect(mixed[0].isSell).toBe(true);
+    expect(bigPrints(many(10, 100, 1, 1000), 0, 10_000)).toHaveLength(0); // too few prints to judge size
+  });
+});
