@@ -682,7 +682,7 @@ export function ChartCanvas(p: Props) {
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
         onPointerLeave={() => { mouse.current = null; if (p.syncId) syncBus.dispatchEvent(new CustomEvent<SyncMsg>("sync", { detail: { src: me.current, group: p.syncId, t: null } })); request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
       <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, Y ray, A arrow, H h-line, C channel, P pitchfork, F fib, E fib ext, B box, R range, X text, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Esc cancel. Drawings are saved in this browser only.</div>
-      {ind.vpsetups && <VpPanel data={vpData ?? { levels: new Map(), ranges: new Map(), trades: [], all: { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, byKind: { "va-reject": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, "va-retest": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, "lvn-reject": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 } }, days: 0 }} candlesN={candles.length} lastClose={candles.length ? candles[candles.length - 1].close : 0} lastTime={candles.length ? candles[candles.length - 1].time : 0} intraday={intraday} interval={interval} />}
+      {ind.vpsetups && <VpPanel data={vpData ?? { levels: new Map(), ranges: new Map(), trades: [], all: { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, byKind: { "va-reject": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, "va-retest": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, "lvn-reject": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 } }, days: 0 }} candlesN={candles.length} lastClose={candles.length ? candles[candles.length - 1].close : 0} lastTime={candles.length ? candles[candles.length - 1].time : 0} intraday={intraday} interval={interval} atrVal={candles.length > 15 ? atr(candles, 14) : 0} />}
     </div>
   );
 }
@@ -706,4 +706,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                            }
+}
