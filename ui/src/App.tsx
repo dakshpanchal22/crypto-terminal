@@ -3,6 +3,7 @@ import { LiquidationsPanel } from "./LiquidationsPanel";
 import { SpotPanel } from "./SpotPanel";
 import { RiskPanel } from "./RiskPanel";
 import { NewsPanel } from "./NewsPanel";
+import { ForwardRead } from "./ForwardRead";
 import { ScreenerPanel } from "./ScreenerPanel";
 import { AlertContext } from "./alerts";
 import { AlertsPanel } from "./AlertsPanel";
@@ -178,6 +179,7 @@ export default function App() {
           {panels.liquidations && <LiquidationsPanel symbol={symbol} />}
           {panels.spot && <SpotPanel symbol={symbol} />}
           {panels.news && <NewsPanel symbol={symbol} />}
+          {panels.forward && <ForwardRead />}
           {panels.screener && <ScreenerPanel />}
           {panels.risk && <RiskPanel symbol={symbol} price={live.lastPrice ?? 0} prices={Object.fromEntries([...Object.entries(live.tickers).map(([k, t]) => [k, Number(t.c)]), ...(live.lastPrice ? [[symbol, live.lastPrice]] : [])])} />}
         </div>
