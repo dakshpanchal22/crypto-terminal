@@ -79,7 +79,7 @@ export function BookHeatmap({ coin }: { coin: string }) {
       {!heat && <p className="dim">Waiting for the first order book read{fails > 0 ? ` (the venues refused ${fails} time${fails === 1 ? "" : "s"}; Bitget then OKX are tried)` : "..."}</p>}
       {heat && (
         <>
-          <svg viewBox={`0 0 ${W} ${H + 18}`} className="heatmap" style={{ width: "100%", height: "auto" }} role="img" aria-label="resting order book size by price band over time">
+          <svg viewBox={`0 0 ${W + 58} ${H + 18}`} className="heatmap" style={{ width: "100%", height: "auto" }} role="img" aria-label="resting order book size by price band over time">
             {heat.cols.map((c, x) =>
               heat.rows.map((r, y) => {
                 const b = c.bid[y];
@@ -110,8 +110,17 @@ export function BookHeatmap({ coin }: { coin: string }) {
               const row = heat.rows.length - 1 - i;
               return <line key={w.lo} x1={0} x2={W} y1={row * cellH} y2={row * cellH} stroke="var(--amber, #f0a63c)" strokeDasharray="3 3" strokeWidth="0.8" />;
             })}
+            {heat.rows.map((r, i) => {
+              if (i % 6 !== 0) return null;
+              const row = heat.rows.length - 1 - i;
+              return (
+                <text key={r.lo} x={W + 4} y={row * cellH + cellH / 2 + 3} fontSize="9" fill="#7a8794">
+                  {px(r.lo)}
+                </text>
+              );
+            })}
             <text x={2} y={H + 14} fontSize="9" fill="#7a8794">{snaps.length} reads over {span(windowMs)}</text>
-            <text x={W - 2} y={H + 14} fontSize="9" fill="#7a8794" textAnchor="end">{px(heat.high)} top / {px(heat.low)} bottom, band {px(heat.step)}</text>
+            <text x={W - 2} y={H + 14} fontSize="9" fill="#7a8794" textAnchor="end">band {px(heat.step)} of price, {px(heat.low)} to {px(heat.high)}</text>
           </svg>
           <div className="small">
             {mid !== null && <>Mid {px(mid)}. </>}
