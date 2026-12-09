@@ -3,7 +3,7 @@
 // overlays, volume, volume profile, RSI and MACD panes, drawing tools, and older history loaded on scroll-back.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Candle } from "../types";
+import type { Candle, Trade } from "../types";
 import { bollinger, ema, macd, rsi, sma } from "../indicators";
 import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
@@ -14,6 +14,7 @@ import { atr, footprintBins, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTim
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, sessionLevels, candlePatterns, stochastic, supertrend } from "./indicators2";
+import { realFootprint, tapeCoverage } from "./realfootprint";
 import { DRAW_COLORS, POINTS, crossedLine, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
@@ -22,7 +23,7 @@ type Props = {
   compare: Candle[] | null; compareSymbol: string | null;
   extraCompare?: { symbol: string; candles: Candle[] }[];
   reachedStart: boolean; loadingOlder: boolean; onNeedOlder: () => void;
-  compact?: boolean; syncId?: string;
+  compact?: boolean; syncId?: string; trades?: Trade[];
 };
 const syncBus = new EventTarget();
 type SyncMsg = { src: string; t: number | null; group: string };
@@ -46,6 +47,9 @@ export function ChartCanvas(p: Props) {
     return allCandles.slice(0, lo);
   }, [allCandles, replayT]);
   const step = INTERVAL_SECONDS[interval] ?? 60;
+  // Real trade prints for the bars the tape actually reaches. Empty unless the footprint view is on.
+  const real = useMemo(() => (chartType === "footprint" ? realFootprint(p.trades, allCandles, step, 8) : null), [chartType, p.trades, allCandles, step]);
+  const realCoverage = tapeCoverage(real);
   const comparing = !!(compare && compare.length > 0);
   const wrap = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
@@ -265,14 +269,15 @@ export function ChartCanvas(p: Props) {
         let fpMax = 0;
         if (chartType === "footprint") {
           const tot: number[] = [];
-          for (let i = Math.max(0, lo); i <= hi; i++) { const f = footprintBins(S[i], 8); for (let j = 0; j < 8; j++) tot.push(f.buy[j] + f.sell[j]); }
+          for (let i = Math.max(0, lo); i <= hi; i++) { const f = real?.cells.get(S[i].time) ?? footprintBins(S[i], 8); for (let j = 0; j < 8; j++) tot.push(f.buy[j] + f.sell[j]); }
           tot.sort((a, b) => a - b); fpMax = tot[Math.floor(tot.length * 0.9)] || 0; // 90th percentile, so a few huge bars do not flatten every other cell
         }
         for (let i = Math.max(0, lo); i <= hi; i++) {
           const k = S[i], x = Math.round(xOf(i)), up = k.close >= k.open, c = up ? col.up : col.down;
           g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
           if (chartType === "footprint") {
-            const fp = footprintBins(k, 8), bh2 = (k.high - k.low) / 8, half = Math.max(2, bw / 2);
+            const rc = real?.cells.get(k.time);
+            const fp = rc ?? footprintBins(k, 8), bh2 = (k.high - k.low) / 8, half = Math.max(2, bw / 2);
             g.fillStyle = col.up + "cc"; g.strokeStyle = col.up;
             if (bw < 9) { g.fillRect(x - 1, sc.y(k.high), 2, Math.max(1, sc.y(k.low) - sc.y(k.high))); continue; }
             for (let j = 0; j < 8; j++) {
@@ -280,6 +285,7 @@ export function ChartCanvas(p: Props) {
               g.fillStyle = col.up + "bb"; g.fillRect(x - 0.5, yT, Math.min(half, Math.max(0.5, fp.buy[j] * sc2)), hgt);
               g.fillStyle = col.down + "bb"; const ws2 = Math.min(half, Math.max(0.5, fp.sell[j] * sc2)); g.fillRect(x + 0.5 - ws2, yT, ws2, hgt);
             }
+            if (rc) { g.strokeStyle = col.text + "33"; g.strokeRect(x - half - 0.5, sc.y(k.high), half * 2 + 1, Math.max(1, sc.y(k.low) - sc.y(k.high))); }
             const yc = sc.y(k.close); g.strokeStyle = up ? col.up : col.down; g.lineWidth = 1; g.beginPath(); g.moveTo(x - 2, yc); g.lineTo(x + 2, yc); g.stroke();
             continue;
           }
@@ -714,7 +720,7 @@ export function ChartCanvas(p: Props) {
         </span></details>
         <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : chartType === "kagi" ? "lines" : chartType === "footprint" ? "footprint bars" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
-      {chartType === "footprint" && !comparing && <div className="small dim chartnote">Footprint view: each candle's volume is split into buy and sell from where it closed inside its range, then spread over 8 price rows. That is a model built from candle data, not real bid/ask or order flow. Green is the buy side (right), red the sell side (left); the tick is the close. Zoom in for wider cells.</div>}
+      {chartType === "footprint" && !comparing && <div className="small dim chartnote">Footprint view: {real && real.bars > 0 ? `bars outlined in grey are real trade prints from the live tape: ${real.bars} bar${real.bars === 1 ? "" : "s"} covered, ${real.trades.toLocaleString()} trades${realCoverage === null ? "" : `, ${Math.round(realCoverage * 100)}% of those bars' volume`}. Every other bar is a model: its volume split by where the candle closed inside its range. The tape only starts when this page was opened, so older bars cannot be real.` : "each candle's volume is split into buy and sell from where it closed inside its range, then spread over 8 price rows. That is a model built from candle data, not real bid/ask or order flow; the live tape has not covered a bar yet (it starts when the page opens, so a bar has to close first)."} Green is the buy side (right), red the sell side (left); the tick is the close. Zoom in for wider cells.</div>}
       {ind.patterns && !comparing && <div className="small dim chartnote">Pattern labels are plain rules on one or two candles (doji, hammer, shooting star, bullish and bearish engulfing). They mark candle shapes on the loaded candles, not a statistical edge, and nothing is fitted or tuned to this symbol.</div>}
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {[p.compareSymbol, ...(p.extraCompare ?? []).map((e) => e.symbol)].filter(Boolean).join(", ")} as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
       {firedMsgs.length > 0 && <div className="warn small" role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><b>ALERT</b><span>{firedMsgs.join(" | ")}</span><button onClick={() => setFiredMsgs([])}>Dismiss</button></div>}
@@ -746,4 +752,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+                                                   }
