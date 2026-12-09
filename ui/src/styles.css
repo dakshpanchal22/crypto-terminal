@@ -166,8 +166,9 @@ footer { background: #000; border-top: 1px solid var(--line-2); color: var(--dim
    so nothing is lost; below 1100px the nav wraps deliberately rather than squeezing labels to nothing. */
 @media (min-width: 1100px) {
   .mainnav { flex-wrap: nowrap; gap: 2px; }
-  .mainnav a { padding: 5px 9px; letter-spacing: .5px; }
+  .mainnav a { padding: 5px 7px; letter-spacing: .3px; font-size: 10px; white-space: nowrap; }
   .mainnav .navnote { display: none; }
+  .mainnav .themebtn, .mainnav .navstatus { white-space: nowrap; }
 }
 .navnote { margin-left: 14px; }
 .navstatus { margin-left: auto; }
