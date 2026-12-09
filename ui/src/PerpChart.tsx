@@ -23,6 +23,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
   const [errors, setErrors] = useState<string[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [tradeNote, setTradeNote] = useState<string | null>(null);
+  const [tapeWindow, setTapeWindow] = useState(0);
   const [depth, setDepth] = useState<Depth | null>(null);
   const [depthVenue, setDepthVenue] = useState("");
   const [depthErrors, setDepthErrors] = useState<string[]>([]);
@@ -56,9 +57,10 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
   useEffect(() => {
     let dead = false;
     const load = () => {
-      fetchPerpTrades(coin, 12).then((r) => {
+      fetchPerpTrades(coin).then((r) => {
         if (dead) return;
         setTrades(r.trades);
+        setTapeWindow(r.windowMs);
         setTradeNote(r.errors.length ? `Tape: ${r.errors.join(", ")}` : r.trades.length ? null : "the venue returned no prints");
       }).catch((e) => !dead && setTradeNote(String(e.message ?? e)));
     };
@@ -112,7 +114,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       <div className="toolbar" style={{ flexWrap: "wrap" }}>
         <b className="small">Perp chart</b>
         {PERP_INTERVALS.map((i) => <button key={i} className={i === interval ? "active" : ""} onClick={() => setInterval(i)}>{i}</button>)}
-        <span className="dim small">{coin}USDT perp, {candleVenue || "no venue"} candles, {trades.length} prints on the tape</span>
+        <span className="dim small">{coin}USDT perp, {candleVenue || "no venue"} candles, {trades.length} prints on the tape{tapeWindow ? ` covering the last ${tapeWindow >= 60_000 ? `${Math.round(tapeWindow / 60_000)}m` : `${Math.round(tapeWindow / 1000)}s`}` : ""}</span>
       </div>
 
       <div className="toolbar" style={{ flexWrap: "wrap" }}>
@@ -165,7 +167,13 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
               <span className={t.changePct === null ? "dim" : t.changePct >= 0 ? "up" : "down"}>{t.changePct === null ? "-" : `${t.changePct >= 0 ? "+" : ""}${t.changePct.toFixed(2)}%`}</span>
             </button>
           ))}
-          <div className="dim" style={{ fontSize: 11 }}>{self && self.volumeUsd !== null ? `24h turnover ${usd(self.volumeUsd)} on ${self.venue}` : "24h turnover not published for this pair"}</div>
+          <div className="dim" style={{ fontSize: 11 }}>
+            {self && self.volumeUsd !== null
+              ? self.volumeCoin !== null
+                ? `24h turnover ${usd(self.volumeUsd)} (${Math.round(self.volumeCoin).toLocaleString("en-US")} ${self.coin} at last price, ${self.venue} reports the volume in coin)`
+                : `24h turnover ${usd(self.volumeUsd)}, USDT turnover as ${self.venue} reports it`
+              : "24h turnover not published for this pair"}
+          </div>
 
           <div style={{ borderTop: "1px solid #2a2a2a", paddingTop: 6 }}>
             <b>Perp book</b> <span className="dim" style={{ fontSize: 11 }}>{depthVenue ? `${depthVenue}, top 24 levels` : "unavailable"}</span>
