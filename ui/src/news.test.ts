@@ -1,64 +1,67 @@
 import { describe, expect, it } from "vitest";
-import { ago, baseOf, Headline, mentions, merge, parseRss2Json, parseUtc } from "./news";
+import { ago, assetsIn, baseOf, matchSymbol, parseNewsPayload, type NewsItem } from "./news";
 
-const h = (title: string, time: number, link = "https://x.com/" + title): Headline => ({ source: "S", title, link, time });
+const item = (over: Partial<NewsItem> = {}): NewsItem => ({
+  id: "https://a.com/1", source: "Decrypt", title: "Bitcoin tests $50K", link: "https://a.com/1",
+  published: 1_000, summary: "", author: "", image: null, assets: ["BTC"], ...over,
+});
 
-describe("parse", () => {
-  it("treats rss2json dates as UTC", () => {
-    expect(parseUtc("2026-12-08 11:59:29")).toBe(Date.UTC(2026, 11, 8, 11, 59, 29));
-    expect(parseUtc("nonsense")).toBeNaN();
+describe("asset detection", () => {
+  it("finds tickers by name and by symbol, in order of first mention", () => {
+    expect(assetsIn("Ethereum leads while Bitcoin lags")).toEqual(["ETH", "BTC"]);
+    expect(assetsIn("SOL and solana again, then ETH")).toEqual(["SOL", "ETH"]);
   });
-  it("parses items and drops bad ones", () => {
-    const j = {
-      status: "ok",
-      items: [
-        { title: " Good ", link: "https://a.com/1", pubDate: "2026-12-08 10:00:00" },
-        { title: "", link: "https://a.com/2", pubDate: "2026-12-08 10:00:00" },
-        { title: "Bad link", link: "javascript:alert(1)", pubDate: "2026-12-08 10:00:00" },
-        { title: "Bad date", link: "https://a.com/3", pubDate: "x" },
-      ],
-    };
-    const r = parseRss2Json("CoinDesk", j);
-    expect(r).toHaveLength(1);
-    expect(r[0].title).toBe("Good");
-    expect(r[0].source).toBe("CoinDesk");
+  it("does not invent a ticker from an ordinary word", () => {
+    expect(assetsIn("Solana validators vote on a new proposal")).toEqual(["SOL"]);
+    expect(assetsIn("The solution is a link to the near future")).toEqual([]);
+    expect(assetsIn("")).toEqual([]);
   });
-  it("returns empty on error payloads", () => {
-    expect(parseRss2Json("X", { status: "error" })).toEqual([]);
-    expect(parseRss2Json("X", null)).toEqual([]);
+  it("matches a pair to an item", () => {
+    expect(baseOf("BTCUSDT")).toBe("BTC");
+    expect(baseOf("ethusd")).toBe("ETH");
+    expect(matchSymbol(item(), "BTCUSDT")).toBe(true);
+    expect(matchSymbol(item(), "ETHUSDT")).toBe(false);
   });
 });
 
-describe("filter and merge", () => {
-  it("matches coin names as whole words", () => {
-    expect(mentions("Bitcoin hits new high", "BTCUSDT")).toBe(true);
-    expect(mentions("Ether ETF inflows", "ETHUSDT")).toBe(true);
-    expect(mentions("A solution for fees", "SOLUSDT")).toBe(false);
-    expect(mentions("Solana outage", "SOLUSDT")).toBe(true);
-    expect(mentions("PEPE rallies", "PEPEUSDT")).toBe(true);
+describe("payload parsing", () => {
+  const payload = {
+    fetched: 1_700_000_000_000,
+    sources: [{ name: "Decrypt", ok: true, count: 38 }, { name: "CoinDesk", ok: false, count: 0, error: "http 429" }],
+    items: [
+      { title: " Bitcoin ETF buyers return ", link: "https://decrypt.co/1", source: "Decrypt", published: 1_700_000_000_000, summary: "Spot ETFs took in $632M.", author: "S", image: "https://img/1.png" },
+      { title: "", link: "https://x.com/2", published: 1 },
+      { title: "Bad link", link: "javascript:alert(1)", published: 1 },
+      { title: "Bad date", link: "https://x.com/3", published: "nope" },
+      { title: "No image", link: "https://x.com/4", published: 5, image: "javascript:alert(1)" },
+    ],
+  };
+  it("keeps good rows and drops junk", () => {
+    const p = parseNewsPayload(payload);
+    expect(p.items.map((i) => i.title)).toEqual(["Bitcoin ETF buyers return", "No image"]);
+    expect(p.items[0].assets).toEqual(["BTC"]);
+    expect(p.items[1].image).toBeNull();
+    expect(p.items[0].image).toBe("https://img/1.png");
   });
-  it("baseOf strips quote", () => expect(baseOf("ethusdt")).toBe("ETH"));
-  it("sorts newest first", () => {
-    const m = merge([[h("A", 1), h("B", 3)], [h("C", 2)]]);
-    expect(m.map((x) => x.title)).toEqual(["B", "C", "A"]);
+  it("reports which feeds answered and which did not", () => {
+    const p = parseNewsPayload(payload);
+    expect(p.sources.find((s) => s.name === "CoinDesk")?.ok).toBe(false);
+    expect(p.sources.find((s) => s.name === "CoinDesk")?.error).toBe("http 429");
+    expect(p.fetched).toBe(1_700_000_000_000);
   });
-  it("removes repeats by link", () => {
-    const m = merge([[h("One", 2, "https://l1")], [h("Two", 3, "https://l1")]]);
-    expect(m.map((x) => x.title)).toEqual(["Two"]);
-  });
-  it("removes repeats by title, case-insensitive", () => {
-    const m = merge([[h("Same", 2, "https://l1")], [h("same", 1, "https://l2")]]);
-    expect(m.map((x) => x.title)).toEqual(["Same"]);
+  it("survives junk answers", () => {
+    expect(parseNewsPayload(null).items).toEqual([]);
+    expect(parseNewsPayload({ items: "x" }).items).toEqual([]);
+    expect(parseNewsPayload({ error: "news fetch failed" }).error).toBe("news fetch failed");
   });
 });
 
-describe("ago", () => {
-  const now = 10_000_000_000;
-  it("formats", () => {
-    expect(ago(now - 10_000, now)).toBe("just now");
-    expect(ago(now - 5 * 60000, now)).toBe("5m ago");
-    expect(ago(now - 3 * 3600000, now)).toBe("3h ago");
-    expect(ago(now - 72 * 3600000, now)).toBe("3d ago");
-    expect(ago(now + 5000, now)).toBe("just now");
+describe("time labels", () => {
+  it("reads naturally", () => {
+    const now = 1_700_000_000_000;
+    expect(ago(now - 30_000, now)).toBe("just now");
+    expect(ago(now - 5 * 60_000, now)).toBe("5m ago");
+    expect(ago(now - 3 * 3600_000, now)).toBe("3h ago");
+    expect(ago(now - 3 * 86400_000, now)).toBe("3d ago");
   });
 });
