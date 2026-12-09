@@ -95,3 +95,31 @@ export function parseBtcTx(t: any, addr?: string): BtcTx | null {
   return r;
 }
 export const parseBtcTxList = (j: any, addr: string): BtcTx[] => (Array.isArray(j) ? j.map((t) => parseBtcTx(t, addr)).filter((x): x is BtcTx => x !== null) : []);
+
+/** Newest Bitcoin block from mempool.space's recent-blocks list: height, when it was mined, how many transactions. */
+export interface BtcBlock { height: number; timestamp: number; txs: number; sizeMb: number }
+export function parseBtcBlocks(j: any): BtcBlock | null {
+  const b = Array.isArray(j) ? j[0] : null;
+  if (!b) return null;
+  const height = Number(b.height), timestamp = Number(b.timestamp), txs = Number(b.tx_count), size = Number(b.size);
+  if (!Number.isFinite(height) || height <= 0 || !Number.isFinite(timestamp)) return null;
+  return { height, timestamp, txs: Number.isFinite(txs) ? txs : 0, sizeMb: Number.isFinite(size) ? size / 1e6 : 0 };
+}
+
+/** Newest Ethereum block from Blockscout: height, when it was mined, transactions, and how full the block was. */
+export interface EthBlock { height: number; timestamp: number; txs: number; gasUsedPct: number | null }
+export function parseEthBlocks(j: any): EthBlock | null {
+  const b = j && Array.isArray(j.items) ? j.items[0] : null;
+  if (!b) return null;
+  const height = Number(b.height);
+  const ts = Date.parse(String(b.timestamp));
+  if (!Number.isFinite(height) || height <= 0 || !Number.isFinite(ts)) return null;
+  const txs = Number(b.transactions_count);
+  const used = Number(b.gas_used), limit = Number(b.gas_limit);
+  return {
+    height,
+    timestamp: Math.floor(ts / 1000),
+    txs: Number.isFinite(txs) ? txs : 0,
+    gasUsedPct: Number.isFinite(used) && Number.isFinite(limit) && limit > 0 ? (used / limit) * 100 : null,
+  };
+}
