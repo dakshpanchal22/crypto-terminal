@@ -79,7 +79,15 @@ const str = (x: unknown) => (typeof x === "string" ? x : "");
 /** Feed descriptions often carry promo text and a stray CDATA tail. Keep the sentence, drop the advert. */
 const PROMO = /\s*(Read the full story on|Read more|Subscribe|Sign up|Get The Catalyst|Follow us on|The post .* appeared first on)\b/i;
 export function cleanSummary(s: string): string {
-  let t = String(s ?? "").replace(/\]\]>/g, " ").replace(/\s+/g, " ").trim();
+  let t = String(s ?? "").replace(/\]\]>/g, " ");
+  // Status and announcement feeds escape their own HTML, so a single tag strip can leave markup behind:
+  // strip, decode the escapes, then strip again until nothing is left.
+  for (let i = 0; i < 3 && /<[a-z!/]/i.test(t); i++) {
+    t = t.replace(/<[^>]*>/g, " ")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+  }
+  t = t.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   const m = PROMO.exec(t);
   if (m && m.index > 20) t = t.slice(0, m.index).trim();
   return t.replace(/[\s,;:·\-]+$/, "");
