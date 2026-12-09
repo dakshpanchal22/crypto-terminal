@@ -5,6 +5,7 @@ import { useState } from "react";
 import { runBacktest, walkForward, BacktestResult, FoldResult } from "./backtest";
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
+import { BookCompare } from "./BookCompare";
 
 const fmt = (n: number, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : "-");
 
@@ -99,6 +100,7 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
               </table>
             </>
           )}
+          <BookCompare symbol={symbol} interval={interval} />
           <div className="warn">
             Past results do not promise future results. This assumes we always got filled at close minus
             slippage, ignores funding and news, and the rules are unproven textbook ideas. Research only.
