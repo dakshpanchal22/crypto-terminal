@@ -41,9 +41,9 @@ describe("ethereum parsing", () => {
     expect(parseEvmTxList({ items: [{ hash: "0x1" }, null, {}] }).length).toBe(1); expect(parseEvmTxList(null)).toEqual([]);
   });
   it("lists only priced ERC-20 holdings, biggest first, and counts all records", () => {
-    const r = (sym: string, value: string, rate: string | null, type = "ERC-20", decimals = "18") => ({ token: { symbol: sym, name: sym, type, decimals, exchange_rate: rate }, value });
-    const out = topTokens([r("A", "2000000000000000000", "10"), r("B", "1000000000000000000", "100"), r("SPAM", "999000000000000000000000", null), r("NFT", "1", "5", "ERC-721"), r("Z", "0", "5"), r("BAD", "x", "5")], 10);
-    expect(out.total).toBe(6); expect(out.priced.map((t) => t.symbol)).toEqual(["B", "A"]); expect(out.priced[0].usd).toBeCloseTo(100);
+    const r = (sym: string, value: string, rate: string | null, type = "ERC-20", decimals = "18", vol: string | null = "5000") => ({ token: { symbol: sym, name: sym, type, decimals, exchange_rate: rate, volume_24h: vol }, value });
+    const out = topTokens([r("A", "2000000000000000000", "10"), r("B", "1000000000000000000", "100"), r("SPAM", "999000000000000000000000", null), r("NFT", "1", "5", "ERC-721"), r("Z", "0", "5"), r("BAD", "x", "5"), r("THIN", "10000000000000000000000000", "30", "ERC-20", "18", "43.2"), r("NOVOL", "10000000000000000000", "30", "ERC-20", "18", null)], 10);
+    expect(out.total).toBe(8); expect(out.thin).toBe(2); expect(out.priced.map((t) => t.symbol)).toEqual(["B", "A"]); expect(out.priced[0].usd).toBeCloseTo(100);
     expect(topTokens(null).total).toBe(0);
   });
 });
