@@ -1,0 +1,19 @@
+# Krypto Shesha backend (Cloudflare Worker + D1, free plan)
+
+Stores a 5-minute price history and private workspaces. No API keys or secrets are in this repo or in the Worker.
+
+- Routes: `GET /api/health`, `GET /api/history?symbol=BTC&hours=24`, `GET|PUT /api/workspace/:code` (16-64 char code, 64 KB max).
+- Source: Coinbase Exchange public 24h stats (USD pairs) for 20 coins. A coin that fails is left out of that sample and listed in `/api/health`, never faked.
+- Sampling: a Cron Trigger every 5 minutes, plus a safety net. Opening `/api/health` or `/api/history` refreshes the data when it is older than 5 minutes. (Deploying from the dashboard editor drops the cron trigger, so re-add it under Settings, Trigger events.)
+- History starts on the day the Worker went live (9 Dec 2026). There is no backfill. Rows older than 30 days are deleted.
+- A workspace code is the only access control: anyone who has the code can read and write that workspace. Do not store anything private in it.
+
+## Setup (all free)
+1. Create a Cloudflare account (Free plan, no card).
+2. Create a D1 database `krypto-shesha-db` and run:
+   `CREATE TABLE snapshots(ts INTEGER, symbol TEXT, price REAL, vol24h REAL, change24h REAL, src TEXT, PRIMARY KEY(symbol, ts));`
+   `CREATE TABLE workspaces(code TEXT PRIMARY KEY, data TEXT, updated INTEGER);`
+   `CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT);`
+3. Create a Worker, paste `index.js`, bind the D1 database as `DB`, add a Cron Trigger "every 5 minutes", deploy.
+
+Free limits used: about 6k D1 row writes a day of 100k, and a few Worker requests of 100k.
