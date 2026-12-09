@@ -187,12 +187,51 @@ One public OKX call gives about 500 USDT pairs. The Screener panel ranks them wi
 size follows volume, color follows the 24h move. "Range" is where the price sits between the 24h low and high.
 Command line: `python -m terminal.screener gainers 1000000`
 
-### News
+### News, the AI brief, and the per-story deep read
 
-The News panel lists recent headlines and can filter to the coin you are viewing.
-Browsers cannot read these RSS feeds directly, so the UI goes through the free rss2json.com converter
-(a third party with rate limits). The command line reads the RSS directly: `python -m terminal.news BTCUSDT` (or `ALL`).
-There is no sentiment score on purpose.
+The News panel lists recent headlines and can filter to the coin you are viewing. Browsers cannot read most
+publishers directly (no CORS), so the Worker fetches every source server-side and the panel reads it from
+`/api/news`. The command line reads RSS directly: `python -m terminal.news BTCUSDT` (or `ALL`).
+
+Sources, all public and keyless:
+- News desks over RSS: Cointelegraph, Decrypt, The Block, Bitcoin Magazine, News.Bitcoin.com, CryptoSlate, CoinDesk.
+- Exchange announcements over public JSON: Binance, OKX, KuCoin.
+- Status feeds over RSS: Coinbase Status, Kraken Status.
+
+Every source is tried on its own and a source that does not answer is listed as down in the panel for that
+refresh, never filled in. Each source is capped at 15 items so housekeeping notices cannot crowd out news, items
+dated in the future are dropped (scheduled maintenance windows are not news), and duplicates are removed by link
+and by normalised headline. The Worker caches the merged feed for 60 seconds and the panel polls every minute.
+
+Honest limits, measured rather than assumed:
+- This is polling, not a live feed. A story appears within its source's own RSS delay plus up to a minute. On the
+  last measurement the newest item from each desk was 18 to 60 minutes old when fetched, which is the desk's own
+  feed lag, not processing time.
+- Fetching all sources and returning the merged list takes 2.3 to 3.5 seconds.
+- Some sources do not answer from a Cloudflare Worker even though they answer from a home connection: CoinDesk
+  rate-limits (HTTP 429), KuCoin announcements now return 403, The Block parses but sends no usable items,
+  Binance's own RSS returns an empty 202, Bybit's announcement API blocks Cloudflare, the Coinbase blog sits
+  behind a challenge, and Gate, MEXC, CryptoCompare and CoinCodex do not serve a usable feed at all. The panel
+  shows whichever of these are down at the time.
+- There is no sentiment score on purpose: a keyword score would pretend to know more than it does.
+
+The AI brief (`/api/brief`) has Workers AI read the headlines the Worker just fetched and write an overview,
+themes, per-story notes, a forward read and a limits line. Everything in it is model output and the panel says so
+on every section, with the reasoning printed so a reader can disagree.
+
+The per-story deep read (`/api/story/analysis`) fetches the article the feed linked to, keeps its own paragraphs,
+and has the model analyse that one story. The panel splits the answer in two: the concrete facts the article
+states, and the model's reading of them. If a publisher blocks the fetch, the panel says the body could not be
+read and shows no analysis rather than guessing from the headline. Both views export to PDF and XLSX, with the
+model label and the model's own limits line inside the file.
+
+Cost control, because Workers AI's free plan allows 10,000 Neurons a day:
+- One brief is reused for ten minutes whatever the story set does; if the headlines moved it comes back marked
+  stale with its age. The panel also prefetches at most once per ten minutes.
+- A single shared counter allows 120 model passes a day across briefs, story analyses and the assistant, on top
+  of the per-visitor limits (4 briefs, 30 story analyses, 20 assistant questions each per day).
+- Measured: 784.81 Neurons for roughly ten to twelve passes, so about 65 to 80 Neurons per pass, which puts the
+  daily ceiling near 130 passes.
 
 ### Risk tools
 
@@ -316,7 +355,12 @@ A total of +2 or higher displays LEAN LONG. A total of -2 or lower displays LEAN
 
 ## Limits to keep in mind
 - Indicators use past prices and can lag.
-- Terminal v2 and the MVP do not model fees, slippage, news or order-book data.
+- The news feed is polled, not streamed: a story can appear up to a minute after its source published it, on top
+  of the source's own feed delay.
+- The AI brief and the per-story deep read are model output, generated from headlines, summaries and (for a
+  single story) the article text. They are labelled as such everywhere, they are not measurements, and they are
+  not advice. A story whose article cannot be fetched gets no analysis.
+- Terminal v2 and the MVP do not model fees or slippage, and the Python MVP does not read news or order books.
 - Signals are research ideas, not a promise or a substitute for testing.
 - If Binance is unavailable from your network, the app tries alternate Binance hosts. If none work, see `docs/ROADMAP.md` for future data-source plans.
 
