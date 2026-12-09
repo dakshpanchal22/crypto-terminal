@@ -213,3 +213,14 @@ html[data-theme="light"] .panel h3 { color: var(--amber); }
 .stats b { color: var(--amber, #ffb000); }
 table.chain td, table.chain th { text-align: right; }
 table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
+
+/* Phones and narrow windows: chart first, panels below, nothing scrolls sideways. */
+@media (max-width: 1000px) {
+  .col-main { order: -1; overflow: visible; }
+  .col-left, .col-right { overflow: visible; }
+  .chartwrap, .col-main { min-width: 0; max-width: 100%; }
+  .toolbar { flex-wrap: wrap; }
+  .toolbar button, .toolbar select, .toolbar input { min-height: 34px; }
+  .drawstyle { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  .paramrow { display: flex; flex-wrap: wrap; gap: 6px; }
+}
