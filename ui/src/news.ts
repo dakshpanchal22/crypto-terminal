@@ -15,7 +15,7 @@ export interface NewsItem {
 }
 
 export interface FeedSource { name: string; ok: boolean; count: number; error?: string }
-export interface NewsPayload { items: NewsItem[]; sources: FeedSource[]; fetched: number | null; error: string | null }
+export interface NewsPayload { items: NewsItem[]; sources: FeedSource[]; fetched: number | null; error: string | null; hash: string | null }
 
 /** Words that identify a coin in running text. Deliberately narrow: a false ticker is worse than a missed one. */
 const ASSETS: [string, string[]][] = [
@@ -115,6 +115,7 @@ export function parseNewsPayload(j: any): NewsPayload {
     sources,
     fetched: Number.isFinite(Number(j?.fetched)) ? Number(j.fetched) : null,
     error: typeof j?.error === "string" ? j.error : null,
+    hash: typeof j?.hash === "string" ? j.hash : null,
   };
 }
 
@@ -197,6 +198,103 @@ export async function fetchBrief(apiBase: string): Promise<BriefPayload> {
     const j = await r.json().catch(() => null);
     if (!r.ok) return { ...parseBriefPayload(j), error: str(j?.error) || `brief answered ${r.status}` };
     return parseBriefPayload(j);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// ---- Per-story deep read ----
+// The Worker fetches the article the feed linked to and hands its own paragraphs to the model. The reply is
+// split here into what the article states and what the model infers, so the panel can label each one, and a
+// story whose article could not be fetched comes back with article.ok false instead of a guess.
+export type StoryEffect = "positive" | "negative" | "unclear";
+export interface StoryAsset { symbol: string; effect: StoryEffect; why: string }
+export interface StoryAnalysis {
+  whatHappened: string;
+  articleFacts: string[];
+  whyItMatters: string;
+  assets: StoryAsset[];
+  whatToWatch: string[];
+  confidence: "low" | "medium" | "high";
+  limits: string;
+}
+export interface StoryArticle {
+  ok: boolean;
+  site: string;
+  title: string | null;
+  chars: number;
+  excerpt: string;
+  error: string | null;
+  status: number | null;
+}
+export interface StoryPayload {
+  ok: boolean;
+  url: string;
+  headline: string;
+  source: string;
+  published: number | null;
+  generated: number | null;
+  model: string | null;
+  article: StoryArticle;
+  analysis: StoryAnalysis | null;
+  parsed: boolean;
+  raw: string | null;
+  error: string | null;
+  note: string;
+}
+
+const effOf = (x: any): StoryEffect => (x === "positive" || x === "negative" ? x : "unclear");
+
+export function parseStoryPayload(j: any): StoryPayload {
+  const a = j?.article ?? {};
+  const an = j?.analysis ?? null;
+  const analysis: StoryAnalysis | null = an
+    ? {
+        whatHappened: str(an.what_happened),
+        articleFacts: Array.isArray(an.article_facts) ? an.article_facts.map((x: any) => str(x)).filter(Boolean) : [],
+        whyItMatters: str(an.why_it_matters),
+        assets: Array.isArray(an.assets)
+          ? an.assets.filter((x: any) => x && str(x.symbol)).map((x: any) => ({ symbol: str(x.symbol).toUpperCase(), effect: effOf(x.effect), why: str(x.why) }))
+          : [],
+        whatToWatch: Array.isArray(an.what_to_watch) ? an.what_to_watch.map((x: any) => str(x)).filter(Boolean) : [],
+        confidence: an.confidence === "high" ? "high" : an.confidence === "medium" ? "medium" : "low",
+        limits: str(an.limits),
+      }
+    : null;
+  return {
+    ok: !!j?.ok,
+    url: str(j?.url),
+    headline: str(j?.headline),
+    source: str(j?.source),
+    published: Number.isFinite(Number(j?.published)) ? Number(j.published) : null,
+    generated: Number.isFinite(Number(j?.generated)) ? Number(j.generated) : null,
+    model: j?.model ? str(j.model) : null,
+    article: {
+      ok: !!a.ok,
+      site: str(a.site),
+      title: a.title ? str(a.title) : null,
+      chars: Number(a.chars) || 0,
+      excerpt: str(a.excerpt),
+      error: a.error ? str(a.error) : null,
+      status: Number.isFinite(Number(a.status)) ? Number(a.status) : null,
+    },
+    analysis,
+    parsed: !!j?.parsed,
+    raw: j?.raw ? str(j.raw) : null,
+    error: j?.error ? str(j.error) : null,
+    note: str(j?.note),
+  };
+}
+
+export async function fetchStoryAnalysis(apiBase: string, item: { title: string; link: string; source: string; published: number }): Promise<StoryPayload> {
+  const q = new URLSearchParams({ url: item.link, title: item.title, source: item.source, published: String(item.published) });
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 45000);
+  try {
+    const r = await fetch(`${apiBase}/api/story/analysis?${q.toString()}`, { signal: ctrl.signal });
+    const j = await r.json();
+    if (!r.ok && j?.error) return { ...parseStoryPayload(j), error: String(j.error) };
+    return parseStoryPayload(j);
   } finally {
     clearTimeout(t);
   }
