@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BS, MP, classifyQuery, fromUnits, parseBtcAddress, parseBtcBlocks, parseBtcTx, parseBtcTxList, parseEthBlocks, parseEvmAddress, parseEvmTx, parseEvmTxList, topTokens, type BtcAddress, type BtcBlock, type BtcTx, type EthBlock, type EvmAddress, type EvmTx, type Query } from "./wallet";
 import { ago } from "./news";
+import { num0 } from "./format";
 
 async function get(url: string, ms = 30000): Promise<any> {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
@@ -86,8 +87,8 @@ export function WalletView() {
           <div className="small">
             <b>Latest blocks</b> <span className="dim">read from mempool.space and Blockscout{heads.at ? `, ${ago(heads.at)}` : ""}. Paste an address or transaction below to look one up.</span>
             <table className="small" style={{ marginTop: 4 }}><thead><tr><th>chain</th><th>height</th><th>mined</th><th>transactions</th><th>detail</th></tr></thead><tbody>
-              {heads.btc && <tr><td>Bitcoin</td><td>{heads.btc.height.toLocaleString("en-US")}</td><td className="dim">{ago(heads.btc.timestamp * 1000)}</td><td>{heads.btc.txs.toLocaleString("en-US")}</td><td className="dim">{heads.btc.sizeMb.toFixed(2)} MB block</td></tr>}
-              {heads.eth && <tr><td>Ethereum</td><td>{heads.eth.height.toLocaleString("en-US")}</td><td className="dim">{ago(heads.eth.timestamp * 1000)}</td><td>{heads.eth.txs.toLocaleString("en-US")}</td><td className="dim">{heads.eth.gasUsedPct === null ? "gas used n/a" : `${heads.eth.gasUsedPct.toFixed(1)}% of the gas limit used`}</td></tr>}
+              {heads.btc && <tr><td>Bitcoin</td><td>{num0(heads.btc.height)}</td><td className="dim">{ago(heads.btc.timestamp * 1000)}</td><td>{num0(heads.btc.txs)}</td><td className="dim">{heads.btc.sizeMb.toFixed(2)} MB block</td></tr>}
+              {heads.eth && <tr><td>Ethereum</td><td>{num0(heads.eth.height)}</td><td className="dim">{ago(heads.eth.timestamp * 1000)}</td><td>{num0(heads.eth.txs)}</td><td className="dim">{heads.eth.gasUsedPct === null ? "gas used n/a" : `${heads.eth.gasUsedPct.toFixed(1)}% of the gas limit used`}</td></tr>}
             </tbody></table>
           </div>
         )}
@@ -100,7 +101,7 @@ export function WalletView() {
           <table><tbody>
             <tr><td>Address</td><td>{res.a.address}{res.a.ens ? ` (${res.a.ens})` : ""}</td></tr>
             <tr><td>Type</td><td>{res.a.isContract ? "flagged as a contract by Blockscout" + (res.a.verified ? " (source verified; a normal wallet can show this if it has delegated code)" : " (not verified)") : "externally owned account"}</td></tr>
-            <tr><td>ETH balance</td><td><b>{fromUnits(res.a.balanceWei, 18, 6)} ETH</b>{res.a.usdPrice && res.a.balanceWei ? ` (about $${(Number(res.a.balanceWei) / 1e18 * res.a.usdPrice).toLocaleString("en-US", { maximumFractionDigits: 0 })} at $${res.a.usdPrice})` : ""}</td></tr>
+            <tr><td>ETH balance</td><td><b>{fromUnits(res.a.balanceWei, 18, 6)} ETH</b>{res.a.usdPrice && res.a.balanceWei ? ` (about $${num0(Number(res.a.balanceWei) / 1e18 * res.a.usdPrice)} at $${num0(res.a.usdPrice)})` : ""}</td></tr>
             <tr><td>Transactions / token transfers</td><td>{res.a.txCount?.toLocaleString() ?? "n/a"} / {res.a.transferCount?.toLocaleString() ?? "n/a"}</td></tr>
           </tbody></table>
           <h4>Latest transactions</h4>
@@ -112,7 +113,7 @@ export function WalletView() {
           {tok && <>
             <div className="dim small">Checked the {tok.total} ERC-20 holdings Blockscout ranks highest by its own quoted value, not the whole wallet. Only tokens with a price and at least $1,000 of 24h trading volume are valued ({tok.thin} priced tokens with less volume were left out, because airdropped spam can show a huge value from a tiny market). Values use the last quoted price, so a listed token can still be hard to sell. Not a safety check.</div>
             {tok.priced.length === 0 ? <div className="dim">No ERC-20 balances with enough trading volume to value.</div> : <table><thead><tr><th>Token</th><th>Amount</th><th>Approx. USD</th><th>24h volume</th></tr></thead><tbody>
-              {tok.priced.map((t, i) => <tr key={i}><td>{t.symbol} <span className="dim small">{t.name}</span></td><td>{t.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>${(t.usd ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td><td className="dim">${(t.volume24h ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td></tr>)}
+              {tok.priced.map((t, i) => <tr key={i}><td>{t.symbol} <span className="dim small">{t.name}</span></td><td>{t.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>{t.usd === null ? "-" : "$" + num0(t.usd)}</td><td className="dim">${(t.volume24h ?? num0(0))}</td></tr>)}
             </tbody></table>}
           </>}
         </>}
