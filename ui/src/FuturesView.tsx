@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { annualise, basis, fetchFutures, untilFunding, ladder, FUT_MAJORS, type FutRow } from "./futures";
 import { cascade, cascadeTone, fetchLiquidationsMany, formatUsd, type Liq } from "./liquidations";
+import { PerpChart } from "./PerpChart";
 
 const REFRESH_MS = 60_000;
 
@@ -111,6 +112,8 @@ export function FuturesView() {
         {proxied === false ? " the futures proxy route is not live yet, so those two columns say no free history. Everything else on this page is measured directly." : " they are fetched through the Krypto Shesha proxy."}
       </div>
 
+      <PerpChart coin={coin} onCoin={setCoin} />
+
       <div>
         <div className="toolbar">
           <b className="small">Liquidation ladder</b>
@@ -138,4 +141,4 @@ export function FuturesView() {
       </div>
     </div>
   );
-                }
+                            }
