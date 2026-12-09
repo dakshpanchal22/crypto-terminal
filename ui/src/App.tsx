@@ -120,7 +120,7 @@ export default function App() {
   return (
     <div className="app">
       {statusEl && createPortal(statusNode, statusEl)}
-      <div className="grid">
+      <div className={"grid" + (layout !== 1 ? " wide" : "")}>
         <div className="col-left">
           {panels.watchlist && <WatchlistPanel selected={symbol} onSelect={setSymbol} />}
           {panels.signal && <SignalPanel signal={signal} price={live.lastPrice ?? candles[candles.length - 1]?.close ?? null} />}
