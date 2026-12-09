@@ -129,3 +129,75 @@ export async function fetchNewsFeed(apiBase: string): Promise<NewsPayload> {
     clearTimeout(t);
   }
 }
+
+// ---- AI brief (Workers AI, model output) ----
+// The Worker asks Workers AI to analyse the headlines it just fetched. Everything in this shape is the
+// model's output, not a measurement, so the panel labels it as such and shows the reasoning it gave.
+
+export interface BriefItemRef { id: number; source: string; title: string; published: number }
+export interface BriefTheme { name: string; evidence: string; ids: number[] }
+export interface BriefStory { id: number; whatHappened: string; whyItMatters: string; whatToWatch: string }
+export interface MarketRead { bias: "bullish" | "bearish" | "mixed" | "unclear"; confidence: "low" | "medium" | "high"; horizon: "days" | "weeks"; reasoning: string; risks: string }
+export interface BriefReport { overview: string; themes: BriefTheme[]; stories: BriefStory[]; marketRead: MarketRead | null; limits: string }
+export interface BriefPayload {
+  model: string;
+  generated: number | null;
+  items: BriefItemRef[];
+  parsed: boolean;
+  report: BriefReport | null;
+  raw: string | null;
+  error: string | null;
+}
+
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(v as T) ? (v as T) : fallback;
+
+/** Reads the Worker's /api/brief answer. Unknown or malformed fields are dropped, never guessed. */
+export function parseBriefPayload(j: any): BriefPayload {
+  const refs: BriefItemRef[] = (Array.isArray(j?.items) ? j.items : [])
+    .filter((i: any) => i && Number.isFinite(Number(i.id)) && typeof i.title === "string")
+    .map((i: any) => ({ id: Number(i.id), source: str(i.source), title: String(i.title), published: Number(i.published) || 0 }));
+  const r = j?.report;
+  let report: BriefReport | null = null;
+  if (r && typeof r === "object") {
+    const themes: BriefTheme[] = (Array.isArray(r.themes) ? r.themes : [])
+      .filter((t: any) => t && typeof t.name === "string")
+      .map((t: any) => ({ name: String(t.name), evidence: str(t.evidence), ids: (Array.isArray(t.ids) ? t.ids : []).map(Number).filter(Number.isFinite) }));
+    const stories: BriefStory[] = (Array.isArray(r.stories) ? r.stories : [])
+      .filter((s: any) => s && Number.isFinite(Number(s.id)))
+      .map((s: any) => ({ id: Number(s.id), whatHappened: str(s.what_happened), whyItMatters: str(s.why_it_matters), whatToWatch: str(s.what_to_watch) }));
+    const m = r.market_read;
+    const marketRead: MarketRead | null = m && typeof m === "object"
+      ? {
+          bias: oneOf(m.bias, ["bullish", "bearish", "mixed", "unclear"] as const, "unclear"),
+          confidence: oneOf(m.confidence, ["low", "medium", "high"] as const, "low"),
+          horizon: oneOf(m.horizon, ["days", "weeks"] as const, "days"),
+          reasoning: str(m.reasoning),
+          risks: str(m.risks),
+        }
+      : null;
+    report = { overview: str(r.overview), themes, stories, marketRead, limits: str(r.limits) };
+  }
+  return {
+    model: str(j?.model),
+    generated: Number.isFinite(Number(j?.generated)) ? Number(j.generated) : null,
+    items: refs,
+    parsed: !!j?.parsed && !!report,
+    report,
+    raw: typeof j?.raw === "string" ? j.raw : null,
+    error: typeof j?.error === "string" ? j.error : null,
+  };
+}
+
+export async function fetchBrief(apiBase: string): Promise<BriefPayload> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 60000); // the model needs a few seconds
+  try {
+    const r = await fetch(`${apiBase}/api/brief`, { signal: ctrl.signal });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) return { ...parseBriefPayload(j), error: str(j?.error) || `brief answered ${r.status}` };
+    return parseBriefPayload(j);
+  } finally {
+    clearTimeout(t);
+  }
+}
