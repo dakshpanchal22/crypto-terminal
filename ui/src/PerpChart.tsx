@@ -11,6 +11,7 @@ import { useTheme } from "./theme";
 import type { Candle, Depth, Trade } from "./types";
 import { PERP_COINS, PERP_INTERVALS, fetchOlderPerpCandles, fetchPerpCandles, fetchPerpDepth, fetchPerpTickers, fetchPerpTrades, type PerpTicker } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
+import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 
 const fmt = (v: number | null, d = 2) => (v === null || !Number.isFinite(v) ? "-" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const usd = (v: number | null) => (v === null ? "-" : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}K`);
@@ -71,7 +72,16 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
     setTrades([]); setTapeWindow(0); setTradeNote(null);
     setTapeStatus({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
     let handle: { close: () => void } | null = null;
+    let flushTimer: number | null = null;
+    let flushedMs = 0;
+    const key = { venue: "OKX", pair: coin, market: "perp" as const };
     void (async () => {
+      // The tape this browser saved comes first, so the measured window continues across reloads.
+      const available = await tapeStoreAvailable();
+      if (dead) return;
+      const saved = available ? await hydrateTape(key) : [];
+      if (dead) return;
+      if (saved.length) { push(saved); flushedMs = saved[saved.length - 1].time; }
       const ctVal = await fetchCtVal(coin);
       if (dead) return;
       const seed = await fetchPerpTrades(coin).catch(() => ({ trades: [], windowMs: 0, errors: [] as string[] }));
@@ -79,8 +89,16 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       if (seed.trades.length) push(seed.trades);
       if (seed.errors.length) setTradeNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
       handle = openPerpTape(coin, ctVal, push, (st: TapeStatus) => { if (!dead) setTapeStatus(st); });
+      if (available) {
+        flushTimer = window.setInterval(() => {
+          const fresh = buffer.filter((t) => t.time > flushedMs);
+          if (!fresh.length) return;
+          flushedMs = fresh[fresh.length - 1].time;
+          void appendTape(key, fresh);
+        }, 3000);
+      }
     })();
-    return () => { dead = true; handle?.close(); };
+    return () => { dead = true; if (flushTimer) window.clearInterval(flushTimer); handle?.close(); };
   }, [coin]);
 
   // Book and watchlist.
@@ -225,4 +243,4 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       </div>
     </div>
   );
-}
+                                                                              }
