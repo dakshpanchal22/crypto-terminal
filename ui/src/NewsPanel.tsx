@@ -4,6 +4,7 @@
 // that one story. Nothing is scored or rewritten here, and a feed that is down is shown as down.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Fresh } from "./Fresh";
 import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
 import { assetFilters, clusterStories, diffSnapshot, parseSnapshot, sourceQuality, takeSnapshot, type NewsSnapshot } from "./newsDesk";
 import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
@@ -154,9 +155,10 @@ export function NewsPanel({ symbol }: { symbol: string }) {
         })}
       </ul>
       {down.length > 0 && <p className="small dim">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}.</p>}
+      {when && <Fresh at={when} every="every minute" />}
       {when && (
         <p className="small dim">
-          Read {new Date(when).toLocaleTimeString()}, refreshed every minute. This is polling, not a live feed: a story
+          This is polling, not a live feed: a story
           shows up within its source's own feed delay plus up to a minute. Headlines are the sources' own words,
           unedited. Stories are grouped by headline word overlap (two shared significant words and 60% containment
           inside 12 hours), the impact number is our weighting with its components printed on each row, and the source
@@ -289,4 +291,4 @@ function StoryDetail({ item, onClose }: { item: NewsItem; onClose: () => void })
       </div>
     </div>
   );
-      }
+}
