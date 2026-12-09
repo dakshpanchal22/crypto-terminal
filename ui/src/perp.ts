@@ -90,33 +90,28 @@ export async function fetchOlderPerpCandles(coin: string, interval: string, befo
   return parseOkxCandles(j).filter((c) => c.time < beforeSec);
 }
 
-/** OKX trade tape, paged backwards from the newest print. Capped by calls so the section stays cheap. */
-export async function fetchPerpTrades(coin: string, maxCalls = 12): Promise<{ trades: Trade[]; errors: string[] }> {
+/** OKX's recent-print tape. Measured 2026-12-09: the endpoint returns the newest 500 prints and ignores the
+ *  before/after pagination parameters, and history-trades gives only 100 prints per call at roughly 1-3 seconds
+ *  of BTC tape each, so a useful multi-hour window would take thousands of calls. This therefore returns the
+ *  newest prints and says how much time they cover, rather than implying a deeper window than exists. */
+export async function fetchPerpTrades(coin: string): Promise<{ trades: Trade[]; windowMs: number; errors: string[] }> {
   const errors: string[] = [];
-  let out: Trade[] = [];
-  let after: string | null = null;
-  for (let i = 0; i < maxCalls; i++) {
-    try {
-      const url = `https://www.okx.com/api/v5/market/trades?instId=${inst(coin)}&limit=500` + (after ? `&after=${after}` : "");
-      const j = await getJson(url);
-      const rows = Array.isArray(j?.data) ? j.data : [];
-      if (!rows.length) break;
-      const page: Trade[] = [];
-      for (const r of rows) {
-        const price = num(r.px), qty = num(r.sz), time = Number(r.ts);
-        if (price === null || qty === null || !Number.isFinite(time)) continue;
-        page.push({ id: Number(r.tradeId ?? time), price, qty, time, isSell: r.side === "sell" });
-      }
-      out = out.concat(page);
-      const oldest = rows[rows.length - 1]?.tradeId;
-      if (!oldest) break;
-      after = String(oldest);
-      // Stop once the tape reaches an hour back: the chart only needs the recent window for real prints.
-      if (timeSpanMs(out) > 60 * 60_000) break;
-    } catch (e) { errors.push(String((e as Error).message || e).slice(0, 40)); break; }
-  }
+  const seen = new Set<number>();
+  const out: Trade[] = [];
+  try {
+    const j = await getJson(`https://www.okx.com/api/v5/market/trades?instId=${inst(coin)}&limit=500`);
+    const rows = Array.isArray(j?.data) ? j.data : [];
+    for (const r of rows) {
+      const price = num(r.px), qty = num(r.sz), time = Number(r.ts);
+      if (price === null || qty === null || !Number.isFinite(time)) continue;
+      const id = Number(r.tradeId ?? time);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, price, qty, time, isSell: r.side === "sell" });
+    }
+  } catch (e) { errors.push(String((e as Error).message || e).slice(0, 40)); }
   out.sort((a, b) => a.time - b.time);
-  return { trades: out, errors };
+  return { trades: out, windowMs: timeSpanMs(out), errors };
 }
 
 function timeSpanMs(trades: Trade[]): number {
@@ -148,7 +143,11 @@ export async function fetchPerpDepth(coin: string, levels = 400): Promise<{ dept
   return { depth: null, venue: "", errors };
 }
 
-export interface PerpTicker { coin: string; last: number | null; changePct: number | null; volumeUsd: number | null; venue: string }
+export interface PerpTicker {
+  coin: string; last: number | null; changePct: number | null;
+  /** Turnover in USD, and the unit the venue itself reported, so the label can never imply the wrong thing. */
+  volumeUsd: number | null; volumeCoin: number | null; venue: string;
+}
 
 /** Last price, 24h change and 24h turnover for the futures watchlist. */
 export async function fetchPerpTickers(coins: string[] = PERP_COINS): Promise<PerpTicker[]> {
@@ -158,10 +157,13 @@ export async function fetchPerpTickers(coins: string[] = PERP_COINS): Promise<Pe
       const d = j?.data?.[0];
       if (d) {
         const last = num(d.last), open = num(d.open24h);
+        // OKX reports SWAP turnover as a quantity of the base coin (volCcy24h), not dollars.
+        const coinVol = num(d.volCcy24h);
         return {
           coin, venue: "OKX", last,
           changePct: last !== null && open ? ((last - open) / open) * 100 : null,
-          volumeUsd: num(d.volCcy24h),
+          volumeCoin: coinVol,
+          volumeUsd: coinVol !== null && last !== null ? coinVol * last : null,
         };
       }
     } catch { /* falls through to Bitget */ }
@@ -169,9 +171,9 @@ export async function fetchPerpTickers(coins: string[] = PERP_COINS): Promise<Pe
       const j = await getJson(`https://api.bitget.com/api/v2/mix/market/ticker?symbol=${coin}USDT&productType=usdt-futures`, 7000);
       const d = j?.data?.[0];
       const last = num(d?.lastPr), change = num(d?.change24h);
-      return { coin, venue: "Bitget", last, changePct: change === null ? null : change * 100, volumeUsd: num(d?.usdtVolume) };
+      return { coin, venue: "Bitget", last, changePct: change === null ? null : change * 100, volumeUsd: num(d?.usdtVolume), volumeCoin: null };
     } catch {
-      return { coin, venue: "", last: null, changePct: null, volumeUsd: null };
+      return { coin, venue: "", last: null, changePct: null, volumeUsd: null, volumeCoin: null };
     }
   }));
 }
