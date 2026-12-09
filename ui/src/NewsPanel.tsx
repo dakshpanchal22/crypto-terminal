@@ -127,7 +127,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
       {!busy && items.length === 0 && <p className="small dim">{err ? `Feed error: ${err}` : "No headlines came back from any source right now."}</p>}
       {items.length > 0 && shown.length === 0 && <p className="small dim">Nothing matches that filter right now.</p>}
       <ul className="news-list">
-        {shown.slice(0, 25).map((c) => {
+        {shown.slice(0, 12).map((c) => {
           const q = sourceQuality(c.lead.source);
           const others = c.items.slice(1, 3);
           return (
