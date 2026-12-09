@@ -9,6 +9,8 @@ const BASE = "https://www.deribit.com/api/v2/public/";
 export const optionsUrl = (c: OptCcy) => `${BASE}get_book_summary_by_currency?currency=${c}&kind=option`;
 export const futuresUrl = (c: OptCcy) => `${BASE}get_book_summary_by_currency?currency=${c}&kind=future`;
 export const dvolUrl = (c: OptCcy, now: number) => `${BASE}get_volatility_index_data?currency=${c}&resolution=3600&start_timestamp=${now - 7 * 86400000}&end_timestamp=${now}`;
+/** A year of daily closes: about 15 KB, enough to say where today's volatility sits against the past year. */
+export const dvolYearUrl = (c: OptCcy, now: number) => `${BASE}get_volatility_index_data?currency=${c}&resolution=1D&start_timestamp=${now - 370 * 86400000}&end_timestamp=${now}`;
 export const fundingHistUrl = (c: OptCcy, now: number) => `${BASE}get_funding_rate_history?instrument_name=${c}-PERPETUAL&start_timestamp=${now - 7 * 86400000}&end_timestamp=${now}`;
 
 const MONTHS: Record<string, number> = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
@@ -163,14 +165,59 @@ export function bsGreeks(spot: number, strike: number, days: number, ivPct: numb
   return { delta: type === "C" ? normCdf(d1) : normCdf(d1) - 1, gamma: pdf(d1) / (spot * s * sq), vegaPer1: (spot * pdf(d1) * sq) / 100, thetaPerDay: (-spot * pdf(d1) * s) / (2 * sq) / 365 };
 }
 
-/** Out-of-the-money IV by strike (puts below spot, calls at or above), the usual way to draw a smile. */
+/** Out-of-the-money IV by strike (puts below spot, calls at or above), the usual way to draw a smile.
+ *  Only strikes whose OTM leg has a two-sided quote are kept: an IV backed by an ask and no bid is a model
+ *  output rather than a market price, and one such point is enough to flatten the whole chart. */
 export function smilePoints(chain: Strike[], spot: number | null, bandPct = 25): { strike: number; iv: number }[] {
   if (spot === null) return [];
   const out: { strike: number; iv: number }[] = [];
   for (const s of chain) {
     if (Math.abs(s.strike / spot - 1) * 100 > bandPct) continue;
     const o = s.strike < spot ? s.put : s.call;
-    if (o && o.markIv && o.markIv > 0) out.push({ strike: s.strike, iv: o.markIv });
+    if (!o || !o.markIv || o.markIv <= 0) continue;
+    if (!(o.bid !== null && o.bid > 0) || !(o.ask !== null && o.ask > 0)) continue;
+    out.push({ strike: s.strike, iv: o.markIv });
   }
   return out;
+}
+
+export interface Skew25 { putIv: number | null; callIv: number | null; putStrike: number | null; callStrike: number | null; rr: number | null; butterfly: number | null }
+/** The 25-delta risk reversal, the standard skew number: 25-delta call IV minus 25-delta put IV, in vol points.
+ *  Negative means downside puts are bid. Deltas are Black-Scholes at zero rate from Deribit's mark IV, so the
+ *  strikes picked are our approximation of 25 delta, not Deribit's own greeks. */
+export function skew25(chain: Strike[], spot: number | null, days: number): Skew25 {
+  const empty: Skew25 = { putIv: null, callIv: null, putStrike: null, callStrike: null, rr: null, butterfly: null };
+  if (spot === null || !(days > 0)) return empty;
+  const near = (side: "call" | "put", target: number) => {
+    let best: { gap: number; iv: number; strike: number } | null = null;
+    for (const s of chain) {
+      const o = side === "call" ? s.call : s.put;
+      if (!o || !o.markIv) continue;
+      const g = bsGreeks(spot, s.strike, days, o.markIv, side === "call" ? "C" : "P");
+      if (!g) continue;
+      const gap = Math.abs(Math.abs(g.delta) - target);
+      if (!best || gap < best.gap) best = { gap, iv: o.markIv, strike: s.strike };
+    }
+    return best;
+  };
+  const p = near("put", 0.25), c = near("call", 0.25);
+  const atm = atmIv(chain, spot);
+  const wing = p && c ? (p.iv + c.iv) / 2 : null;
+  return {
+    putIv: p ? p.iv : null, callIv: c ? c.iv : null,
+    putStrike: p ? p.strike : null, callStrike: c ? c.strike : null,
+    rr: p && c ? c.iv - p.iv : null,
+    butterfly: wing !== null && atm !== null ? wing - atm : null,
+  };
+}
+
+export interface DvolStats { last: number | null; percentile: number | null; low: number | null; high: number | null; points: number }
+/** Where the latest daily close sits in the past year of closes. Percentile stays null until there are
+ *  enough points to mean anything, rather than being quoted off a handful of days. */
+export function dvolStats(series: { t: number; v: number }[]): DvolStats {
+  const vs = series.map((p) => p.v).filter((v) => Number.isFinite(v) && v > 0);
+  const last = vs.length ? vs[vs.length - 1] : null;
+  if (vs.length < 30 || last === null) return { last, percentile: null, low: null, high: null, points: vs.length };
+  const below = vs.filter((v) => v < last).length;
+  return { last, percentile: Math.round((below / vs.length) * 100), low: Math.min(...vs), high: Math.max(...vs), points: vs.length };
 }
