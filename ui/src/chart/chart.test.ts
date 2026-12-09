@@ -114,3 +114,17 @@ describe("drawing style", () => {
     expect(a.w).toBe(3); expect(a.dash).toBe(true); expect(b.w).toBeUndefined(); expect(b.dash).toBeUndefined(); expect(b.color).toBe("#ffa21f");
   });
 });
+
+import { lineBreak } from "./math";
+describe("line break", () => {
+  const mk = (cl: number[]) => cl.map((c, i) => ({ time: i * 60, open: c, high: c, low: c, close: c, volume: 1 }));
+  it("adds a line on each new high and filters small pullbacks", () => {
+    const lb = lineBreak(mk([10, 11, 12, 13, 12.5, 14]), 3);
+    expect(lb.map((l) => l.close)).toEqual([11, 12, 13, 14]);
+  });
+  it("reverses only when the close breaks the low of the last 3 lines", () => {
+    const keep = lineBreak(mk([10, 11, 12, 13, 11.5]), 3); expect(keep.length).toBe(3);
+    const rev = lineBreak(mk([10, 11, 12, 13, 9.5]), 3); expect(rev.length).toBe(4); expect(rev[3].close).toBe(9.5); expect(rev[3].open).toBe(12);
+  });
+  it("has no lines for flat or tiny input", () => { expect(lineBreak(mk([5]), 3)).toEqual([]); expect(lineBreak(mk([5, 5, 5, 5]), 3)).toEqual([]); });
+});
