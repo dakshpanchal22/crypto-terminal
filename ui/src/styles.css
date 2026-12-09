@@ -6,6 +6,9 @@ header b { color: #f5a623; letter-spacing: 1px; }
 .status { margin-left: auto; }
 .grid { display: grid; grid-template-columns: 300px 1fr 300px; gap: 8px; padding: 8px; height: calc(100vh - 42px); }
 .col-left, .col-right, .col-main { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+/* A side column scrolls; its panels keep their own height instead of being squeezed to fit. Without this the
+   flex children shrink until their bodies are clipped, which is what made the right rail unreadable at 1280. */
+.col-left > *, .col-right > * { flex: 0 0 auto; }
 .panel { background: #0b0f14; border: 1px solid #27323d; padding: 8px 10px; }
 .panel h3 { margin: 0 0 6px; font-size: 12px; color: #f5a623; text-transform: uppercase; letter-spacing: .5px; }
 table { width: 100%; border-collapse: collapse; }
@@ -34,7 +37,7 @@ button.active { background: #f5a623; color: #000; }
 @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; height: auto; } }
 /* Between a wide monitor and a laptop the side columns give width back to the middle,
    and panels scroll their own tables instead of clipping the last column. */
-@media (max-width: 1280px) {
+@media (max-width: 1279px) {
   .grid { grid-template-columns: 240px minmax(0, 1fr) 240px; }
   .panel { overflow-x: auto; }
 }
