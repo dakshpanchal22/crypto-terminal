@@ -6,6 +6,7 @@ import type { Candle, Trade } from "./types";
 import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { bigPrints, realFootprint } from "./chart/realfootprint";
+import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 import { absorption, deltaSeries, divergences, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
 
 const OF_INTERVALS = ["1m", "5m", "15m", "1h"];
@@ -20,13 +21,15 @@ interface GridCell { buy: number; sell: number }
 
 export function OrderFlowView() {
   const [coin, setCoin] = useState("BTC");
-  const [interval, setIntervalValue] = useState("5m");
+  const [interval, setIntervalValue] = useState("1m");
   const [candles, setCandles] = useState<Candle[]>([]);
   const [venue, setVenue] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [tapeStatus, setTapeStatus] = useState<TapeStatus>({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
   const [seedNote, setSeedNote] = useState<string | null>(null);
+  const [stored, setStored] = useState<{ prints: number; oldest: number } | null>(null);
+  const [storeNote, setStoreNote] = useState<string | null>(null);
   const bars = useRef(24);
 
   useEffect(() => {
@@ -46,16 +49,30 @@ export function OrderFlowView() {
   useEffect(() => {
     let dead = false;
     const buffer: Trade[] = [];
+    const key = { venue: "OKX", pair: coin, market: "perp" as const };
     const push = (batch: Trade[]) => {
       const merged = mergePrints(buffer.slice(), batch);
       buffer.length = 0;
       for (const t of merged) buffer.push(t);
       if (!dead) setTrades(merged);
     };
-    setTrades([]); setSeedNote(null);
+    setTrades([]); setSeedNote(null); setStored(null); setStoreNote(null);
     setTapeStatus({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
     let handle: { close: () => void } | null = null;
+    let flushTimer: number | null = null;
+    let flushedMs = 0;
     void (async () => {
+      // The saved tape comes first, so a reload continues the measured window instead of restarting it.
+      const available = await tapeStoreAvailable();
+      if (dead) return;
+      if (!available) setStoreNote("This browser will not keep a tape (storage blocked or cleared), so the measured window restarts on reload.");
+      const saved = available ? await hydrateTape(key) : [];
+      if (dead) return;
+      if (saved.length) {
+        push(saved);
+        setStored({ prints: saved.length, oldest: saved[0].time });
+        flushedMs = saved[saved.length - 1].time;
+      }
       const ctVal = await fetchCtVal(coin);
       if (dead) return;
       const seed = await fetchPerpTrades(coin).catch(() => ({ trades: [], windowMs: 0, errors: [] as string[] }));
@@ -63,8 +80,16 @@ export function OrderFlowView() {
       if (seed.trades.length) push(seed.trades);
       if (seed.errors.length) setSeedNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
       handle = openPerpTape(coin, ctVal, push, (st) => { if (!dead) setTapeStatus(st); });
+      if (available) {
+        flushTimer = window.setInterval(() => {
+          const fresh = buffer.filter((t) => t.time > flushedMs);
+          if (!fresh.length) return;
+          flushedMs = fresh[fresh.length - 1].time;
+          void appendTape(key, fresh);
+        }, 3000);
+      }
     })();
-    return () => { dead = true; handle?.close(); };
+    return () => { dead = true; if (flushTimer) window.clearInterval(flushTimer); handle?.close(); };
   }, [coin]);
 
   const intervalSec = secs(interval);
@@ -123,6 +148,7 @@ export function OrderFlowView() {
           Every panel here is built from prints this tab actually holds: <b>{trades.length.toLocaleString("en-US")}</b> prints
           {windowMs ? ` covering the last ${span(windowMs)}` : ""}
           {fp.bars ? `, which reaches ${fp.bars} of the ${candles.length} loaded ${interval} bars` : ""}. Candles come from {venue || "the perp venue"} and trades from the OKX public trade stream (Bitget as the seed fallback). Bars the tape does not reach are left blank, never modelled.
+          {stored ? ` ${stored.prints.toLocaleString("en-US")} of those prints were rehydrated from the tape this browser saved, reaching back to ${hm(stored.oldest)}.` : ""}
         </p>
         <div className="toolbar">
           {PERP_COINS.map((c) => <button key={c} className={c === coin ? "active" : ""} onClick={() => setCoin(c)}>{c}</button>)}
@@ -133,6 +159,7 @@ export function OrderFlowView() {
         </div>
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
         {seedNote && <div className="warn">{seedNote}</div>}
+        {storeNote && <div className="warn">{storeNote}</div>}
       </div>
 
       <div className="panel">
