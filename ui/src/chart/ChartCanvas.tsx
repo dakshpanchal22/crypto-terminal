@@ -87,7 +87,7 @@ export function ChartCanvas(p: Props) {
 
   // What we draw: transformed price series, indicators computed on it.
   const model = useMemo(() => {
-    const series: Candle[] = chartType === "heikin" ? heikinAshi(candles) : chartType === "renko" ? renko(candles, Math.max(atr(candles, 14), 1e-12)) : chartType === "linebreak" ? lineBreak(candles, 3) : chartType === "pnf" ? pointFigure(candles, Math.max(atr(candles, 14), 1e-12), 3) : candles;
+    const series: Candle[] = chartType === "heikin" ? heikinAshi(candles) : chartType === "renko" ? renko(candles, Math.max(atr(candles, 14), 1e-12)) : chartType === "linebreak" ? lineBreak(candles, 3) : chartType === "pnf" ? pointFigure(candles, Math.max(atr(candles, 14) * prm.pnfK, 1e-12), prm.pnfR) : candles;
     const base = chartType === "heikin" ? candles : series;
     const closes = base.map((k) => k.close);
     const cmp = comparing ? rebasePct(candles, compare ?? []) : null;
@@ -227,7 +227,7 @@ export function ChartCanvas(p: Props) {
           g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
           if (chartType === "bars") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.moveTo(x - bw / 2, sc.y(k.open)); g.lineTo(x + 0.5, sc.y(k.open)); g.moveTo(x + 0.5, sc.y(k.close)); g.lineTo(x + bw / 2, sc.y(k.close)); g.stroke(); continue; }
           if (chartType === "pnf") {
-            const bx = Math.max(atr(candles, 14), 1e-12), nb = Math.max(1, Math.round(Math.abs(k.close - k.open) / bx)), lo0 = Math.min(k.open, k.close), cw = Math.max(3, Math.floor(v.spacing * 0.9)), r = Math.max(1.5, cw / 2 - 1);
+            const bx = Math.max(atr(candles, 14) * prm.pnfK, 1e-12), nb = Math.max(1, Math.round(Math.abs(k.close - k.open) / bx)), lo0 = Math.min(k.open, k.close), cw = Math.max(3, Math.floor(v.spacing * 0.9)), r = Math.max(1.5, cw / 2 - 1);
             g.lineWidth = 1.4;
             for (let j = 0; j < nb; j++) {
               const yT = sc.y(lo0 + (j + 1) * bx), yB = sc.y(lo0 + j * bx), cy = (yT + yB) / 2, hh = Math.max(2, Math.abs(yB - yT) / 2 - 1), rr = Math.min(r, hh);
@@ -581,7 +581,7 @@ export function ChartCanvas(p: Props) {
             <label className="small"><input type="checkbox" checked={!!sd.dash} onChange={(e) => upd({ dash: e.target.checked })} /> dashed</label></span>); })()}
         <label className="small" title="Draws the EMA20 of a higher timeframe on this chart, built from the loaded candles (last completed bar only, no look-ahead)">HTF EMA20 <select aria-label="Higher timeframe EMA" value={mtf} onChange={(e) => setMtf(e.target.value)}><option value="">off</option>{["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "1w"].filter((i) => (INTERVAL_SECONDS[i] ?? 0) > (INTERVAL_SECONDS[interval] ?? 0)).map((i) => <option key={i} value={i}>{i}</option>)}</select></label>
         <details className="params"><summary title="Indicator periods">Periods</summary><span className="paramrow">
-          {([["emaA", "EMA A"], ["emaB", "EMA B"], ["sma", "SMA"], ["rsi", "RSI"], ["bbN", "BB n"], ["bbK", "BB k"], ["stN", "ST n"], ["stK", "ST k"], ["macdF", "MACD fast"], ["macdS", "MACD slow"], ["macdG", "MACD sig"], ["atrN", "ATR"], ["stochN", "Stoch"], ["adxN", "ADX"], ["cciN", "CCI"], ["wrN", "%R"], ["mfiN", "MFI"], ["rocN", "ROC"], ["cmfN", "CMF"], ["donN", "Donchian"], ["kcN", "Keltner n"], ["kcM", "Keltner k"]] as const).map(([k, lab]) => <label key={k} className="small">{lab} <input type="number" aria-label={lab} value={prm[k]} step={k === "bbK" || k === "stK" || k === "kcM" ? 0.5 : 1} style={{ width: 54 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setParams({ [k]: v }); }} /></label>)}
+          {([["emaA", "EMA A"], ["emaB", "EMA B"], ["sma", "SMA"], ["rsi", "RSI"], ["bbN", "BB n"], ["bbK", "BB k"], ["stN", "ST n"], ["stK", "ST k"], ["macdF", "MACD fast"], ["macdS", "MACD slow"], ["macdG", "MACD sig"], ["atrN", "ATR"], ["stochN", "Stoch"], ["adxN", "ADX"], ["cciN", "CCI"], ["wrN", "%R"], ["mfiN", "MFI"], ["rocN", "ROC"], ["cmfN", "CMF"], ["donN", "Donchian"], ["kcN", "Keltner n"], ["kcM", "Keltner k"], ["pnfK", "P&F box (xATR)"], ["pnfR", "P&F reversal"]] as const).map(([k, lab]) => <label key={k} className="small">{lab} <input type="number" aria-label={lab} value={prm[k]} step={k === "bbK" || k === "stK" || k === "kcM" ? 0.5 : k === "pnfK" ? 0.1 : 1} style={{ width: 54 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setParams({ [k]: v }); }} /></label>)}
           <button onClick={resetParams} disabled={JSON.stringify(prm) === JSON.stringify(DEFAULT_PARAMS)}>Reset</button></span></details>
         <button className={magnet ? "active" : ""} onClick={() => { const n = !magnet; setMagnet(n); try { localStorage.setItem("ks.magnet", n ? "1" : "0"); } catch { /* blocked */ } }} title="Snap new drawing points to the nearest candle open, high, low or close">Magnet</button>
         <button onClick={undo} title="Undo drawing change (Ctrl+Z)">Undo</button><button onClick={redo} title="Redo (Ctrl+Shift+Z)">Redo</button>
@@ -626,4 +626,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-      }
+                                                }
