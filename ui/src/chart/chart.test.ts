@@ -95,3 +95,14 @@ describe("drawings", () => {
     expect(d[0].c).toEqual({ t: 3, p: 3 }); expect(d[0].text).toBe("hi");
   });
 });
+
+import { positionStats as posStats, sanitizeDrawings as sanDraw } from "./drawings";
+describe("position drawings", () => {
+  it("long risk reward", () => { const s = posStats("long", 100, 110, 95); expect(s?.rr).toBeCloseTo(2); expect(s?.rewardPct).toBeCloseTo(10); expect(s?.riskPct).toBeCloseTo(5); });
+  it("short risk reward", () => { expect(posStats("short", 100, 90, 105)?.rr).toBeCloseTo(2); });
+  it("wrong sides give null instead of a fake ratio", () => { expect(posStats("long", 100, 90, 95)).toBeNull(); expect(posStats("short", 100, 110, 95)).toBeNull(); });
+  it("new drawing kinds survive sanitising", () => {
+    const pt = { t: 1, p: 2 };
+    expect(sanDraw([{ id: "a", kind: "long", a: pt, b: pt, c: pt }, { id: "b", kind: "vline", a: pt, b: pt }, { id: "c", kind: "ellipse", a: pt, b: pt }, { id: "d", kind: "nope", a: pt, b: pt }]).map((d) => d.kind)).toEqual(["long", "vline", "ellipse"]);
+  });
+});
