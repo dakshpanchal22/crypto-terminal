@@ -10,7 +10,7 @@ import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
 import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
-import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
+import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
 type Props = {
@@ -27,6 +27,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: null, label: "Cursor", key: "Esc" }, { id: "trend", label: "Trend", key: "T" }, { id: "ray", label: "Ray", key: "Y" }, { id: "arrow", label: "Arrow", key: "A" }, { id: "hline", label: "H-line", key: "H" },
   { id: "channel", label: "Channel", key: "C" }, { id: "pitchfork", label: "Pitchfork", key: "P" }, { id: "fib", label: "Fib", key: "F" }, { id: "fibext", label: "Fib ext", key: "E" },
   { id: "rect", label: "Box", key: "B" }, { id: "range", label: "Range", key: "R" }, { id: "text", label: "Text", key: "X" }, { id: "avwap", label: "Anchored VWAP", key: "W" }, { id: "alert", label: "Alert line", key: "L" }, { id: "measure", label: "Measure", key: "M" },
+  { id: "vline", label: "V-line", key: "V" }, { id: "ellipse", label: "Ellipse", key: "O" }, { id: "long", label: "Long pos", key: "G" }, { id: "short", label: "Short pos", key: "S" },
 ];
 
 export function ChartCanvas(p: Props) {
@@ -255,6 +256,17 @@ export function ChartCanvas(p: Props) {
           g.strokeStyle = "#c77dff"; g.fillStyle = "#c77dff"; g.lineWidth = sel ? 3.5 : 2.5; g.beginPath(); let on = false; for (let i = Math.max(i0, lo); i <= hi; i++) { if (!Number.isFinite(av[i])) continue; const x = xOf(i), y = sc.y(av[i]); if (!on) { g.moveTo(x, y); on = true; } else g.lineTo(x, y); } g.stroke();
           g.fillText("AVWAP", A.x + 5, A.y - 7); g.beginPath(); g.arc(A.x, A.y, 3, 0, 6.3); g.fill();
         }
+        else if (d.kind === "vline") { line(A.x, 0, A.x, MAIN_H); tag(g, A.x, MAIN_H - 10, fmtFull(d.a.t), d.color, col.bg, true); }
+        else if (d.kind === "ellipse") { g.globalAlpha = 0.1; g.beginPath(); g.ellipse((A.x + B.x) / 2, (A.y + B.y) / 2, Math.abs(B.x - A.x) / 2 || 1, Math.abs(B.y - A.y) / 2 || 1, 0, 0, 6.2832); g.fill(); g.globalAlpha = 1; g.stroke(); }
+        else if (d.kind === "long" || d.kind === "short") {
+          const stopP = (d.c ?? d.b).p, tgtP = d.b.p, x0 = Math.min(A.x, B.x), w = Math.max(40, Math.abs(B.x - A.x)), yE = A.y, yT = sc.y(tgtP), yS = sc.y(stopP);
+          const st = positionStats(d.kind, d.a.p, tgtP, stopP);
+          g.fillStyle = col.up + "26"; g.fillRect(x0, Math.min(yE, yT), w, Math.abs(yT - yE)); g.fillStyle = col.down + "26"; g.fillRect(x0, Math.min(yE, yS), w, Math.abs(yS - yE));
+          g.strokeStyle = col.up; g.strokeRect(x0, Math.min(yE, yT), w, Math.abs(yT - yE)); g.strokeStyle = col.down; g.strokeRect(x0, Math.min(yE, yS), w, Math.abs(yS - yE));
+          g.strokeStyle = d.color; line(x0, yE, x0 + w, yE);
+          const lab = st ? `${d.kind === "long" ? "LONG" : "SHORT"}  R:R ${st.rr.toFixed(2)}  +${st.rewardPct.toFixed(2)}% / -${st.riskPct.toFixed(2)}%` : `${d.kind === "long" ? "LONG" : "SHORT"}  (set target and stop on the correct sides of entry)`;
+          tag(g, x0 + w, Math.min(yE, yT, yS) - 10, lab, st ? col.up : col.down, col.bg, true);
+        }
         else if (d.kind === "ray") { ray(A, B); }
         else if (d.kind === "arrow") { line(A.x, A.y, B.x, B.y); const ang = Math.atan2(B.y - A.y, B.x - A.x); g.beginPath(); g.moveTo(B.x, B.y); g.lineTo(B.x - 11 * Math.cos(ang - 0.4), B.y - 11 * Math.sin(ang - 0.4)); g.lineTo(B.x - 11 * Math.cos(ang + 0.4), B.y - 11 * Math.sin(ang + 0.4)); g.closePath(); g.fill(); }
         else if (d.kind === "text") { g.font = "bold 12px ui-monospace, Menlo, Consolas, monospace"; g.fillText(d.text || "Note", A.x + 6, A.y - 6); g.font = "11px ui-monospace, Menlo, Consolas, monospace"; g.beginPath(); g.arc(A.x, A.y, 3, 0, 6.3); g.fill(); }
@@ -385,10 +397,12 @@ export function ChartCanvas(p: Props) {
       const rayTo = (p1: { x: number; y: number }, p2: { x: number; y: number }) => { const e = extendTo(p1.x, p1.y, p2.x, p2.y, p2.x >= p1.x ? far : -40); segs.push([p1.x, p1.y, e ? e[0] : p2.x, e ? e[1] : p2.y]); };
       if (d.kind === "hline" || d.kind === "alert") segs.push([0, A.y, plotW, A.y]);
       else if (d.kind === "avwap") segs.push([A.x - 4, A.y, A.x + 40, A.y]);
+      else if (d.kind === "vline") segs.push([A.x, 0, A.x, MAIN_H]);
+      else if (d.kind === "long" || d.kind === "short") { const x0 = Math.min(A.x, B.x), w = Math.max(40, Math.abs(B.x - A.x)), yT = sc.y(d.b.p), yS = sc.y((d.c ?? d.b).p); segs.push([x0, yT, x0 + w, yT], [x0, yS, x0 + w, yS], [x0, A.y, x0 + w, A.y], [x0, yT, x0, yS], [x0 + w, yT, x0 + w, yS]); }
       else if (d.kind === "trend" || d.kind === "arrow") segs.push([A.x, A.y, B.x, B.y]);
       else if (d.kind === "ray") rayTo(A, B);
       else if (d.kind === "text") segs.push([A.x - 4, A.y, A.x + 12 + 7 * (d.text?.length ?? 4), A.y]);
-      else if (d.kind === "rect" || d.kind === "range") segs.push([A.x, A.y, B.x, A.y], [B.x, A.y, B.x, B.y], [B.x, B.y, A.x, B.y], [A.x, B.y, A.x, A.y]);
+      else if (d.kind === "rect" || d.kind === "range" || d.kind === "ellipse") segs.push([A.x, A.y, B.x, A.y], [B.x, A.y, B.x, B.y], [B.x, B.y, A.x, B.y], [A.x, B.y, A.x, A.y]);
       else if (d.kind === "channel") { const off = C.y - (Math.abs(B.x - A.x) < 1e-6 ? A.y : A.y + ((C.x - A.x) / (B.x - A.x)) * (B.y - A.y)); segs.push([A.x, A.y, B.x, B.y], [A.x, A.y + off, B.x, B.y + off]); }
       else if (d.kind === "pitchfork") { const M = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 }; for (const q of [A, B, C]) rayTo(q, { x: q.x + (M.x - A.x), y: q.y + (M.y - A.y) }); }
       else { const lv = d.kind === "fib" ? fibPrices(d.a.p, d.b.p) : fibExtPrices(d.a.p, d.b.p, (d.c ?? d.b).p); const x0 = d.kind === "fib" ? Math.min(A.x, B.x) : C.x; for (const f of lv) segs.push([x0, sc.y(f.price), plotW, sc.y(f.price)]); }
@@ -464,7 +478,7 @@ export function ChartCanvas(p: Props) {
     else if (k === "arrowleft") { v.right -= 10; clampView(); request(); } else if (k === "arrowright") { v.right += 10; clampView(); request(); }
     else if (k === "home") { v.right = 0; clampView(); request(); } else if (k === "end") latest();
     else if (k === "l") setLog((x) => !x);
-    else if (k === "t") setTool("trend"); else if (k === "h") setTool("hline"); else if (k === "f") setTool("fib"); else if (k === "b") setTool("rect"); else if (k === "y") setTool("ray"); else if (k === "a") setTool("arrow"); else if (k === "c") setTool("channel"); else if (k === "p") setTool("pitchfork"); else if (k === "e") setTool("fibext"); else if (k === "r") setTool("range"); else if (k === "x") setTool("text"); else if (k === "m") setTool("measure"); else if (k === "w") setTool("avwap"); else if (k === "l") setTool("alert");
+    else if (k === "t") setTool("trend"); else if (k === "h") setTool("hline"); else if (k === "f") setTool("fib"); else if (k === "b") setTool("rect"); else if (k === "y") setTool("ray"); else if (k === "a") setTool("arrow"); else if (k === "c") setTool("channel"); else if (k === "p") setTool("pitchfork"); else if (k === "e") setTool("fibext"); else if (k === "r") setTool("range"); else if (k === "x") setTool("text"); else if (k === "m") setTool("measure"); else if (k === "w") setTool("avwap"); else if (k === "v") setTool("vline"); else if (k === "o") setTool("ellipse"); else if (k === "g") setTool("long"); else if (k === "s") setTool("short"); else if (k === "l") setTool("alert");
     else if (k === "escape") { setTool(null); pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); request(); }
     else if (k === "delete" || k === "backspace") delSelected();
     else return;
@@ -516,4 +530,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-      }
+    }
