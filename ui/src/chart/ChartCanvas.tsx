@@ -8,7 +8,7 @@ import { bollinger, ema, macd, rsi, sma } from "../indicators";
 import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
-import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, lineBreak, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
 import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
@@ -80,7 +80,7 @@ export function ChartCanvas(p: Props) {
 
   // What we draw: transformed price series, indicators computed on it.
   const model = useMemo(() => {
-    const series: Candle[] = chartType === "heikin" ? heikinAshi(candles) : chartType === "renko" ? renko(candles, Math.max(atr(candles, 14), 1e-12)) : candles;
+    const series: Candle[] = chartType === "heikin" ? heikinAshi(candles) : chartType === "renko" ? renko(candles, Math.max(atr(candles, 14), 1e-12)) : chartType === "linebreak" ? lineBreak(candles, 3) : candles;
     const base = chartType === "heikin" ? candles : series;
     const closes = base.map((k) => k.close);
     const cmp = comparing ? rebasePct(candles, compare ?? []) : null;
@@ -220,8 +220,8 @@ export function ChartCanvas(p: Props) {
           g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
           if (chartType === "bars") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.moveTo(x - bw / 2, sc.y(k.open)); g.lineTo(x + 0.5, sc.y(k.open)); g.moveTo(x + 0.5, sc.y(k.close)); g.lineTo(x + bw / 2, sc.y(k.close)); g.stroke(); continue; }
           const yo = sc.y(k.open), yc = sc.y(k.close), top = Math.min(yo, yc), bh = Math.max(1, Math.abs(yo - yc));
-          if (chartType !== "renko") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.stroke(); }
-          const w = chartType === "renko" ? Math.max(1, Math.floor(v.spacing * 0.92)) : bw;
+          if (chartType !== "renko" && chartType !== "linebreak") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.stroke(); }
+          const w = chartType === "renko" || chartType === "linebreak" ? Math.max(1, Math.floor(v.spacing * 0.92)) : bw;
           if (chartType === "hollow" && up) { g.fillStyle = col.bg; g.fillRect(x - w / 2, top, w, bh); g.strokeRect(x - w / 2 + 0.5, top + 0.5, Math.max(1, w - 1), Math.max(1, bh - 1)); }
           else g.fillRect(x - w / 2, top, w, bh);
         }
@@ -377,7 +377,7 @@ export function ChartCanvas(p: Props) {
     if (k) {
       const chg = k.open ? ((k.close / k.open - 1) * 100) : 0;
       g.textAlign = "left"; g.fillStyle = col.text;
-      const txt = model.cmp ? `${symbol} vs ${p.compareSymbol}  (% from first shared candle)` : `${symbol} ${interval}  O ${fmtPrice(k.open)}  H ${fmtPrice(k.high)}  L ${fmtPrice(k.low)}  C ${fmtPrice(k.close)}  ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%  Vol ${fmtVol(k.volume)}${chartType === "renko" ? "  (Renko brick = ATR14)" : ""}${chartType === "heikin" ? "  (Heikin-Ashi)" : ""}`;
+      const txt = model.cmp ? `${symbol} vs ${p.compareSymbol}  (% from first shared candle)` : `${symbol} ${interval}  O ${fmtPrice(k.open)}  H ${fmtPrice(k.high)}  L ${fmtPrice(k.low)}  C ${fmtPrice(k.close)}  ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%  Vol ${fmtVol(k.volume)}${chartType === "renko" ? "  (Renko brick = ATR14)" : ""}${chartType === "linebreak" ? "  (3-line break)" : ""}${chartType === "heikin" ? "  (Heikin-Ashi)" : ""}`;
       g.fillStyle = col.bg + "cc"; g.fillRect(4, 22, g.measureText(txt).width + 10, 16); g.fillStyle = chg >= 0 ? col.up : col.down; g.fillText(txt, 8, 30);
     }
   };
@@ -563,7 +563,7 @@ export function ChartCanvas(p: Props) {
         {replayT === null ? <button onClick={startReplay} title="Replay history bar by bar">Replay</button> : (<>
           <button onClick={() => stepReplay(-1)} title="Step back">{"<"}</button><button className={playing ? "active" : ""} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button><button onClick={() => stepReplay(1)} title="Step forward">{">"}</button><button onClick={stopReplay}>Exit replay</button></>)}
         <button onClick={snapshot} title="Download the chart as a PNG">Snapshot</button>
-        <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
+        <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {p.compareSymbol} (teal) as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
@@ -592,4 +592,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+        }
