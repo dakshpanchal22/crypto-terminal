@@ -11,7 +11,7 @@ import { CHART_COLORS, type Theme } from "../theme";
 import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
-import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
+import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, sessionLevels, stochastic, supertrend } from "./indicators2";
 import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
@@ -264,6 +264,7 @@ export function ChartCanvas(p: Props) {
       if (model.hm) poly(model.hm, "#ffd24d", 1.5);
       if (model.ps) { g.fillStyle = col.mute; for (let i = Math.max(1, lo); i <= hi; i++) { const v = model.ps.sar[i]; if (!Number.isFinite(v)) continue; g.fillStyle = model.ps.dir[i] === 1 ? col.up : col.down; g.beginPath(); g.arc(xOf(i), sc.y(v), 2, 0, 6.3); g.fill(); } }
       if (model.st) { for (let i = Math.max(1, lo); i <= hi; i++) { const a = model.st.line[i - 1], b = model.st.line[i]; if (!Number.isFinite(a) || !Number.isFinite(b) || model.st.dir[i] !== model.st.dir[i - 1]) continue; g.strokeStyle = model.st.dir[i] === 1 ? col.up : col.down; g.lineWidth = 2; g.beginPath(); g.moveTo(xOf(i - 1), sc.y(a)); g.lineTo(xOf(i), sc.y(b)); g.stroke(); } }
+      if (ind.sessions && !model.cmp) { for (const lv of sessionLevels(candles)) { const y = sc.y(lv.price); if (y < mainTop - 2 || y > mainBot + 2) continue; g.strokeStyle = lv.label === "DO" ? col.a : lv.label.startsWith("PW") ? "#b46bff" : lv.label === "PDC" ? col.mute : lv.label === "PDH" ? col.up : col.down; g.setLineDash([8, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]); g.fillStyle = g.strokeStyle; g.font = "10px monospace"; g.textAlign = "left"; g.fillText(`${lv.label} ${fmtPrice(lv.price)}`, 4, y - 3); } }
       if (ind.pivots) { const pv = pivotsFn(S, lo, hi); if (pv) for (const [k, val] of Object.entries(pv)) { const y = sc.y(val); g.strokeStyle = k === "p" ? col.a : k.startsWith("r") ? col.up + "99" : col.down + "99"; g.setLineDash([2, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]); g.fillStyle = col.text; g.textAlign = "left"; g.fillText(k.toUpperCase(), 4, y - 6); } }
     }
 
@@ -636,4 +637,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+                                                }
