@@ -38,12 +38,18 @@ describe("chart tools", () => {
 });
 
 describe("workspaces and storage shapes", () => {
+  it("keeps up to three compare symbols and drops junk ones", () => {
+    const w = sanitizeWorkspace({ name: "x", symbol: "BTCUSDT", interval: "5m", chartType: "candles", compare: ["ETHUSDT", "bad symbol", "SOLUSDT", "BNBUSDT", "XRPUSDT"], ind: {}, panels: {} })!;
+    expect(w.compare).toEqual(["ETHUSDT", "SOLUSDT", "BNBUSDT"]);
+    const none = sanitizeWorkspace({ name: "y", symbol: "BTCUSDT", interval: "5m", chartType: "candles", compare: "nope", ind: {}, panels: {} })!;
+    expect(none.compare).toEqual([]);
+  });
   it("sanitizes a workspace and rejects nameless ones", () => {
     expect(sanitizeWorkspace({ symbol: "BTCUSDT" })).toBeNull();
     expect(sanitizeWorkspace("x")).toBeNull();
     const w = sanitizeWorkspace({ name: " Swing ", symbol: "bad symbol", interval: "7m", chartType: "weird", compare: "ETHUSDT", ind: { rsi: true, ema20: "yes" }, panels: { paper: true } })!;
     expect(w.name).toBe("Swing"); expect(w.symbol).toBe("BTCUSDT"); expect(w.interval).toBe("5m"); expect(w.chartType).toBe("candles");
-    expect(w.compare).toBe("ETHUSDT"); expect(w.ind.rsi).toBe(true); expect(w.ind.ema20).toBe(DEFAULT_IND.ema20); expect(w.panels.paper).toBe(true);
+    expect(w.compare).toEqual(["ETHUSDT"]); expect(w.ind.rsi).toBe(true); expect(w.ind.ema20).toBe(DEFAULT_IND.ema20); expect(w.panels.paper).toBe(true);
   });
   it("Paper panel is hidden by default", () => { expect(DEFAULT_PANELS.paper).toBe(false); expect(sanitizePanels(undefined).paper).toBe(false); expect(sanitizeInd(null)).toEqual(DEFAULT_IND); });
   it("upsert replaces by name and sorts", () => {
