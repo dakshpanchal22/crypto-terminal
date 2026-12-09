@@ -54,7 +54,7 @@ export function ChartCanvas(p: Props) {
   const pz = useRef({ zoom: 1, shift: 0 });
   const [manualPx, setManualPx] = useState(false);
   const pts = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ d0: number; sp0: number } | null>(null);
+  const pinch = useRef<{ d0: number; sp0: number; mx: number; my: number; shift0: number } | null>(null);
   const axisDrag = useRef<{ y: number; zoom: number } | null>(null);
   const view = useRef({ right: 0, spacing: 8, init: false, firstTime: 0 });
   const mouse = useRef<{ x: number; y: number } | null>(null);
@@ -167,6 +167,8 @@ export function ChartCanvas(p: Props) {
   };
   const xOf = (i: number) => { const { plotW, v } = geom(); return plotW - (v.right - i + 0.5) * v.spacing; };
   const idxAt = (x: number) => { const { plotW, v } = geom(); return v.right + 0.5 - (plotW - x) / v.spacing; };
+  /** Zoom the time axis around a point on the canvas, so the candle under the finger stays under it. */
+  const zoomAt = (x: number, factor: number) => { const { plotW, v } = geom(); const idx0 = v.right + 0.5 - (plotW - x) / v.spacing; v.spacing = Math.max(MIN_SP, Math.min(MAX_SP, v.spacing * factor)); v.right = idx0 - 0.5 + (plotW - x) / v.spacing; clampView(); request(); };
 
   const clampView = () => {
     const { plotW, v } = geom(), vis = plotW / v.spacing, n = model.series.length;
@@ -547,7 +549,7 @@ export function ChartCanvas(p: Props) {
     const m = pos(e); try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* synthetic or finished pointer */ }
     const { plotW } = geom();
     pts.current.set(e.pointerId, m);
-    if (pts.current.size === 2) { const [p1, p2] = [...pts.current.values()]; pinch.current = { d0: Math.max(10, Math.hypot(p1.x - p2.x, p1.y - p2.y)), sp0: view.current.spacing }; drag.current = null; return; }
+    if (pts.current.size === 2) { const [p1, p2] = [...pts.current.values()]; pinch.current = { d0: Math.max(10, Math.hypot(p1.x - p2.x, p1.y - p2.y)), sp0: view.current.spacing, mx: (p1.x + p2.x) / 2, my: (p1.y + p2.y) / 2, shift0: pz.current.shift }; drag.current = null; return; }
     if (m.x > plotW) { if (m.y < MAIN_H) axisDrag.current = { y: m.y, zoom: pz.current.zoom }; return; }
     if (tool && !model.cmp && m.y < MAIN_H) {
       const a = anchor(m.x, m.y); if (!a) return;
@@ -581,7 +583,15 @@ export function ChartCanvas(p: Props) {
     const m = pos(e); mouse.current = m;
     if (p.syncId && model.series.length) syncBus.dispatchEvent(new CustomEvent<SyncMsg>("sync", { detail: { src: me.current, group: p.syncId, t: Math.round(indexToTime(times, idxAt(m.x), step)) } }));
     if (pts.current.has(e.pointerId)) pts.current.set(e.pointerId, m);
-    if (pinch.current && pts.current.size >= 2) { const [p1, p2] = [...pts.current.values()]; const dd = Math.hypot(p1.x - p2.x, p1.y - p2.y); view.current.spacing = Math.max(MIN_SP, Math.min(MAX_SP, pinch.current.sp0 * (dd / pinch.current.d0))); clampView(); request(); return; }
+    if (pinch.current && pts.current.size >= 2) {
+      const [p1, p2] = [...pts.current.values()], P = pinch.current, { plotW } = geom();
+      const dd = Math.hypot(p1.x - p2.x, p1.y - p2.y), midY = (p1.y + p2.y) / 2;
+      const idx0 = view.current.right + 0.5 - (plotW - P.mx) / view.current.spacing;
+      view.current.spacing = Math.max(MIN_SP, Math.min(MAX_SP, P.sp0 * (dd / P.d0)));
+      view.current.right = idx0 - 0.5 + (plotW - P.mx) / view.current.spacing;
+      if (Math.abs(midY - P.my) > 2) { pz.current.shift = P.shift0 + (midY - P.my) / (MAIN_H - 12); setManualPx(true); }
+      clampView(); request(); return;
+    }
     if (axisDrag.current) { pz.current.zoom = Math.max(0.1, Math.min(10, axisDrag.current.zoom * Math.exp((m.y - axisDrag.current.y) / 150))); setManualPx(true); request(); return; }
     const ed = edit.current;
     if (ed) {
@@ -688,7 +698,7 @@ export function ChartCanvas(p: Props) {
       </div>
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {[p.compareSymbol, ...(p.extraCompare ?? []).map((e) => e.symbol)].filter(Boolean).join(", ")} as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
       {firedMsgs.length > 0 && <div className="warn small" role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><b>ALERT</b><span>{firedMsgs.join(" | ")}</span><button onClick={() => setFiredMsgs([])}>Dismiss</button></div>}
-      <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
+      <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { const mm = pos(e); if (mm.x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); return; } zoomAt(mm.x, view.current.spacing > 14 ? 0.6 : 1.6); }}
         onPointerLeave={() => { mouse.current = null; if (p.syncId) syncBus.dispatchEvent(new CustomEvent<SyncMsg>("sync", { detail: { src: me.current, group: p.syncId, t: null } })); request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
       <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, Y ray, A arrow, H h-line, C channel, P pitchfork, F fib, E fib ext, B box, R range, X text, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Esc cancel. Drawings are saved in this browser only.</div>
       {ind.vpsetups && <VpPanel data={vpData ?? { levels: new Map(), ranges: new Map(), trades: [], all: { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, byKind: { "va-reject": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, "va-retest": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, "lvn-reject": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 } }, days: 0 }} candlesN={candles.length} lastClose={candles.length ? candles[candles.length - 1].close : 0} lastTime={candles.length ? candles[candles.length - 1].time : 0} intraday={intraday} interval={interval} atrVal={candles.length > 15 ? atr(candles, 14) : 0} />}
@@ -715,4 +725,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                                      }
+                                                       }
