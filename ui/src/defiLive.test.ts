@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveClass, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact } from "./defiLive";
+import { moveClass, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, parseChainDex } from "./defiLive";
 
 describe("chain TVL", () => {
   it("sorts by size and drops chains that report nothing", () => {
@@ -126,5 +126,25 @@ describe("formatting", () => {
     expect(moveClass(-1)).toBe("down");
     expect(moveClass(0)).toBe("dim");
     expect(moveClass(null)).toBe("dim");
+  });
+});
+
+describe("per-chain DEX volume", () => {
+  it("reads the 24h figure, the change and the biggest venue", () => {
+    const j = { total24h: 1477055908.46, change_1d: -29.52, protocols: [
+      { name: "Uniswap", total24h: 900 },
+      { name: "Curve", total24h: 2100 },
+      { name: "Dead", total24h: 0 },
+      { total24h: 5000 },
+    ] };
+    const d = parseChainDex("Ethereum", j);
+    expect(d.chain).toBe("Ethereum");
+    expect(d.vol24h).toBeCloseTo(1477055908.46, 2);
+    expect(d.change1d).toBeCloseTo(-29.52, 2);
+    expect(d.top).toEqual({ name: "Curve", vol24h: 2100 });
+  });
+  it("leaves blanks instead of inventing figures", () => {
+    expect(parseChainDex("X", null)).toEqual({ chain: "X", vol24h: null, change1d: null, top: null });
+    expect(parseChainDex("X", { protocols: "nope" }).top).toBeNull();
   });
 });
