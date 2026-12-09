@@ -119,6 +119,9 @@ describe("sources table", () => {
     expect(TABS.length).toBe(12);
     expect(new Set(SOURCES.map((r) => r.key))).toEqual(new Set(TABS.map((t) => t.key)));
     for (const r of SOURCES) { expect(r.limits.length).toBeGreaterThan(10); expect(r.source.length).toBeGreaterThan(3); }
+    // and in the same order as the nav, so the table reads like the site
+    const order = SOURCES.map((r) => r.key).filter((k, i, a) => a.indexOf(k) === i);
+    expect(order).toEqual(TABS.map((t) => t.key));
   });
   it("every tab has a route of its own", () => {
     for (const t of TABS) expect(parseRoute(t.href).view).toBe(t.views[0]);
