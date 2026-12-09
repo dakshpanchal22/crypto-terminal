@@ -1,6 +1,7 @@
 // Liquidations panel: forced closes on OKX and Gate (public data).
 import { useEffect, useState } from "react";
 import { cascade, cascadeTone, fetchLiquidations, fetchLiquidationsMany, formatUsd, Liq, summarize, tone } from "./liquidations";
+import { num0 } from "./format";
 
 const WINDOWS: [string, number][] = [["1h", 3600e3], ["4h", 4 * 3600e3], ["24h", 24 * 3600e3]];
 const MAJORS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
@@ -67,7 +68,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
           </div>
           <div className="small"><span className="down">Longs {formatUsd(s.longUsd)}</span> | <span className="up">Shorts {formatUsd(s.shortUsd)}</span> | {s.count} events</div>
           <p className="small dim">{tone(s)}</p>
-          {s.biggest && <p className="small dim">Biggest: {formatUsd(s.biggest.usd)} {s.biggest.side} on {s.biggest.venue} at {s.biggest.price.toLocaleString("en-US")}</p>}
+          {s.biggest && <p className="small dim">Biggest: {formatUsd(s.biggest.usd)} {s.biggest.side} on {s.biggest.venue} at {num0(s.biggest.price)}</p>}
         </>
       )}
       {errors.length > 0 && <p className="small dim">Unavailable: {errors.join(", ")}.</p>}
