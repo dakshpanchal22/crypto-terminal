@@ -9,6 +9,7 @@ import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 import { absorption, deltaSeries, divergences, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
 import { num0 } from "./format";
+import { BookHeatmap } from "./BookHeatmap";
 
 const OF_INTERVALS = ["1m", "5m", "15m", "1h"];
 const secs = (i: string) => (i === "1m" ? 60 : i === "5m" ? 300 : i === "15m" ? 900 : 3600);
@@ -230,6 +231,8 @@ export function OrderFlowView() {
           </p>
         </>)}
       </div>
+
+      <BookHeatmap coin={coin} />
 
       <div className="panel">
         <h3>Absorption <small>heavy volume, narrow range</small></h3>
