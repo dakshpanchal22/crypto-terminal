@@ -236,3 +236,15 @@ export function fmtFull(t: number): string {
   const d = new Date(t * 1000);
   return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
+
+/** Point of control and the 70% value area of a volume profile, as prices (bucket edges). */
+export function profileStats(vp: { lo: number; hi: number; total: number[] }): { poc: number; vah: number; val: number } {
+  const n = vp.total.length, bh = (vp.hi - vp.lo) / n, sum = vp.total.reduce((a, b) => a + b, 0);
+  let p = 0; for (let j = 1; j < n; j++) if (vp.total[j] > vp.total[p]) p = j;
+  let lo = p, hi = p, acc = vp.total[p];
+  while (acc < sum * 0.7 && (lo > 0 || hi < n - 1)) {
+    const dn = lo > 0 ? vp.total[lo - 1] : -1, upv = hi < n - 1 ? vp.total[hi + 1] : -1;
+    if (upv >= dn) { hi++; acc += vp.total[hi]; } else { lo--; acc += vp.total[lo]; }
+  }
+  return { poc: vp.lo + bh * (p + 0.5), vah: vp.lo + bh * (hi + 1), val: vp.lo + bh * lo };
+}
