@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { categoryTotals, loadDefi, type DefiSnapshot } from "./defi";
-import { pct, usdShort } from "./format";
+import { pct, usdShort, pctOf } from "./format";
 import { ago } from "./news";
 
 export function DefiView() {
@@ -34,7 +34,7 @@ export function DefiView() {
                 <td className={(p.d1 ?? 0) >= 0 ? "up" : "down"}>{pct(p.d1)}</td><td className={(p.d7 ?? 0) >= 0 ? "up" : "down"}>{pct(p.d7)}</td><td className="dim small">{p.chains.slice(0, 4).join(", ")}{p.chains.length > 4 ? ` +${p.chains.length - 4}` : ""}</td></tr>)}
             </tbody></table>
           </>)}
-          {tab === "chains" && <table><thead><tr><th>#</th><th>Chain</th><th>TVL</th><th>Share</th></tr></thead><tbody>{snap.chains.map((c, i) => <tr key={c.name}><td>{i + 1}</td><td>{c.name}</td><td>{usdShort(c.tvl)}</td><td className="dim">{totalTvl ? ((c.tvl / totalTvl) * 100).toFixed(1) + "%" : ""}</td></tr>)}</tbody></table>}
+          {tab === "chains" && <table><thead><tr><th>#</th><th>Chain</th><th>TVL</th><th>Share</th></tr></thead><tbody>{snap.chains.map((c, i) => <tr key={c.name}><td>{i + 1}</td><td>{c.name}</td><td>{usdShort(c.tvl)}</td><td className="dim">{totalTvl ? pctOf((c.tvl / totalTvl) * 100, 1) : ""}</td></tr>)}</tbody></table>}
           {tab === "stables" && <table><thead><tr><th>#</th><th>Stablecoin</th><th>Peg</th><th>Circulating</th><th>Price</th></tr></thead><tbody>{snap.stables.map((s, i) => <tr key={s.name}><td>{i + 1}</td><td>{s.name} <span className="dim">{s.symbol}</span></td><td className="dim">{s.pegType.replace("peggedUSD", "USD").replace("pegged", "")}</td><td>{usdShort(s.circulating)}</td><td className={s.price !== null && Math.abs(s.price - 1) > 0.005 ? "down" : ""}>{s.price === null ? "n/a" : "$" + s.price.toFixed(4)}</td></tr>)}</tbody></table>}
         </>)}
       </div>
