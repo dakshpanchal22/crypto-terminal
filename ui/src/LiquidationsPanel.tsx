@@ -1,13 +1,16 @@
 // Liquidations panel: forced closes on OKX and Gate (public data).
 import { useEffect, useState } from "react";
-import { fetchLiquidations, formatUsd, Liq, summarize, tone } from "./liquidations";
+import { cascade, cascadeTone, fetchLiquidations, fetchLiquidationsMany, formatUsd, Liq, summarize, tone } from "./liquidations";
 
 const WINDOWS: [string, number][] = [["1h", 3600e3], ["4h", 4 * 3600e3], ["24h", 24 * 3600e3]];
+const MAJORS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
 
 export function LiquidationsPanel({ symbol }: { symbol: string }) {
   const [liqs, setLiqs] = useState<Liq[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [win, setWin] = useState(1);
+  const [majors, setMajors] = useState<{ liqs: Liq[]; errors: string[] } | null>(null);
+  const [seenAt, setSeenAt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -19,10 +22,14 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
         setErrors(r.errors);
       });
     load();
+    const loadMajors = () => fetchLiquidationsMany(MAJORS).then((r) => { if (!cancelled) { setMajors(r); setSeenAt(Date.now()); } }).catch(() => {});
+    loadMajors();
     const t = setInterval(load, 60000);
+    const t2 = setInterval(loadMajors, 60000);
     return () => {
       cancelled = true;
       clearInterval(t);
+      clearInterval(t2);
     };
   }, [symbol]);
 
@@ -31,6 +38,23 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
   return (
     <div className="panel liq">
       <h3>Liquidations <span className="dim">(OKX + Gate)</span></h3>
+      {majors && (() => {
+        const now = Date.now();
+        const c = cascade(majors.liqs, now);
+        const fresh = majors.liqs.length ? Math.round((now - Math.max(...majors.liqs.map((l) => l.time))) / 1000) : null;
+        return (
+          <div className="small" style={{ marginBottom: 6 }}>
+            <b className={c.verdict === "forced" ? "down" : c.verdict === "elevated" ? undefined : "dim"}>Cascade read (BTC, ETH, SOL):</b>{" "}
+            <span className={c.verdict === "forced" ? "down" : "dim"}>{cascadeTone(c)}</span>
+            <div className="dim">
+              Measured from {majors.liqs.length} venue events{seenAt ? `, newest ${fresh === null ? "none" : `${fresh}s`} old when last polled` : ""}
+              {c.ratio === null ? "" : `, trailing pace ${formatUsd(c.baselinePerMin)}/min over ${Math.round(c.minutes)} min`}.
+              OKX and Gate publish liquidations over REST, polled once a minute, so a cascade inside the last few seconds may not be in this count yet. Nothing is smoothed or filled in.
+              {majors.errors.length ? ` Unavailable: ${majors.errors.join(", ")}.` : ""}
+            </div>
+          </div>
+        );
+      })()}
       <div className="toolbar">
         {WINDOWS.map(([n], i) => <button key={n} className={i === win ? "active" : ""} onClick={() => setWin(i)}>{n}</button>)}
       </div>
