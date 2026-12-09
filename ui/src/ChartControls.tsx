@@ -3,7 +3,7 @@ import { CHART_TYPES, cleanPair, isPair, type ChartType } from "./chartTools";
 import { indLabel, useParams } from "./chart/params";
 import { IND_LABELS, PANELS, upsertWorkspace, type Indicators, type PanelId, type PanelState, type Workspace } from "./workspace";
 
-const PANEL_LABELS: Record<PanelId, string> = { watchlist: "Watchlist", signal: "Signal", alerts: "Alerts", paper: "Paper (fake money)", orderbook: "Order book", trades: "Trades", derivatives: "Derivatives", liquidations: "Liquidations", spot: "Spot", news: "News", screener: "Screener", risk: "Risk" };
+const PANEL_LABELS: Record<PanelId, string> = { watchlist: "Watchlist", signal: "Signal", alerts: "Alerts", paper: "Paper (fake money)", orderbook: "Order book", trades: "Trades", derivatives: "Funding & OI", liquidations: "Liquidations", spot: "Spot", news: "News", screener: "Screener", risk: "Risk" };
 
 type Props = {
   chartType: ChartType; setChartType: (t: ChartType) => void;
