@@ -1,0 +1,152 @@
+// Spot venues side by side: the same coin quoted by several exchanges at once, read from each venue's own public
+// ticker endpoint by this browser. Reachability was measured from this browser on 2026-12-10: OKX, Bitget, Kraken,
+// Coinbase and Gate answer; Binance, Bybit and MEXC are refused from here (CORS or geo), so they are not listed.
+//
+// Quotes are never mixed across quote currencies: USDT and USD are different assets, so the cross-venue gap is
+// computed only between venues quoting the same currency, and the panel says which venues it left out and why.
+
+export type QuoteCcy = "USDT" | "USD";
+
+export interface SpotQuote {
+  venue: string;
+  symbol: string;
+  quoteCcy: QuoteCcy;
+  bid: number | null;
+  ask: number | null;
+  last: number | null;
+  volumeUsd: number | null;
+  at: number;
+  error: string | null;
+}
+
+export interface VenueDef { id: string; name: string; quoteCcy: QuoteCcy; url: (base: string) => string }
+
+const n = (v: unknown): number | null => {
+  const x = Number(v);
+  return Number.isFinite(x) && x > 0 ? x : null;
+};
+
+/** Kraken spells bitcoin XBT, every other venue on this list uses BTC. */
+const krakenBase = (b: string) => (b === "BTC" ? "XBT" : b);
+
+export const VENUES: VenueDef[] = [
+  { id: "okx", name: "OKX", quoteCcy: "USDT", url: (b) => `https://www.okx.com/api/v5/market/ticker?instId=${b}-USDT` },
+  { id: "bitget", name: "Bitget", quoteCcy: "USDT", url: (b) => `https://api.bitget.com/api/v2/spot/market/tickers?symbol=${b}USDT` },
+  { id: "gate", name: "Gate", quoteCcy: "USDT", url: (b) => `https://api.gateio.ws/api/v4/spot/tickers?currency_pair=${b}_USDT` },
+  { id: "kraken", name: "Kraken", quoteCcy: "USDT", url: (b) => `https://api.kraken.com/0/public/Ticker?pair=${krakenBase(b)}USDT` },
+  { id: "coinbase", name: "Coinbase", quoteCcy: "USD", url: (b) => `https://api.exchange.coinbase.com/products/${b}-USD/ticker` },
+];
+
+const empty = (venue: string, symbol: string, quoteCcy: QuoteCcy, error: string): SpotQuote =>
+  ({ venue, symbol, quoteCcy, bid: null, ask: null, last: null, volumeUsd: null, at: Date.now(), error });
+
+/** OKX spot ticker: bidPx, askPx, last, volCcy24h is the quote-currency volume. */
+export function parseOkxSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
+  const d = Array.isArray(j?.data) ? j.data[0] : null;
+  if (!d) return empty("OKX", symbol, "USDT", "no row in the OKX answer");
+  return { venue: "OKX", symbol, quoteCcy: "USDT", bid: n(d.bidPx), ask: n(d.askPx), last: n(d.last), volumeUsd: n(d.volCcy24h), at, error: null };
+}
+
+/** Bitget spot tickers: lastPr, bidPr, askPr, quoteVolume in USDT. */
+export function parseBitgetSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
+  const d = Array.isArray(j?.data) ? j.data[0] : null;
+  if (!d) return empty("Bitget", symbol, "USDT", "no row in the Bitget answer");
+  return { venue: "Bitget", symbol, quoteCcy: "USDT", bid: n(d.bidPr), ask: n(d.askPr), last: n(d.lastPr), volumeUsd: n(d.quoteVolume), at, error: null };
+}
+
+/** Gate spot tickers: highest_bid, lowest_ask, last, quote_volume. */
+export function parseGateSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
+  const d = Array.isArray(j) ? j[0] : null;
+  if (!d) return empty("Gate", symbol, "USDT", "no row in the Gate answer");
+  return { venue: "Gate", symbol, quoteCcy: "USDT", bid: n(d.highest_bid), ask: n(d.lowest_ask), last: n(d.last), volumeUsd: n(d.quote_volume), at, error: null };
+}
+
+/** Kraken ticker: a = [ask, ...], b = [bid, ...], c = [last, ...], v = [vol today, vol 24h] in base coin. */
+export function parseKrakenSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
+  const result = j?.result && typeof j.result === "object" ? Object.values(j.result)[0] as any : null;
+  if (!result) return empty("Kraken", symbol, "USDT", Array.isArray(j?.error) && j.error.length ? String(j.error[0]) : "no row in the Kraken answer");
+  const last = n(Array.isArray(result.c) ? result.c[0] : null);
+  const volBase = n(Array.isArray(result.v) ? result.v[1] : null);
+  return {
+    venue: "Kraken", symbol, quoteCcy: "USDT",
+    bid: n(Array.isArray(result.b) ? result.b[0] : null),
+    ask: n(Array.isArray(result.a) ? result.a[0] : null),
+    last,
+    volumeUsd: volBase !== null && last !== null ? volBase * last : null,
+    at, error: null,
+  };
+}
+
+/** Coinbase ticker: bid, ask, price, volume in base coin. This venue quotes USD, not USDT. */
+export function parseCoinbaseSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
+  const last = n(j?.price);
+  const volBase = n(j?.volume);
+  if (last === null && n(j?.bid) === null) return empty("Coinbase", symbol, "USD", "no row in the Coinbase answer");
+  return {
+    venue: "Coinbase", symbol, quoteCcy: "USD",
+    bid: n(j?.bid), ask: n(j?.ask), last,
+    volumeUsd: volBase !== null && last !== null ? volBase * last : null,
+    at, error: null,
+  };
+}
+
+export interface VenueRow {
+  venue: string;
+  quoteCcy: QuoteCcy;
+  bid: number | null;
+  ask: number | null;
+  last: number | null;
+  mid: number | null;
+  spreadBps: number | null;
+  volumeUsd: number | null;
+  ageMs: number;
+  error: string | null;
+}
+
+export interface VenueComparison {
+  rows: VenueRow[];
+  /** Best bid and best ask among venues quoting the same currency as `ccy`. */
+  ccy: QuoteCcy;
+  bestBid: { venue: string; price: number } | null;
+  bestAsk: { venue: string; price: number } | null;
+  /** Positive when the best bid is above the best ask across venues: a buy-then-sell gap before fees. */
+  gapBps: number | null;
+  /** Spread of the single tightest venue, which is what a plain taker pays. */
+  tightestBps: number | null;
+  /** Venues left out of the gap because they quote a different currency. */
+  excluded: string[];
+  notes: string[];
+}
+
+/** Compare quotes. The gap uses one quote currency only; anything else is listed but excluded, with a note. */
+export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteCcy = "USDT"): VenueComparison {
+  const rows: VenueRow[] = quotes.map((q) => {
+    const mid = q.bid !== null && q.ask !== null ? (q.bid + q.ask) / 2 : q.last;
+    const spreadBps = q.bid !== null && q.ask !== null && mid ? ((q.ask - q.bid) / mid) * 10_000 : null;
+    return { venue: q.venue, quoteCcy: q.quoteCcy, bid: q.bid, ask: q.ask, last: q.last, mid, spreadBps, volumeUsd: q.volumeUsd, ageMs: Math.max(0, now - q.at), error: q.error };
+  }).sort((a, b) => (b.volumeUsd ?? -1) - (a.volumeUsd ?? -1));
+
+  const inCcy = rows.filter((r) => r.quoteCcy === ccy && !r.error);
+  const excluded = rows.filter((r) => r.quoteCcy !== ccy).map((r) => `${r.venue} (quotes ${r.quoteCcy})`);
+
+  let bestBid: { venue: string; price: number } | null = null;
+  let bestAsk: { venue: string; price: number } | null = null;
+  for (const r of inCcy) {
+    if (r.bid !== null && (!bestBid || r.bid > bestBid.price)) bestBid = { venue: r.venue, price: r.bid };
+    if (r.ask !== null && (!bestAsk || r.ask < bestAsk.price)) bestAsk = { venue: r.venue, price: r.ask };
+  }
+  const gapBps = bestBid && bestAsk && bestAsk.price > 0 ? ((bestBid.price - bestAsk.price) / bestAsk.price) * 10_000 : null;
+  const spreads = inCcy.map((r) => r.spreadBps).filter((x): x is number => x !== null);
+  const tightestBps = spreads.length ? Math.min(...spreads) : null;
+
+  const notes: string[] = [];
+  if (gapBps !== null && gapBps <= 0) notes.push("No cross-venue gap: every venue's best ask is at or above the best bid elsewhere, so the books overlap.");
+  if (excluded.length) notes.push(`Left out of the gap because they quote another currency: ${excluded.join(", ")}.`);
+  const stale = rows.filter((r) => !r.error && now - r.ageMs > 60_000);
+  if (stale.length) notes.push(`Not refreshed in the last minute: ${stale.map((r) => r.venue).join(", ")}.`);
+  const failed = rows.filter((r) => r.error);
+  if (failed.length) notes.push(`Not answering: ${failed.map((r) => `${r.venue} (${r.error})`).join(", ")}.`);
+  notes.push("Gap and spreads are quoted before trading fees, withdrawal fees and transfer time. A positive gap is not free money.");
+
+  return { rows, ccy, bestBid, bestAsk, gapBps, tightestBps, excluded, notes };
+}
