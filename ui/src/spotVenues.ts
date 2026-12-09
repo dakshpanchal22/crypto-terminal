@@ -142,7 +142,7 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
   const notes: string[] = [];
   if (gapBps !== null && gapBps <= 0) notes.push("No cross-venue gap: every venue's best ask is at or above the best bid elsewhere, so the books overlap.");
   if (excluded.length) notes.push(`Left out of the gap because they quote another currency: ${excluded.join(", ")}.`);
-  const stale = rows.filter((r) => !r.error && now - r.ageMs > 60_000);
+  const stale = rows.filter((r) => !r.error && r.ageMs > 60_000);
   if (stale.length) notes.push(`Not refreshed in the last minute: ${stale.map((r) => r.venue).join(", ")}.`);
   const failed = rows.filter((r) => r.error);
   if (failed.length) notes.push(`Not answering: ${failed.map((r) => `${r.venue} (${r.error})`).join(", ")}.`);
