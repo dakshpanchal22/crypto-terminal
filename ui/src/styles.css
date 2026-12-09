@@ -254,3 +254,10 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .brief-raw { white-space: pre-wrap; font-size: 11px; color: #d0d0d0; background: #0a0c0f; border: 1px solid #222; padding: 8px; max-height: 300px; overflow: auto; }
 .news-export { background: none; border: 1px solid var(--amber); color: var(--amber); font-size: 10px; padding: 1px 7px; cursor: pointer; }
 .news-export:disabled { opacity: .5; cursor: default; }
+
+/* News: new-story badge and the per-story deep read */
+.news-new { margin-left: 8px; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--amber, #f0a030); color: #111; border: none; cursor: pointer; }
+.story-read { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.story-read h5 { margin: 12px 0 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber, #f0a030); }
+.story-read ul { margin: 4px 0 4px 16px; padding: 0; }
+.story-read li { margin: 2px 0; }
