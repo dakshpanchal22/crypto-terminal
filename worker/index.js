@@ -33,44 +33,108 @@ async function snapshot(env) {
 
 
 // Derivatives collector: funding rate and open interest snapshots, so the panel can show 1h/4h/24h changes.
-// Sources are read server-side where the browser cannot reach them: OKX and Bitget directly, and CoinGecko's
-// public derivatives list for venues that block browser calls (Binance futures, Bybit). Nothing is estimated:
-// a venue that does not answer is skipped for that run.
+// Every venue is read server-side and tried on its own. A venue that blocks this Worker's egress is skipped
+// for that run and never filled in. Retries back off on 429 and 5xx; a 403 or 451 gives up at once, because
+// repeating it cannot change the answer.
 const DERIV_COINS = ['BTC', 'ETH', 'SOL'];
 const DERIV_MS = 300000;
+const fin = (x) => { const n = Number(x); return Number.isFinite(n) ? n : null; };
 
-async function jget(url, ms = 8000) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), ms);
-  try {
-    const r = await fetch(url, { signal: ctrl.signal, headers: { accept: 'application/json', 'user-agent': 'krypto-shesha/1.0' } });
-    if (!r.ok) throw new Error('http ' + r.status);
-    return await r.json();
-  } finally { clearTimeout(t); }
+async function jreq(url, opts = {}, ms = 8000, tries = 3) {
+  let lastErr = null;
+  for (let i = 0; i < tries; i++) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms);
+    let retry = true;
+    try {
+      const r = await fetch(url, { ...opts, signal: ctrl.signal, headers: { accept: 'application/json', 'user-agent': 'krypto-shesha/1.0', ...(opts.headers || {}) } });
+      if (r.ok) return await r.json();
+      lastErr = new Error('http ' + r.status);
+      retry = r.status === 429 || r.status >= 500;
+    } catch (e) {
+      lastErr = e;
+      retry = true;
+    } finally { clearTimeout(t); }
+    if (!retry) throw lastErr;
+    await sleep(250 * Math.pow(2, i) + Math.floor(Math.random() * 150));
+  }
+  throw lastErr || new Error('request failed');
+}
+const jget = (url, ms) => jreq(url, {}, ms);
+const jpost = (url, body, ms) => jreq(url, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }, ms);
+
+async function okxRows(coin) {
+  const [fr, oi] = await Promise.all([
+    jget('https://www.okx.com/api/v5/public/funding-rate?instId=' + coin + '-USDT-SWAP'),
+    jget('https://www.okx.com/api/v5/public/open-interest?instId=' + coin + '-USDT-SWAP'),
+  ]);
+  const f = fr && fr.data && fr.data[0], o = oi && oi.data && oi.data[0];
+  if (!f && !o) return [];
+  return [{ coin, venue: 'OKX', funding: f ? fin(f.fundingRate) : null, oi_ccy: o ? fin(o.oiCcy) : null, oi_usd: o ? fin(o.oiUsd) : null, mark: null, src: 'okx' }];
+}
+
+async function bitgetRows(coin) {
+  const [tk, oi] = await Promise.all([
+    jget('https://api.bitget.com/api/v2/mix/market/ticker?symbol=' + coin + 'USDT&productType=usdt-futures'),
+    jget('https://api.bitget.com/api/v2/mix/market/open-interest?symbol=' + coin + 'USDT&productType=usdt-futures'),
+  ]);
+  const t = tk && tk.data && tk.data[0], o = oi && oi.data && oi.data.openInterestList && oi.data.openInterestList[0];
+  if (!t && !o) return [];
+  return [{ coin, venue: 'Bitget', funding: t ? fin(t.fundingRate) : null, oi_ccy: o ? fin(o.size) : null, oi_usd: null, mark: t ? fin(t.lastPr) : null, src: 'bitget' }];
+}
+
+async function gateRows(coin) {
+  const c = await jget('https://api.gateio.ws/api/v4/futures/usdt/contracts/' + coin + '_USDT');
+  if (!c || c.funding_rate === undefined) return [];
+  const mark = fin(c.mark_price), mult = fin(c.quanto_multiplier), lots = fin(c.open_interest);
+  const oiCcy = lots !== null && mult !== null ? lots * mult : null;
+  return [{ coin, venue: 'Gate', funding: fin(c.funding_rate), oi_ccy: oiCcy, oi_usd: oiCcy !== null && mark !== null ? oiCcy * mark : null, mark, src: 'gate' }];
+}
+
+async function kucoinRows(coin) {
+  const j = await jget('https://api-futures.kucoin.com/api/v1/contracts/' + coin + 'USDTM');
+  const d = j && j.data;
+  if (!d) return [];
+  const mark = fin(d.markPrice), mult = fin(d.multiplier), lots = fin(d.openInterest);
+  const oiCcy = lots !== null && mult !== null ? lots * mult : null;
+  return [{ coin, venue: 'KuCoin', funding: fin(d.fundingFeeRate), oi_ccy: oiCcy, oi_usd: oiCcy !== null && mark !== null ? oiCcy * mark : null, mark, src: 'kucoin' }];
+}
+
+async function deribitRows(coin) {
+  if (coin !== 'BTC' && coin !== 'ETH') return [];
+  const j = await jget('https://www.deribit.com/api/v2/public/ticker?instrument_name=' + coin + '-PERPETUAL');
+  const d = j && j.result;
+  if (!d) return [];
+  // Deribit reports perpetual open interest in USD, so no coin-denominated figure is invented here.
+  return [{ coin, venue: 'Deribit', funding: fin(d.funding_8h), oi_ccy: null, oi_usd: fin(d.open_interest), mark: fin(d.mark_price), src: 'deribit' }];
+}
+
+async function hyperRows() {
+  const j = await jpost('https://api.hyperliquid.xyz/info', { type: 'metaAndAssetCtxs' });
+  if (!Array.isArray(j) || !j[0] || !Array.isArray(j[0].universe) || !Array.isArray(j[1])) return [];
+  const out = [];
+  j[0].universe.forEach((u, i) => {
+    const c = j[1][i];
+    if (!u || !c || !DERIV_COINS.includes(u.name)) return;
+    const mark = fin(c.markPx), oiCcy = fin(c.openInterest);
+    out.push({ coin: u.name, venue: 'Hyperliquid', funding: fin(c.funding), oi_ccy: oiCcy, oi_usd: oiCcy !== null && mark !== null ? oiCcy * mark : null, mark, src: 'hyperliquid' });
+  });
+  return out;
 }
 
 async function derivSnapshot(env) {
   const ts = Math.floor(Date.now() / DERIV_MS) * 300;
   const rows = [], errors = [];
-  for (const coin of DERIV_COINS) {
-    try {
-      const [fr, oi] = await Promise.all([
-        jget('https://www.okx.com/api/v5/public/funding-rate?instId=' + coin + '-USDT-SWAP'),
-        jget('https://www.okx.com/api/v5/public/open-interest?instId=' + coin + '-USDT-SWAP'),
-      ]);
-      const f = fr && fr.data && fr.data[0], o = oi && oi.data && oi.data[0];
-      if (f || o) rows.push({ coin, venue: 'OKX', funding: f ? Number(f.fundingRate) : null, oi_ccy: o ? Number(o.oiCcy) : null, oi_usd: o ? Number(o.oiUsd) : null, mark: null, src: 'okx' });
-    } catch (e) { errors.push(coin + ' okx ' + String(e && e.message || e).slice(0, 40)); }
-    try {
-      const [tk, oi] = await Promise.all([
-        jget('https://api.bitget.com/api/v2/mix/market/ticker?symbol=' + coin + 'USDT&productType=usdt-futures'),
-        jget('https://api.bitget.com/api/v2/mix/market/open-interest?symbol=' + coin + 'USDT&productType=usdt-futures'),
-      ]);
-      const t2 = tk && tk.data && tk.data[0], o2 = oi && oi.data && oi.data.openInterestList && oi.data.openInterestList[0];
-      if (t2 || o2) rows.push({ coin, venue: 'Bitget', funding: t2 ? Number(t2.fundingRate) : null, oi_ccy: o2 ? Number(o2.size) : null, oi_usd: null, mark: t2 ? Number(t2.lastPr) : null, src: 'bitget' });
-    } catch (e) { errors.push(coin + ' bitget ' + String(e && e.message || e).slice(0, 40)); }
-    await sleep(250);
+  const venues = [['okx', okxRows], ['bitget', bitgetRows], ['gate', gateRows], ['kucoin', kucoinRows], ['deribit', deribitRows]];
+  for (const [name, fn] of venues) {
+    for (const coin of DERIV_COINS) {
+      try { rows.push(...await fn(coin)); }
+      catch (e) { errors.push(coin + ' ' + name + ' ' + String(e && e.message || e).slice(0, 40)); }
+      await sleep(120);
+    }
   }
+  try { rows.push(...await hyperRows()); }
+  catch (e) { errors.push('hyperliquid ' + String(e && e.message || e).slice(0, 40)); }
   try {
     const list = await jget('https://api.coingecko.com/api/v3/derivatives?include_tickers=unexpired', 12000);
     if (Array.isArray(list)) {
@@ -83,14 +147,14 @@ async function derivSnapshot(env) {
         const key = venue.toLowerCase() + ':' + x.symbol;
         if (seen.has(key)) continue;
         seen.add(key);
-        const f = Number(x.funding_rate), oi = Number(x.open_interest);
-        rows.push({ coin: String(x.symbol).replace('USDT', ''), venue, funding: Number.isFinite(f) ? f / 100 : null, oi_ccy: null, oi_usd: Number.isFinite(oi) ? oi : null, mark: Number.isFinite(Number(x.price)) ? Number(x.price) : null, src: 'coingecko' });
+        const f = fin(x.funding_rate), oi = fin(x.open_interest);
+        rows.push({ coin: String(x.symbol).replace('USDT', ''), venue, funding: f !== null ? f / 100 : null, oi_ccy: null, oi_usd: oi, mark: fin(x.price), src: 'coingecko' });
       }
     }
   } catch (e) { errors.push('coingecko ' + String(e && e.message || e).slice(0, 40)); }
   if (!rows.length) return { inserted: 0, errors };
   const stmts = rows.map((r) => env.DB.prepare('INSERT OR REPLACE INTO deriv (ts,coin,venue,funding,oi_ccy,oi_usd,mark,src) VALUES (?,?,?,?,?,?,?,?)').bind(ts, r.coin, r.venue, r.funding, r.oi_ccy, r.oi_usd, r.mark, r.src));
-  stmts.push(env.DB.prepare('INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)').bind('deriv_run', JSON.stringify({ ts, ok: rows.length, failed: errors.length, errors: errors.slice(0, 5) })));
+  stmts.push(env.DB.prepare('INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)').bind('deriv_run', JSON.stringify({ ts, ok: rows.length, failed: errors.length, venues: [...new Set(rows.map((r) => r.venue))], errors: errors.slice(0, 12) })));
   stmts.push(env.DB.prepare('DELETE FROM deriv WHERE ts < ?').bind(ts - 30 * 86400));
   await env.DB.batch(stmts);
   return { inserted: rows.length, errors };
