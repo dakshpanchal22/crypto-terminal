@@ -12,6 +12,7 @@ import { WalletView } from "./WalletView";
 import { DefiView } from "./DefiView";
 import { CoverageView } from "./CoverageView";
 import { FuturesView } from "./FuturesView";
+import { OrderFlowView } from "./OrderFlowView";
 
 function useRoute() {
   const [hash, setHash] = useState(window.location.hash);
@@ -83,6 +84,7 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         {nav("#/wallet", "F7", "Wallet", route.view === "wallet")}
         {nav("#/coverage", "F8", "Coverage", route.view === "coverage")}
         {nav("#/futures", "F9", "Futures", route.view === "futures")}
+        {nav("#/orderflow", "F10", "Order Flow", route.view === "orderflow")}
         <span className="dim small navnote">research only, no trading</span>
         <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
         <span className="navstatus">{status}</span>
@@ -97,6 +99,7 @@ export function Shell({ children, status }: { children: ReactNode; status: React
       {route.view === "wallet" && <WalletView />}
       {route.view === "coverage" && <CoverageView reg={reg} err={err} />}
         {route.view === "futures" && <FuturesView />}
+      {route.view === "orderflow" && <OrderFlowView />}
     </div>
   );
 }
