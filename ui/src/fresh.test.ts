@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshness, hhmmss, price } from "./format";
+import { freshness, hhmmss, num0, num2, price } from "./format";
 
 describe("panel freshness", () => {
   it("says nothing was read yet rather than showing a fake time", () => {
@@ -25,5 +25,17 @@ describe("one price rule", () => {
     expect(price(1.23456)).toBe("1.2346");
     expect(price(0.0488123)).toBe("0.048812");
     expect(price(null)).toBe("-");
+  });
+});
+
+describe("one count rule and one money rule", () => {
+  it("counts carry thousands separators and no decimals", () => {
+    expect(num0(979465)).toBe("979,465");
+    expect(num0(0)).toBe("0");
+    expect(num0(null)).toBe("-");
+  });
+  it("money that is not compacted keeps two decimals", () => {
+    expect(num2(1234.5)).toBe("1,234.50");
+    expect(num2(null)).toBe("-");
   });
 });
