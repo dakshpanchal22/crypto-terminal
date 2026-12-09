@@ -11,6 +11,8 @@ export const PROVIDERS: Provider[] = [
   { id: "dexscreener", name: "DexScreener", category: "dex", pingUrl: "https://api.dexscreener.com/token-boosts/latest/v1", note: "DEX pairs. Listed for health only; not used yet." },
   { id: "defillama", name: "DefiLlama", category: "defi", pingUrl: "https://api.llama.fi/tvl/ethereum", note: "TVL, protocols, chains. Feeds the DeFi tab (snapshot taken at deploy)." },
   { id: "deribit", name: "Deribit", category: "exchange", pingUrl: "https://www.deribit.com/api/v2/public/get_time", note: "Options chain, futures curve, volatility index, funding history. Feeds the Options tab (BTC and ETH only).", },
+  { id: "blockscout", name: "Blockscout (Ethereum)", category: "exchange", pingUrl: "https://eth.blockscout.com/api/v2/stats", note: "Address and transaction lookup on Ethereum mainnet. Feeds the Wallet tab." },
+  { id: "mempool", name: "mempool.space", category: "exchange", pingUrl: "https://mempool.space/api/blocks/tip/height", note: "Bitcoin address and transaction lookup. Feeds the Wallet tab." },
   { id: "okx", name: "OKX", category: "exchange", pingUrl: "https://www.okx.com/api/v5/public/time", note: "Spot and derivatives public data (used by Screener, Spot, Derivatives)." },
   { id: "coinbase", name: "Coinbase Exchange", category: "exchange", pingUrl: "https://api.exchange.coinbase.com/time", note: "Public market data." },
   { id: "binance-spot", name: "Binance spot (data-api.binance.vision)", category: "exchange", pingUrl: "https://data-api.binance.vision/api/v3/ping", note: "Used by the chart, watchlist, order book and trades." },
