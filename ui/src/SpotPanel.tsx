@@ -28,7 +28,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
   return (
     <div className="panel spot">
       <h3>Spot across exchanges <span className="dim">(OKX, Gate, Bitget, Kraken, Coinbase)</span></h3>
-      {!c && <p className="dim">Loading...</p>}
+      {!c && <p className="dim">reading the spot order book...</p>}
       {c && (
         <>
           <table className="small">
