@@ -73,6 +73,8 @@ button.active { background: #f5a623; color: #000; }
 .alerts .link { background: none; border: 0; color: #58a6ff; cursor: pointer; font-size: 11px; padding: 0; }
 .alert-rules { list-style: none; margin: 6px 0; padding: 0; font-size: 12px; }
 .alert-rules li { display: flex; gap: 8px; align-items: center; padding: 2px 0; border-bottom: 1px solid #22262d; }
+.rule-blocked { color: var(--amber-2); }
+html[data-theme="light"] .rule-blocked { color: #8a5a00; }
 .alert-log { margin-top: 6px; font-size: 12px; }
 .alert-row { padding: 2px 0; border-bottom: 1px solid #1b1f26; }
 
