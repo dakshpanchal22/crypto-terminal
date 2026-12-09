@@ -61,6 +61,16 @@ describe("summary cleanup", () => {
     expect(cleanSummary("The Foundation favors a 2027 rollout. Read the full story on CryptoSlate Get the app ]]>")).toBe("The Foundation favors a 2027 rollout.");
     expect(cleanSummary("Short. Subscribe")).toBe("Short. Subscribe");
     expect(cleanSummary("")).toBe("");
+    // a promo tail that says "This post ... appeared first on" is an advert, not the story
+    expect(cleanSummary("Bitcoin dips under $50,000. This post Fed raises rates appeared first on Bitcoin Magazine and is written by Staff")).toBe("Bitcoin dips under $50,000.");
+  });
+
+  it("drops a headline the feed repeated as the first words of the description", () => {
+    const title = "Fed raises rates by 25 basis points, most officials project two or three more hikes in 2027";
+    const summary = "Fed raises rates by 25 basis points, most officials project two or three more hikes. The vote was 12-0.";
+    expect(cleanSummary(summary, title)).toBe("The vote was 12-0.");
+    // a summary that merely shares a few words with the headline is left alone
+    expect(cleanSummary("Bitcoin fell 3% after the decision.", title)).toBe("Bitcoin fell 3% after the decision.");
   });
 });
 
