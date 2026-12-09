@@ -8,7 +8,7 @@ import { bollinger, ema, macd, rsi, sma } from "../indicators";
 import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
-import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, lineBreak, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
@@ -87,7 +87,7 @@ export function ChartCanvas(p: Props) {
 
   // What we draw: transformed price series, indicators computed on it.
   const model = useMemo(() => {
-    const series: Candle[] = chartType === "heikin" ? heikinAshi(candles) : chartType === "renko" ? renko(candles, Math.max(atr(candles, 14), 1e-12)) : chartType === "linebreak" ? lineBreak(candles, 3) : candles;
+    const series: Candle[] = chartType === "heikin" ? heikinAshi(candles) : chartType === "renko" ? renko(candles, Math.max(atr(candles, 14), 1e-12)) : chartType === "linebreak" ? lineBreak(candles, 3) : chartType === "pnf" ? pointFigure(candles, Math.max(atr(candles, 14), 1e-12), 3) : candles;
     const base = chartType === "heikin" ? candles : series;
     const closes = base.map((k) => k.close);
     const cmp = comparing ? rebasePct(candles, compare ?? []) : null;
@@ -226,6 +226,17 @@ export function ChartCanvas(p: Props) {
           const k = S[i], x = Math.round(xOf(i)), up = k.close >= k.open, c = up ? col.up : col.down;
           g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
           if (chartType === "bars") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.moveTo(x - bw / 2, sc.y(k.open)); g.lineTo(x + 0.5, sc.y(k.open)); g.moveTo(x + 0.5, sc.y(k.close)); g.lineTo(x + bw / 2, sc.y(k.close)); g.stroke(); continue; }
+          if (chartType === "pnf") {
+            const bx = Math.max(atr(candles, 14), 1e-12), nb = Math.max(1, Math.round(Math.abs(k.close - k.open) / bx)), lo0 = Math.min(k.open, k.close), cw = Math.max(3, Math.floor(v.spacing * 0.9)), r = Math.max(1.5, cw / 2 - 1);
+            g.lineWidth = 1.4;
+            for (let j = 0; j < nb; j++) {
+              const yT = sc.y(lo0 + (j + 1) * bx), yB = sc.y(lo0 + j * bx), cy = (yT + yB) / 2, hh = Math.max(2, Math.abs(yB - yT) / 2 - 1), rr = Math.min(r, hh);
+              g.beginPath();
+              if (up) { g.moveTo(x - rr, cy - hh); g.lineTo(x + rr, cy + hh); g.moveTo(x + rr, cy - hh); g.lineTo(x - rr, cy + hh); } else { g.ellipse(x, cy, rr, hh, 0, 0, Math.PI * 2); }
+              g.stroke();
+            }
+            continue;
+          }
           const yo = sc.y(k.open), yc = sc.y(k.close), top = Math.min(yo, yc), bh = Math.max(1, Math.abs(yo - yc));
           if (chartType !== "renko" && chartType !== "linebreak") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.stroke(); }
           const w = chartType === "renko" || chartType === "linebreak" ? Math.max(1, Math.floor(v.spacing * 0.92)) : bw;
@@ -586,7 +597,7 @@ export function ChartCanvas(p: Props) {
         {replayT === null ? <button onClick={startReplay} title="Replay history bar by bar">Replay</button> : (<>
           <button onClick={() => stepReplay(-1)} title="Step back">{"<"}</button><button className={playing ? "active" : ""} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button><button onClick={() => stepReplay(1)} title="Step forward">{">"}</button><button onClick={stopReplay}>Exit replay</button></>)}
         <button onClick={snapshot} title="Download the chart as a PNG">Snapshot</button>
-        <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
+        <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {p.compareSymbol} (teal) as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
@@ -615,4 +626,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+      }
