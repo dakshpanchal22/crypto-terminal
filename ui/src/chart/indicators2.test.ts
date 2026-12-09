@@ -62,3 +62,20 @@ describe("session levels", () => {
   });
   it("is empty without candles", () => { expect(sessionLevels([])).toEqual([]); });
 });
+
+import { candlePatterns } from "./indicators2";
+describe("candle patterns", () => {
+  const k = (o: number, h: number, l: number, c: number) => ({ open: o, high: h, low: l, close: c });
+  it("finds bullish and bearish engulfing", () => {
+    expect(candlePatterns([k(10, 10.2, 9, 9.2), k(9, 11, 8.9, 10.8)]).map((p) => p.label)).toEqual(["Eng+"]);
+    expect(candlePatterns([k(9, 10.2, 8.9, 10), k(10.2, 10.3, 8, 8.5)]).map((p) => p.label)).toEqual(["Eng-"]);
+  });
+  it("finds a doji", () => { expect(candlePatterns([k(10, 11, 9.5, 10.5), k(10, 11, 9, 10.05)]).map((p) => p.label)).toEqual(["Doji"]); });
+  it("needs a prior fall for a hammer", () => {
+    const fall = [k(20, 20, 18, 19), k(19, 19, 17, 18), k(18, 18, 16, 17), k(17, 17, 15, 16), k(15, 16, 12, 15.8)];
+    expect(candlePatterns(fall).map((p) => p.label)).toContain("Hammer");
+    const flat = [k(10, 10.5, 9.5, 10), k(10, 10.5, 9.5, 10), k(10, 10.5, 9.5, 10), k(10, 10.5, 9.5, 10), k(9.5, 10.1, 6, 10.05)];
+    expect(candlePatterns(flat).map((p) => p.label)).not.toContain("Hammer");
+  });
+  it("is empty for a single candle", () => { expect(candlePatterns([k(1, 2, 0, 1.5)])).toEqual([]); });
+});
