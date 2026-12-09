@@ -5,6 +5,7 @@ import { annualise, basis, fetchFutures, fetchFuturesDirect, untilFunding, ladde
 import { cascade, cascadeTone, fetchLiquidationsMany, formatUsd, type Liq } from "./liquidations";
 import { PerpChart } from "./PerpChart";
 import { pctOf } from "./format";
+import { Fresh } from "./Fresh";
 
 const REFRESH_MS = 60_000;
 
@@ -112,6 +113,7 @@ export function FuturesView() {
         </div>
       )}
 
+      <Fresh at={seen || null} every="60 s" />
       <div className="small dim">
         Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
         Basis is the venue mark price against OKX spot. Open interest is shown in the unit the venue reports and is not converted.
