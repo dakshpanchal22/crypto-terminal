@@ -9,7 +9,7 @@ import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
 import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
-import { adx as adxFn, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
+import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
 import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
@@ -68,7 +68,7 @@ export function ChartCanvas(p: Props) {
   useEffect(() => { const f = () => setVh(window.innerHeight); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const MAIN_H = p.compact ? 300 : Math.max(440, Math.min(900, vh - 300));
   const showRsi = ind.rsi && !comparing, showMacd = ind.macd && !comparing;
-  const nPanes = comparing ? 0 : [ind.rsi, ind.macd, ind.atr, ind.stoch, ind.obv, ind.adx].filter(Boolean).length;
+  const nPanes = comparing ? 0 : [ind.rsi, ind.macd, ind.atr, ind.stoch, ind.obv, ind.adx, ind.cci, ind.willr, ind.mfi, ind.roc, ind.srsi, ind.cmf].filter(Boolean).length;
   const height = MAIN_H + TIME_H + nPanes * SUB_H;
   const col = CHART_COLORS[theme];
 
@@ -86,6 +86,7 @@ export function ChartCanvas(p: Props) {
       rsi: showRsi ? rsi(closes) : null, macd: showMacd ? macd(closes) : null, cmp,
       st: ind.supertrend ? supertrend(base) : null, dc: ind.donchian ? donchian(base) : null, kc: ind.keltner ? keltner(base) : null, ichi: ind.ichimoku ? ichimoku(base) : null,
       atr: ind.atr ? atrSeries(base) : null, stoch: ind.stoch ? stochastic(base) : null, obv: ind.obv ? obvFn(base) : null, adx: ind.adx ? adxFn(base) : null,
+      cci: ind.cci ? cciFn(base) : null, willr: ind.willr ? williamsR(base) : null, mfi: ind.mfi ? mfiFn(base) : null, roc: ind.roc ? rocFn(base) : null, srsi: ind.srsi ? stochRsi(base) : null, cmf: ind.cmf ? cmfFn(base) : null, ps: ind.psar ? psarFn(base) : null, hm: ind.hma ? hmaFn(base) : null,
     };
   }, [candles, chartType, ind, comparing, compare, showRsi, showMacd]);
   const times = useMemo(() => model.series.map((k) => k.time), [model.series]);
@@ -228,6 +229,8 @@ export function ChartCanvas(p: Props) {
         for (let i = Math.max(1, lo); i <= hi; i++) { const a0 = ic.spanA[i - 1], b0 = ic.spanB[i - 1], a1 = ic.spanA[i], b1 = ic.spanB[i]; if (![a0, b0, a1, b1].every(Number.isFinite)) continue; g.fillStyle = (a1 >= b1 ? col.up : col.down) + "22"; g.beginPath(); g.moveTo(xOf(i - 1), sc.y(a0)); g.lineTo(xOf(i), sc.y(a1)); g.lineTo(xOf(i), sc.y(b1)); g.lineTo(xOf(i - 1), sc.y(b0)); g.closePath(); g.fill(); }
         poly(ic.tenkan, "#ff6b6b", 1); poly(ic.kijun, "#4aa3ff", 1); poly(ic.spanA, col.up + "99", 1); poly(ic.spanB, col.down + "99", 1);
       }
+      if (model.hm) poly(model.hm, "#ffd24d", 1.5);
+      if (model.ps) { g.fillStyle = col.mute; for (let i = Math.max(1, lo); i <= hi; i++) { const v = model.ps.sar[i]; if (!Number.isFinite(v)) continue; g.fillStyle = model.ps.dir[i] === 1 ? col.up : col.down; g.beginPath(); g.arc(xOf(i), sc.y(v), 2, 0, 6.3); g.fill(); } }
       if (model.st) { for (let i = Math.max(1, lo); i <= hi; i++) { const a = model.st.line[i - 1], b = model.st.line[i]; if (!Number.isFinite(a) || !Number.isFinite(b) || model.st.dir[i] !== model.st.dir[i - 1]) continue; g.strokeStyle = model.st.dir[i] === 1 ? col.up : col.down; g.lineWidth = 2; g.beginPath(); g.moveTo(xOf(i - 1), sc.y(a)); g.lineTo(xOf(i), sc.y(b)); g.stroke(); } }
       if (ind.pivots) { const pv = pivotsFn(S, lo, hi); if (pv) for (const [k, val] of Object.entries(pv)) { const y = sc.y(val); g.strokeStyle = k === "p" ? col.a : k.startsWith("r") ? col.up + "99" : col.down + "99"; g.setLineDash([2, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]); g.fillStyle = col.text; g.textAlign = "left"; g.fillText(k.toUpperCase(), 4, y - 6); } }
     }
@@ -318,6 +321,12 @@ export function ChartCanvas(p: Props) {
     if (model.stoch) panes.push({ label: "Stochastic 14,3,3", lines: [{ a: model.stoch.k, color: col.a, w: 1.3 }, { a: model.stoch.d, color: col.b }], levels: [20, 80], fixed: [0, 100] });
     if (model.obv) panes.push({ label: "OBV", lines: [{ a: model.obv, color: col.a, w: 1.5 }] });
     if (model.adx) panes.push({ label: "ADX 14 (+DI green, -DI red)", lines: [{ a: model.adx.adx, color: col.a, w: 1.5 }, { a: model.adx.pdi, color: col.up }, { a: model.adx.mdi, color: col.down }], levels: [25], fixed: [0, 60] });
+    if (model.cci) panes.push({ label: "CCI 20", lines: [{ a: model.cci, color: col.a, w: 1.3 }], levels: [-100, 0, 100] });
+    if (model.willr) panes.push({ label: "Williams %R 14", lines: [{ a: model.willr, color: col.a, w: 1.3 }], levels: [-80, -20], fixed: [-100, 0] });
+    if (model.mfi) panes.push({ label: "MFI 14", lines: [{ a: model.mfi, color: col.a, w: 1.3 }], levels: [20, 80], fixed: [0, 100] });
+    if (model.roc) panes.push({ label: "ROC 12 (%)", lines: [{ a: model.roc, color: col.a, w: 1.3 }], levels: [0] });
+    if (model.srsi) panes.push({ label: "Stoch RSI 14,3,3", lines: [{ a: model.srsi.k, color: col.a, w: 1.3 }, { a: model.srsi.d, color: col.b }], levels: [20, 80], fixed: [0, 100] });
+    if (model.cmf) panes.push({ label: "CMF 20", lines: [{ a: model.cmf, color: col.a, w: 1.3 }], levels: [0] });
     for (const pn of panes) {
       let mn = Infinity, mx = -Infinity;
       const all = [...pn.lines.map((l) => l.a), ...(pn.hist ? [pn.hist.a] : [])];
@@ -507,4 +516,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                      }
+      }
