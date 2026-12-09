@@ -45,24 +45,22 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
       <h3>Funding &amp; open interest <span className="dim">({base} perpetuals)</span></h3>
       <table className="deriv-table">
         <thead>
-          <tr><th>Venue</th><th>Src</th><th className="r">Funding</th><th className="r">Annualised</th><th className="r">Next in</th><th className="r">OI ({base})</th><th className="r">OI (USD)</th><th className="r">Last</th><th>Last 24</th></tr>
+          <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next in</th><th className="r">OI ({base})</th><th className="r">OI (USD)</th><th>Last 24</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.venue + r.source}>
-              <td>{r.venue}</td>
-              <td className="dim small" title={r.source === "direct" ? "Fetched from the exchange just now" : "From CoinGecko's public derivatives list, cached upstream"}>{r.source === "direct" ? "live" : "agg"}</td>
+              <td title={`${r.venue}: ${r.source === "direct" ? "fetched from the exchange just now" : "CoinGecko's public derivatives list, cached upstream"}${r.mark !== null ? `, last ${num(r.mark, 1)}` : ""}`}>{r.venue}<span className="dim small">{r.source === "direct" ? " ·live" : " ·agg"}</span></td>
               <td className={"r " + ((r.funding ?? 0) >= 0 ? "up" : "down")}>{pct(r.funding)}</td>
               <td className="r">{r.funding === null ? "-" : pct(annualizeFunding(r.funding, r.intervalHours), 1)}</td>
               <td className="r">{countdown(r.nextFunding, when ?? Date.now())}</td>
               <td className="r">{num(r.oiCcy, 0)}</td>
               <td className="r">{usd(r.oiUsd)}</td>
-              <td className="r">{num(r.mark, 1)}</td>
               <td><Spark data={r.history} /></td>
             </tr>
           ))}
-          {busy && rows.length === 0 && <tr><td colSpan={9} className="dim">Loading funding and open interest...</td></tr>}
-          {!busy && rows.length === 0 && <tr><td colSpan={9} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
+          {busy && rows.length === 0 && <tr><td colSpan={7} className="dim">Loading funding and open interest...</td></tr>}
+          {!busy && rows.length === 0 && <tr><td colSpan={7} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
         </tbody>
       </table>
       {spread && <p className="small dim">Funding spread {pct(spread.spread)}: {spread.high.venue} pays the most ({pct(spread.high.funding)}), {spread.low.venue} the least ({pct(spread.low.funding)}). A wide spread is a positioning difference, not a trade signal.</p>}
