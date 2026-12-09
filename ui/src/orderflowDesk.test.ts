@@ -143,3 +143,16 @@ describe("iceberg thresholds", () => {
     expect(icebergs(trades, { minPrints: 5, sizeMult: 4, minShare: 0, touchPct: 0.05 })).toEqual([]);
   });
 });
+
+describe("imbalance dust floor", () => {
+  it("does not flag a cell that is rounding dust next to a busy one", () => {
+    const bar = { time: 1000, open: 100, high: 101, low: 100, close: 100.5, volume: 1 } as any;
+    const cells = { buy: [0.000004, 500], sell: [0, 400] };
+    const fp = { bars: 1, trades: 1, cells: new Map([[1000, cells]]) } as any;
+    const flagged = imbalanceCells(fp, [bar], 3, 0.01);
+    // the dust cell (buy 4e-6 vs sell 0) is 100% one-sided but a millionth of the busy cell
+    expect(flagged.length).toBe(0);
+    // with the floor switched off it would be flagged, which is what we are guarding against
+    expect(imbalanceCells(fp, [bar], 3, 0).length).toBeGreaterThan(0);
+  });
+});
