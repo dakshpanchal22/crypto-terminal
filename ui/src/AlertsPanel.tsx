@@ -3,7 +3,7 @@
 // With your permission, fired alerts also appear as browser notifications.
 
 import { useEffect, useRef, useState } from "react";
-import { AlertContext, AlertEvent, AlertRule, describeRule, evaluateRules, newId, notify, RuleType } from "./alerts";
+import { AlertContext, AlertEvent, AlertRule, describeRule, evaluateRules, feedProblem, newId, notify, RuleType } from "./alerts";
 
 const STORE_KEY = "ct-alert-rules-v1";
 const LOG_KEY = "ct-alert-log-v1";
@@ -26,6 +26,23 @@ export function AlertsPanel({ ctx }: { ctx: AlertContext }) {
   const [notifAsked, setNotifAsked] = useState(false);
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
+  // When a rule's feed goes missing, remember when we first noticed so the row
+  // can say "since 05:02:11" rather than just "not evaluated".
+  const sinceRef = useRef<Map<string, number>>(new Map());
+  const [since, setSince] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const next: Record<string, number> = {};
+    for (const r of rules) {
+      const missing = r.enabled !== false && feedProblem(r, ctx) !== null;
+      if (!missing) { sinceRef.current.delete(r.id); continue; }
+      const at = sinceRef.current.get(r.id) ?? Date.now();
+      sinceRef.current.set(r.id, at);
+      next[r.id] = at;
+    }
+    const same = Object.keys(next).length === Object.keys(since).length && Object.keys(next).every((k) => since[k] === next[k]);
+    if (!same) setSince(next);
+  }, [ctx, rules, since]);
 
   // Check rules whenever the incoming data changes.
   useEffect(() => {
@@ -88,14 +105,26 @@ export function AlertsPanel({ ctx }: { ctx: AlertContext }) {
       {!notifAsked && <button className="link" onClick={askNotifications}>Enable browser notifications</button>}
       {rules.length > 0 && (
         <ul className="alert-rules">
-          {rules.map((r) => (
-            <li key={r.id}>
-              <label className="chip" title="Switch this rule off without deleting it"><input type="checkbox" checked={r.enabled !== false} onChange={(e) => setRules(rules.map((x) => (x.id === r.id ? { ...x, enabled: e.target.checked } : x)))} />on</label>
-              <span>{describeRule(r)}</span>
-              <span className={"dim small"}>{r.enabled === false ? "off" : r.armed ? "armed" : "fired, waiting to re-arm"}</span>
-              <button className="link" onClick={() => setRules(rules.filter((x) => x.id !== r.id))}>x</button>
-            </li>
-          ))}
+          {rules.map((r) => {
+            const problem = r.enabled === false ? null : feedProblem(r, ctx);
+            return (
+              <li key={r.id}>
+                <label className="chip" title="Switch this rule off without deleting it"><input type="checkbox" checked={r.enabled !== false} onChange={(e) => setRules(rules.map((x) => (x.id === r.id ? { ...x, enabled: e.target.checked } : x)))} />on</label>
+                <span>{describeRule(r)}</span>
+                {r.enabled === false ? (
+                  <span className="dim small">off</span>
+                ) : problem ? (
+                  <span className="rule-blocked small">
+                    not evaluated: {problem}
+                    {since[r.id] ? ` since ${new Date(since[r.id]).toLocaleTimeString()}` : ""}
+                  </span>
+                ) : (
+                  <span className="dim small">{r.armed ? "armed" : "fired, waiting to re-arm"}</span>
+                )}
+                <button className="link" onClick={() => setRules(rules.filter((x) => x.id !== r.id))}>x</button>
+              </li>
+            );
+          })}
         </ul>
       )}
       {log.length > 0 && (
@@ -108,7 +137,7 @@ export function AlertsPanel({ ctx }: { ctx: AlertContext }) {
           ))}
         </div>
       )}
-      <p className="dim small">Alerts only work while this tab is open. Research tool, never trades.</p>
+      <p className="dim small">Checked only while this tab is open and awake. Close it, sleep the machine or lose the connection and nothing is checked: a rule that would have fired stays silent and nothing tells you afterwards. Research tool, never trades.</p>
     </div>
   );
 }
