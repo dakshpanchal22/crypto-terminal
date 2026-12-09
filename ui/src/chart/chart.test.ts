@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { atr, fmtTimeLabel, indexToTime, makeScale, mergeCandles, niceStep, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { distToSegment, fibPrices, loadDrawings, measure, sanitizeDrawings, saveDrawings } from "./drawings";
+import type { Candle } from "../types";
+
+const k = (time: number, o: number, h: number, l: number, c: number, v = 10): Candle => ({ time, open: o, high: h, low: l, close: c, volume: v });
+
+describe("merge", () => {
+  it("sorts, dedupes and lets newer data win", () => {
+    const m = mergeCandles([k(1, 1, 1, 1, 1), k(3, 3, 3, 3, 3)], [k(2, 2, 2, 2, 2), k(3, 3, 3, 3, 9)]);
+    expect(m.map((c) => c.time)).toEqual([1, 2, 3]);
+    expect(m[2].close).toBe(9);
+  });
+});
+
+describe("ticks and scales", () => {
+  it("nice steps", () => { expect(niceStep(0.7)).toBe(1); expect(niceStep(23)).toBe(25); expect(niceStep(430)).toBe(500); expect(niceStep(-1)).toBe(1); });
+  it("ticks fall inside the range", () => { const t = niceTicks(97, 213, 5); expect(t.every((v) => v >= 97 && v <= 213)).toBe(true); expect(t.length).toBeGreaterThan(2); });
+  it("linear scale round trips", () => { const s = makeScale(100, 200, 0, 400, false); expect(s.y(100)).toBe(400); expect(s.y(200)).toBe(0); expect(s.p(s.y(150))).toBeCloseTo(150); });
+  it("log scale puts the geometric mean in the middle", () => { const s = makeScale(1, 100, 0, 100, true); expect(s.log).toBe(true); expect(s.y(10)).toBeCloseTo(50); });
+  it("log falls back to linear when the range touches zero", () => { expect(makeScale(0, 10, 0, 100, true).log).toBe(false); });
+  it("price range pads and handles flat data", () => {
+    const r = priceRange([k(1, 10, 20, 5, 15)], 0, 0)!; expect(r.min).toBeLessThan(5); expect(r.max).toBeGreaterThan(20);
+    const f = priceRange([k(1, 10, 10, 10, 10)], 0, 0)!; expect(f.max).toBeGreaterThan(f.min);
+    expect(priceRange([], 0, 5)).toBeNull();
+  });
+});
+
+describe("renko", () => {
+  it("makes one brick per brick-size move and needs a full extra brick to reverse", () => {
+    const c = [k(1, 100, 100, 100, 100), k(2, 100, 131, 100, 131), k(3, 131, 131, 118, 118), k(4, 118, 118, 100, 100)];
+    const r = renko(c, 10);
+    expect(r.slice(0, 3).every((b) => b.close > b.open)).toBe(true); // 100->110->120->130
+    expect(r.length).toBeGreaterThanOrEqual(5);
+    // 118 is only 12 under 130, the last brick opened at 120 so it needs <=110 to reverse: not yet
+    expect(r.filter((b) => b.time === 3).length).toBe(0);
+    expect(r.some((b) => b.time === 4 && b.close < b.open)).toBe(true);
+  });
+  it("is empty without data or a brick size", () => { expect(renko([], 10)).toEqual([]); expect(renko([k(1, 1, 1, 1, 1)], 0)).toEqual([]); });
+  it("atr is positive for moving data", () => { expect(atr([k(1, 1, 2, 1, 2), k(2, 2, 4, 2, 3), k(3, 3, 5, 2, 4)])).toBeGreaterThan(0); });
+});
+
+describe("volume profile", () => {
+  it("conserves the total volume", () => {
+    const c = [k(1, 10, 20, 10, 20, 100), k(2, 20, 30, 15, 16, 50)];
+    const p = volumeProfile(c, 0, 1, 10)!;
+    expect(p.total.reduce((a, b) => a + b, 0)).toBeCloseTo(150);
+    expect(p.up.reduce((a, b) => a + b, 0)).toBeCloseTo(100);
+  });
+  it("returns null on a flat range", () => { expect(volumeProfile([k(1, 5, 5, 5, 5)], 0, 0)).toBeNull(); });
+});
+
+describe("time mapping", () => {
+  const t = [100, 200, 300];
+  it("round trips inside and extrapolates outside", () => {
+    expect(timeToIndex(t, 250, 100)).toBeCloseTo(1.5);
+    expect(indexToTime(t, 1.5, 100)).toBeCloseTo(250);
+    expect(timeToIndex(t, 500, 100)).toBeCloseTo(4);
+    expect(indexToTime(t, -2, 100)).toBe(-100);
+  });
+  it("labels show the day when it changes", () => {
+    const a = Date.UTC(2026, 0, 1, 12) / 1000;
+    expect(fmtTimeLabel(a, 3600, a - 86400)).toMatch(/\d+ \w{3}/);
+    expect(fmtTimeLabel(a, 3600, a - 3600)).toMatch(/^\d\d:\d\d$/);
+  });
+});
+
+describe("drawings", () => {
+  it("sanitizes junk and keeps good items", () => {
+    const d = sanitizeDrawings([{ id: "a", kind: "trend", a: { t: 1, p: 2 }, b: { t: 3, p: 4 }, color: "#ffa21f" }, { kind: "evil", a: {}, b: {} }, null, { kind: "hline", a: { t: 1, p: 2 }, b: { t: 1, p: NaN } }]);
+    expect(d.length).toBe(1);
+    expect(sanitizeDrawings("x")).toEqual([]);
+  });
+  it("saves and loads per symbol", () => {
+    const mem = new Map<string, string>();
+    const st = { getItem: (key: string) => mem.get(key) ?? null, setItem: (key: string, v: string) => void mem.set(key, v) };
+    const one = { id: "1", kind: "hline" as const, a: { t: 1, p: 50 }, b: { t: 1, p: 50 }, color: "#ffa21f" };
+    saveDrawings("BTCUSDT", [one], st);
+    expect(loadDrawings("BTCUSDT", st)).toEqual([one]);
+    expect(loadDrawings("ETHUSDT", st)).toEqual([]);
+  });
+  it("fib levels and measure", () => {
+    const f = fibPrices(100, 200);
+    expect(f[0].price).toBe(100); expect(f[f.length - 1].price).toBe(200); expect(f.find((x) => x.level === 0.5)!.price).toBe(150);
+    const m = measure({ t: 0, p: 100 }, { t: 600, p: 110 }, 300);
+    expect(m.pct).toBeCloseTo(10); expect(m.bars).toBe(2);
+  });
+  it("segment distance", () => { expect(distToSegment(5, 3, 0, 0, 10, 0)).toBe(3); expect(distToSegment(-4, 3, 0, 0, 10, 0)).toBe(5); });
+});
