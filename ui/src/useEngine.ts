@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { Depth, ENGINE_WS, Ticker, Trade } from "./types";
 import { HOSTED, HOSTED_SYMBOLS, recentPrints, streamUrl } from "./hosted";
 
-/** How many recent prints to keep per pair: enough for the chart footprint to cover a few bars. */
-const TAPE_MAX = 8000;
+/** How many recent prints to keep per pair: a 15-minute backfill is about 38k prints on BTC, so this holds it. */
+const TAPE_MAX = 60000;
 
 export interface EngineData {
   connected: boolean;
@@ -66,7 +66,7 @@ export function useEngine(symbol: string): EngineData {
     // footprint cells instead of waiting for the page to have watched the stream long enough.
     if (HOSTED) {
       const seedSym = symbol;
-      recentPrints(seedSym, 1000).then((rows) => {
+      recentPrints(seedSym).then((rows) => {
         if (closed || !rows.length) return;
         const have = trades.current[seedSym] ?? [];
         const seen = new Set(have.map((t) => t.id));
