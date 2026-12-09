@@ -8,7 +8,7 @@ import { bollinger, ema, macd, rsi, sma } from "../indicators";
 import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
-import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, profileStats, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, sessionLevels, candlePatterns, stochastic, supertrend } from "./indicators2";
@@ -29,7 +29,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: null, label: "Cursor", key: "Esc" }, { id: "trend", label: "Trend", key: "T" }, { id: "ray", label: "Ray", key: "Y" }, { id: "arrow", label: "Arrow", key: "A" }, { id: "hline", label: "H-line", key: "H" },
   { id: "channel", label: "Channel", key: "C" }, { id: "pitchfork", label: "Pitchfork", key: "P" }, { id: "fib", label: "Fib", key: "F" }, { id: "fibext", label: "Fib ext", key: "E" },
   { id: "rect", label: "Box", key: "B" }, { id: "range", label: "Range", key: "R" }, { id: "text", label: "Text", key: "X" }, { id: "avwap", label: "Anchored VWAP", key: "W" }, { id: "alert", label: "Alert line", key: "L" }, { id: "measure", label: "Measure", key: "M" },
-  { id: "vline", label: "V-line", key: "V" }, { id: "ellipse", label: "Ellipse", key: "O" }, { id: "long", label: "Long pos", key: "G" }, { id: "short", label: "Short pos", key: "S" },
+  { id: "vline", label: "V-line", key: "V" }, { id: "ellipse", label: "Ellipse", key: "O" }, { id: "long", label: "Long pos", key: "G" }, { id: "short", label: "Short pos", key: "S" }, { id: "vpr", label: "Vol range", key: "I" },
 ];
 
 export function ChartCanvas(p: Props) {
@@ -290,6 +290,17 @@ export function ChartCanvas(p: Props) {
           g.fillText("AVWAP", A.x + 5, A.y - 7); g.beginPath(); g.arc(A.x, A.y, 3, 0, 6.3); g.fill();
         }
         else if (d.kind === "vline") { line(A.x, 0, A.x, MAIN_H); tag(g, A.x, MAIN_H - 10, fmtFull(d.a.t), d.color, col.bg, true); }
+        else if (d.kind === "vpr") {
+          const i0 = Math.max(0, Math.round(Math.min(timeToIndex(times, d.a.t, step), timeToIndex(times, d.b.t, step)))), i1 = Math.min(S.length - 1, Math.round(Math.max(timeToIndex(times, d.a.t, step), timeToIndex(times, d.b.t, step))));
+          const vp = i1 > i0 ? volumeProfile(S, i0, i1, 32) : null, xa = Math.min(A.x, B.x), xb = Math.max(A.x, B.x);
+          g.globalAlpha = 0.07; g.fillRect(xa, 0, xb - xa, MAIN_H); g.globalAlpha = 1; line(xa, 0, xa, MAIN_H); line(xb, 0, xb, MAIN_H);
+          if (vp) {
+            const mx = Math.max(...vp.total) || 1, bh = (vp.hi - vp.lo) / vp.total.length, st = profileStats(vp);
+            vp.total.forEach((t, j) => { const y1 = sc.y(vp.lo + bh * (j + 1)), y0 = sc.y(vp.lo + bh * j), w = (t / mx) * (xb - xa) * 0.6; g.globalAlpha = 0.35; g.fillRect(xa, y1 + 0.5, w, Math.max(1, y0 - y1 - 1)); g.globalAlpha = 1; });
+            g.setLineDash([4, 3]); line(xa, sc.y(st.poc), xb, sc.y(st.poc)); g.setLineDash([2, 4]); line(xa, sc.y(st.vah), xb, sc.y(st.vah)); line(xa, sc.y(st.val), xb, sc.y(st.val)); g.setLineDash([]);
+            g.font = "10px monospace"; g.fillText(`POC ${fmtPrice(st.poc)}`, xa + 4, sc.y(st.poc) - 3); g.fillText(`VAH ${fmtPrice(st.vah)}`, xa + 4, sc.y(st.vah) - 3); g.fillText(`VAL ${fmtPrice(st.val)}`, xa + 4, sc.y(st.val) + 11);
+          }
+        }
         else if (d.kind === "ellipse") { g.globalAlpha = 0.1; g.beginPath(); g.ellipse((A.x + B.x) / 2, (A.y + B.y) / 2, Math.abs(B.x - A.x) / 2 || 1, Math.abs(B.y - A.y) / 2 || 1, 0, 0, 6.2832); g.fill(); g.globalAlpha = 1; g.stroke(); }
         else if (d.kind === "long" || d.kind === "short") {
           const stopP = (d.c ?? d.b).p, tgtP = d.b.p, x0 = Math.min(A.x, B.x), w = Math.max(40, Math.abs(B.x - A.x)), yE = A.y, yT = sc.y(tgtP), yS = sc.y(stopP);
@@ -455,6 +466,7 @@ export function ChartCanvas(p: Props) {
       if (d.kind === "hline" || d.kind === "alert") segs.push([0, A.y, plotW, A.y]);
       else if (d.kind === "avwap") segs.push([A.x - 4, A.y, A.x + 40, A.y]);
       else if (d.kind === "vline") segs.push([A.x, 0, A.x, MAIN_H]);
+      else if (d.kind === "vpr") segs.push([A.x, 0, A.x, MAIN_H], [B.x, 0, B.x, MAIN_H]);
       else if (d.kind === "long" || d.kind === "short") { const x0 = Math.min(A.x, B.x), w = Math.max(40, Math.abs(B.x - A.x)), yT = sc.y(d.b.p), yS = sc.y((d.c ?? d.b).p); segs.push([x0, yT, x0 + w, yT], [x0, yS, x0 + w, yS], [x0, A.y, x0 + w, A.y], [x0, yT, x0, yS], [x0 + w, yT, x0 + w, yS]); }
       else if (d.kind === "trend" || d.kind === "arrow") segs.push([A.x, A.y, B.x, B.y]);
       else if (d.kind === "ray") rayTo(A, B);
@@ -571,7 +583,7 @@ export function ChartCanvas(p: Props) {
     else if (k === "arrowleft") { v.right -= 10; clampView(); request(); } else if (k === "arrowright") { v.right += 10; clampView(); request(); }
     else if (k === "home") { v.right = 0; clampView(); request(); } else if (k === "end") latest();
     else if (k === "l") setLog((x) => !x);
-    else if (k === "t") setTool("trend"); else if (k === "h") setTool("hline"); else if (k === "f") setTool("fib"); else if (k === "b") setTool("rect"); else if (k === "y") setTool("ray"); else if (k === "a") setTool("arrow"); else if (k === "c") setTool("channel"); else if (k === "p") setTool("pitchfork"); else if (k === "e") setTool("fibext"); else if (k === "r") setTool("range"); else if (k === "x") setTool("text"); else if (k === "m") setTool("measure"); else if (k === "w") setTool("avwap"); else if (k === "v") setTool("vline"); else if (k === "o") setTool("ellipse"); else if (k === "g") setTool("long"); else if (k === "s") setTool("short"); else if (k === "l") setTool("alert");
+    else if (k === "t") setTool("trend"); else if (k === "h") setTool("hline"); else if (k === "f") setTool("fib"); else if (k === "b") setTool("rect"); else if (k === "y") setTool("ray"); else if (k === "a") setTool("arrow"); else if (k === "c") setTool("channel"); else if (k === "p") setTool("pitchfork"); else if (k === "e") setTool("fibext"); else if (k === "r") setTool("range"); else if (k === "x") setTool("text"); else if (k === "m") setTool("measure"); else if (k === "w") setTool("avwap"); else if (k === "v") setTool("vline"); else if (k === "i") setTool("vpr"); else if (k === "o") setTool("ellipse"); else if (k === "g") setTool("long"); else if (k === "s") setTool("short"); else if (k === "l") setTool("alert");
     else if (k === "escape") { setTool(null); pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); request(); }
     else if (k === "delete" || k === "backspace") delSelected();
     else return;
@@ -607,7 +619,7 @@ export function ChartCanvas(p: Props) {
           <button onClick={() => stepReplay(-1)} title="Step back">{"<"}</button><button className={playing ? "active" : ""} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button><button onClick={() => stepReplay(1)} title="Step forward">{">"}</button><button onClick={stopReplay}>Exit replay</button></>)}
         <button onClick={snapshot} title="Download the chart as a PNG">Snapshot</button>
         <details className="params"><summary title="Keyboard shortcuts and mouse controls">Keys</summary><span className="paramrow small" style={{ maxWidth: 560, lineHeight: 1.5 }}>
-          Click the chart first so it has focus. Tools: T trend, H h-line, V v-line, Y ray, A arrow, C channel, P pitchfork, F fib, E fib ext, B box, O ellipse, R range, X text, M measure, W anchored VWAP, G long, S short (alert line: use its toolbar button). Edit: Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Del delete, Esc cancel. View: + and - zoom, arrows pan, Home and End jump, L toggles log scale. Mouse: drag pans, wheel zooms, Shift+wheel scrolls, drag the price axis to scale. Touch: drag pans, pinch zooms. Drag a drawing to move it, drag its handles to reshape it.
+          Click the chart first so it has focus. Tools: T trend, H h-line, V v-line, Y ray, A arrow, C channel, P pitchfork, F fib, E fib ext, B box, O ellipse, R range, X text, M measure, W anchored VWAP, G long, S short, I volume profile range (alert line: use its toolbar button). Edit: Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Del delete, Esc cancel. View: + and - zoom, arrows pan, Home and End jump, L toggles log scale. Mouse: drag pans, wheel zooms, Shift+wheel scrolls, drag the price axis to scale. Touch: drag pans, pinch zooms. Drag a drawing to move it, drag its handles to reshape it.
         </span></details>
         <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : chartType === "kagi" ? "lines" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
@@ -638,4 +650,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                               }
+    }
