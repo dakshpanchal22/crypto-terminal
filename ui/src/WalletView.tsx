@@ -147,4 +147,4 @@ export function WalletView() {
       </div>
     </div>
   );
-            }
+}
