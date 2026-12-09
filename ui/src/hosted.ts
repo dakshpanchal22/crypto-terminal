@@ -62,3 +62,6 @@ export async function fetchOlderCandles(symbol: string, interval: string, before
   if (!r.ok) throw new Error(`Binance answered ${r.status}`);
   return parseKlines(await r.json());
 }
+
+/** Free Cloudflare Worker that stores 5-minute history. Public, no secrets. */
+export const HISTORY_API = "https://krypto-shesha-api.dakshp5455.workers.dev";
