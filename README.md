@@ -38,12 +38,18 @@ The hosted site (https://dakshpanchal22.github.io/crypto-terminal/) runs entirel
 | F4 DEX | Trending and new pools with rule-of-thumb flags | GeckoTerminal | polled |
 | F5 DeFi | Top protocols, chains, stablecoins | DefiLlama, fetched at deploy | daily snapshot |
 | F6 Options | Option chain, IV term structure, smile, Greeks, futures basis, DVOL, funding history | Deribit (BTC and ETH only) | polled |
-| F7 Wallet | Look up an Ethereum or Bitcoin address or transaction: balance, latest transactions, priced ERC-20 holdings | Blockscout (Ethereum mainnet), mempool.space (Bitcoin) | live per search |
+| F7 Wallet | Latest Bitcoin and Ethereum blocks on load, then look up an Ethereum or Bitcoin address or transaction: balance, latest transactions, priced ERC-20 holdings | Blockscout (Ethereum mainnet), mempool.space (Bitcoin) | live per search, blocks every 60s |
 | F8 Coverage | Registry counts, provider health, data sources by screen | this browser | on demand |
+| F9 Futures | Perp funding, annualised rate, next settlement, open interest and its 3h change, long/short account split, basis against OKX spot; perp chart with footprint, cumulative delta and big prints; liquidation ladder and forced-liquidation cascade | OKX swap, Bitget mix, Gate liquidations, and the Krypto Shesha worker for open-interest history and the account split | polled 60s, chart live |
+| F10 Order Flow | Footprint, cumulative delta and big prints built from the perp trade tape, with the measured window stated and the tape persisted in IndexedDB so it survives a reload | OKX public trades | live stream |
+| F11 Spot Venues | One coin across OKX, Gate, Bitget, Kraken and Coinbase: bid, ask, last, spread, 24h volume, age, and the cross-venue gap before fees | Exchange public tickers, read by this browser | polled 15s |
+| F12 Network | Bitcoin block height, mempool, fees and hashrate; Ethereum gas price and what a transfer or swap costs; DeFi TVL, spot DEX volume and USD stablecoin supply by chain | mempool.space, a public Ethereum JSON-RPC, DefiLlama (live, not a snapshot) | 30s on-chain, 10 min DeFi |
 
 Rules this project follows: it never makes up data, a section with no data says so, it never claims to cover every asset or market, it never merges assets by ticker alone, and it never places real orders. Paper trading (fake money) is hidden by default and can be turned on from the panel menu.
 
-Not built yet: other chains in wallet search, holder distribution and deeper on-chain analytics, address labels, stored history, a Python quant lab, an AI assistant, per-user cloud workspaces. These need a backend.
+Not built yet: other chains in wallet search, holder distribution, address labels, per-chain DEX volume, lending and yield rates, stored history, a Python quant lab, an AI assistant, per-user cloud workspaces. These need a backend or a paid feed.
+
+Two numbers on the Network tab come from different places and do not agree: DefiLlama's all-chains TVL total and the sum of its per-chain figures. The tab prints both and says so rather than picking one. TVL also moves with price, so a rising total is not proof of new money.
 
 ## Two ways to run it
 
