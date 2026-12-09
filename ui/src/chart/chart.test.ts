@@ -322,3 +322,40 @@ describe("tape profile, delta and big prints", () => {
     expect(bigPrints(many(10, 100, 1, 1000), 0, 10_000)).toHaveLength(0); // too few prints to judge size
   });
 });
+
+import { chartEvents, fundingTimes, newsEvents, EVENT_CODE } from "./events";
+import type { NewsItem } from "../news";
+const news = (over: Partial<NewsItem>): NewsItem => ({ id: "x", source: "Binance Announcements", title: "t", link: "", published: 0, summary: "", author: "", image: null, assets: [], ...over });
+describe("events pinned to bars", () => {
+  it("puts funding on the 8-hour UTC clock only", () => {
+    const from = Date.UTC(2026, 11, 9, 6, 0) / 1000, to = Date.UTC(2026, 11, 9, 18, 0) / 1000;
+    const f = fundingTimes(from, to);
+    expect(f.map((e) => new Date(e.time * 1000).getUTCHours())).toEqual([8, 16]);
+    expect(f.every((e) => e.kind === "funding")).toBe(true);
+    expect(fundingTimes(to, from)).toEqual([]);
+  });
+
+  it("keeps only headlines for this coin inside the window", () => {
+    const from = 1000, to = 5000;
+    const items = [
+      news({ published: 2000_000, assets: ["BTC"], title: "BTC thing" }),
+      news({ published: 3000_000, assets: ["ETH"], title: "ETH thing" }),
+      news({ published: 9000_000, assets: ["BTC"], title: "too late" }),
+    ];
+    const out = newsEvents(items, "BTCUSDT", from, to);
+    expect(out).toHaveLength(1);
+    expect(out[0].label).toBe("BTC thing");
+    expect(out[0].kind).toBe("announcement");
+    expect(newsEvents(items, "BTCUSDT", from, to)[0].time).toBe(2000);
+  });
+
+  it("merges both kinds once per kind per time and codes them", () => {
+    const from = Date.UTC(2026, 11, 9, 7, 0) / 1000, to = Date.UTC(2026, 11, 9, 9, 0) / 1000;
+    const items = [news({ published: (from + 60) * 1000, assets: ["BTC"], title: "headline", source: "CoinDesk" })];
+    const evs = chartEvents(items, "BTCUSDT", from, to);
+    expect(evs.map((e) => e.kind)).toEqual(["news", "funding"]);
+    expect(chartEvents(items, "BTCUSDT", from, to)).toHaveLength(2);
+    expect(EVENT_CODE.funding).toBe("F");
+    expect(EVENT_CODE.announcement).toBe("A");
+  });
+});
