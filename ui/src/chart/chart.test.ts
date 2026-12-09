@@ -163,3 +163,20 @@ describe("kagi", () => {
     expect(kagiThick(k)).toEqual([true, true, true, false].slice(0, k.length));
   });
 });
+
+import { profileStats } from "./math";
+describe("profile stats", () => {
+  it("puts the POC at the biggest bucket and the value area around it", () => {
+    const st = profileStats({ lo: 0, hi: 10, total: [1, 1, 2, 10, 2, 1, 1, 1, 1, 0] });
+    expect(st.poc).toBeCloseTo(3.5); expect(st.val).toBeLessThanOrEqual(st.poc); expect(st.vah).toBeGreaterThanOrEqual(st.poc);
+  });
+  it("covers at least 70% of the volume", () => {
+    const tot = [3, 5, 9, 14, 20, 14, 9, 5, 3, 1], vp = { lo: 0, hi: 10, total: tot }, st = profileStats(vp);
+    const inside = tot.filter((_, j) => j >= st.val && j < st.vah).reduce((a, b) => a + b, 0);
+    expect(inside / tot.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(0.7);
+  });
+  it("works with volumeProfile output", () => {
+    const c = Array.from({ length: 10 }, (_, i) => ({ time: i, open: 10 + i, high: 11 + i, low: 9 + i, close: 10.5 + i, volume: 1 }));
+    const vp = volumeProfile(c, 0, 9, 8)!; const st = profileStats(vp); expect(st.poc).toBeGreaterThan(vp.lo); expect(st.poc).toBeLessThan(vp.hi);
+  });
+});
