@@ -9,6 +9,7 @@ import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 import { absorption, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
 import { num0 } from "./format";
+import { Fresh } from "./Fresh";
 import { BookHeatmap } from "./BookHeatmap";
 
 const OF_INTERVALS = ["1m", "5m", "15m", "1h"];
@@ -44,18 +45,22 @@ export function OrderFlowView() {
   const [seedNote, setSeedNote] = useState<string | null>(null);
   const [stored, setStored] = useState<{ prints: number; oldest: number } | null>(null);
   const [storeNote, setStoreNote] = useState<string | null>(null);
+  // When the 20s candle refresh stops answering the ladder keeps drawing the last good read, so it has to say so.
+  const [candleAt, setCandleAt] = useState<number | null>(null);
+  const [candleErr, setCandleErr] = useState<string | null>(null);
   const bars = useRef(24);
 
   useEffect(() => {
     let dead = false;
     setCandles([]); setErrors([]);
+    setCandleErr(null); setCandleAt(null);
     fetchPerpCandles(coin, interval, 300)
-      .then((r) => { if (!dead) { setCandles(r.candles); setVenue(r.venue); setErrors(r.errors); } })
+      .then((r) => { if (!dead) { setCandles(r.candles); setVenue(r.venue); setErrors(r.errors); setCandleAt(Date.now()); setCandleErr(null); } })
       .catch((e) => !dead && setErrors([String(e.message ?? e)]));
     const t = window.setInterval(() => {
       fetchPerpCandles(coin, interval, 60)
-        .then((r) => { if (!dead && r.candles.length) setCandles(r.candles); })
-        .catch(() => {});
+        .then((r) => { if (!dead) { if (r.candles.length) setCandles(r.candles); setCandleAt(Date.now()); setCandleErr(null); } })
+        .catch((e) => { if (!dead) setCandleErr(String(e?.message ?? e)); });
     }, 20_000);
     return () => { dead = true; window.clearInterval(t); };
   }, [coin, interval]);
@@ -190,6 +195,8 @@ export function OrderFlowView() {
           {tapeStatus.reconnects > 0 && <span className="dim small">{tapeStatus.reconnects} reconnect{tapeStatus.reconnects === 1 ? "" : "s"}{tapeStatus.gapFilled ? `, ${tapeStatus.gapFilled} prints backfilled` : ""}</span>}
         </div>
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
+        {candleErr && <div className="warn">The candle refresh stopped answering ({candleErr}), so the ladder below is the last good read rather than the current one.</div>}
+        <Fresh at={candleAt} every="20 s" />
         {seedNote && <div className="warn">{seedNote}</div>}
         {storeNote && <div className="warn">{storeNote}</div>}
       </div>
