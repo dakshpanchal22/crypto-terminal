@@ -206,7 +206,7 @@ export function OrderFlowView() {
         {!grid && <div className="dim">Waiting for prints. The ladder fills as the tape covers bars.</div>}
         {grid && (<>
           <p className="dim small">
-            {grid.times.length} bars of {interval}, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are diagonal imbalances, the footprint convention: a buy band is highlighted when its buy volume is at least three times the sell volume in the band one tick below it, and a sell band is the mirror. Both sides of that diagonal have to have traded, and the heavier one has to be at least 1% of the busiest cell in the bar, so a band that is merely one-sided, or a cell of rounding dust, is not flagged.
+            {grid.times.length} bars of {interval}, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are diagonal imbalances, the footprint convention: a buy band is highlighted when its buy volume is at least three times the sell volume in the band one tick below it, and a sell band is the mirror. Both sides of that diagonal have to have traded, the heavier one has to be at least 1% of the busiest cell in the bar, and the lighter one at least 2%, so neither a band that is merely one-sided nor a cell of rounding dust next to a heavy band is flagged.
           </p>
           <div className="of-wrap">
             <table className="of-grid">
