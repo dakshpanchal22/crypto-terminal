@@ -11,8 +11,10 @@ export function DexView() {
   const [nets, setNets] = useState<{ id: string; name: string }[]>([]);
   const [pools, setPools] = useState<DexPool[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // A network list that silently empties leaves the selector looking like the venue has no chains.
+  const [netErr, setNetErr] = useState<string | null>(null);
 
-  useEffect(() => { cachedJson<unknown>(dexNetworksUrl, 3600_000).then(({ data }) => setNets(parseNetworks(data))).catch(() => {}); }, []);
+  useEffect(() => { cachedJson<unknown>(dexNetworksUrl, 3600_000).then(({ data }) => { setNets(parseNetworks(data)); setNetErr(null); }).catch((e) => setNetErr(String(e?.message ?? e))); }, []);
   useEffect(() => {
     let dead = false; setPools(null); setErr(null);
     cachedJson<unknown>(dexUrl(kind, net), 60_000).then(({ data }) => { if (!dead) setPools(parseDexPools(data)); }).catch((e) => { if (!dead) setErr(String(e.message ?? e)); });
@@ -31,6 +33,7 @@ export function DexView() {
           </select>
         </div>
         {err && <div className="warn">Unavailable: {err}</div>}
+        {nets.length === 0 && <div className="small dim">{netErr ? `GeckoTerminal\u2019s network list did not answer (${netErr}), so only "all networks" can be searched.` : "Reading GeckoTerminal networks..."}</div>}
         {!pools && !err && <div className="dim">reading GeckoTerminal pools...</div>}
         {pools && pools.length === 0 && <div className="dim">No pools returned.</div>}
         {pools && pools.length > 0 && <table><thead><tr><th>Pool</th><th>Network</th><th>DEX</th><th>Liquidity</th><th>24h volume</th><th>24h</th><th>Age</th><th>Flags</th></tr></thead><tbody>
