@@ -285,7 +285,7 @@ export function ChartCanvas(p: Props) {
       for (const b of bigPrints(p.trades, fromMs, toMs)) {
         const x = xOf(timeToIndex(times, Math.floor(b.time / 1000), step)), y = sc.y(b.price);
         if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > plotW || y < mainTop || y > mainBot) continue;
-        const r = Math.min(13, 2.5 + Math.sqrt(b.qty) * 0.35);
+        const r = Math.min(10, 2.5 + Math.sqrt(b.qty) * 0.3);
         g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
         g.fillStyle = (b.isSell ? col.down : col.up) + "33"; g.fill();
         g.strokeStyle = (b.isSell ? col.down : col.up) + "bb"; g.lineWidth = 1; g.stroke();
