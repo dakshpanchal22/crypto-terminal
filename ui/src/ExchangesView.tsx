@@ -31,7 +31,7 @@ export function ExchangesView() {
           <button onClick={() => { const s = cleanPair(input); if (isPair(s)) setPair(s); }}>compare</button>
           <span className="dim small">asset: {baseOf(pair)} (USDT pairs; Coinbase is USD)</span>
         </div>
-        {!c && <div className="dim">Loading...</div>}
+        {!c && <div className="dim">reading venue tickers...</div>}
         {c && c.quotes.length === 0 && <div className="warn">No exchange returned a price for {pair}. It may not be listed on these venues.</div>}
         {c && c.quotes.length > 0 && (<>
           <table><thead><tr><th>Venue</th><th>Bid</th><th>Ask</th><th>Last</th><th>vs median</th></tr></thead><tbody>
@@ -45,7 +45,7 @@ export function ExchangesView() {
       <div className="panel">
         <h3>Exchange directory <small>top 30 by CoinGecko trust score, volume is CoinGecko's figure</small></h3>
         {err && <div className="warn">Unavailable: {err}</div>}
-        {!ex && !err && <div className="dim">Loading...</div>}
+        {!ex && !err && <div className="dim">reading the CoinGecko exchange directory...</div>}
         {ex && ex.length === 0 && <div className="warn">CoinGecko returned no exchange rows.</div>}
         {ex && ex.length > 0 && <table><thead><tr><th>#</th><th>Exchange</th><th>Trust</th><th>24h volume (BTC)</th><th>Est.</th><th>Country</th></tr></thead><tbody>
           {ex.map((e) => <tr key={e.id}><td>{e.rank ?? ""}</td><td>{e.url ? <a href={e.url} target="_blank" rel="noreferrer noopener">{e.name}</a> : e.name}</td><td>{e.trust ?? "n/a"}/10</td><td>{e.volume24hBtc === null ? "n/a" : Math.round(e.volume24hBtc).toLocaleString()}</td><td>{e.year ?? ""}</td><td className="dim">{e.country}</td></tr>)}
