@@ -10,6 +10,8 @@ import { HISTORY_API } from "./hosted";
 import { NewsBrief } from "./NewsBrief";
 
 const SEEN_KEY = "ks-news-seen-at";
+const PREFETCH_KEY = "ks-brief-prefetch-at";
+const PREFETCH_EVERY_MS = 10 * 60 * 1000;
 
 export function NewsPanel({ symbol }: { symbol: string }) {
   const [items, setItems] = useState<NewsItem[]>([]);
@@ -39,6 +41,11 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           // A new story set means the brief is out of date: fetch the next one now so the button is instant.
           if (p.hash && p.hash !== lastHash.current) {
             lastHash.current = p.hash;
+            // The Worker regenerates a brief at most every ten minutes to stay inside the free AI allowance,
+            // so asking more often than that would only burn the daily cap for the same analysis.
+            const lastPrefetch = Number(localStorage.getItem(PREFETCH_KEY) || 0);
+            if (Date.now() - lastPrefetch < PREFETCH_EVERY_MS) return;
+            localStorage.setItem(PREFETCH_KEY, String(Date.now()));
             setPrefetched(null);
             setBriefBusy(true);
             fetchBrief(HISTORY_API)
@@ -95,7 +102,14 @@ export function NewsPanel({ symbol }: { symbol: string }) {
         ))}
       </ul>
       {down.length > 0 && <p className="small dim">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}.</p>}
-      {when && <p className="small dim">Read {new Date(when).toLocaleTimeString()}, refreshes every minute. Headlines are the sources' own words, unedited. No sentiment score: a keyword score would pretend to know more than it does.</p>}
+      {when && (
+        <p className="small dim">
+          Read {new Date(when).toLocaleTimeString()}, refreshed every minute. This is polling, not a live feed: a story
+          shows up within its source's own feed delay plus up to a minute, so the age next to each headline is the honest
+          measure of how old it is. Headlines are the sources' own words, unedited. No sentiment score: a keyword score
+          would pretend to know more than it does.
+        </p>
+      )}
 
       {brief && <NewsBrief onClose={() => setBrief(false)} initial={prefetched} />}
 
