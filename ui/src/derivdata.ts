@@ -155,3 +155,13 @@ export function fundingSpread(rows: FundingVenue[]): { high: FundingVenue; low: 
   const high = sorted[0], low = sorted[sorted.length - 1];
   return { high, low, spread: (high.funding as number) - (low.funding as number) };
 }
+
+/** Open interest in USD for one coin, from the venue that reports it directly. Null when nobody answers. */
+export async function fetchOiUsd(base: string): Promise<{ venue: string; usd: number } | null> {
+  try {
+    const j = await getJson(`https://www.okx.com/api/v5/public/open-interest?instId=${okxInst(base)}`);
+    const usd = Number(j?.data?.[0]?.oiUsd);
+    if (Number.isFinite(usd) && usd > 0) return { venue: "OKX", usd };
+  } catch { /* nothing to fall back to */ }
+  return null;
+}
