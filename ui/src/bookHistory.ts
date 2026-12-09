@@ -23,13 +23,15 @@ export interface Heat {
 /** Turn a run of snapshots into a price-band by time grid of resting size. */
 export function buildHeat(snaps: BookSnap[], rows = 28): Heat | null {
   if (snaps.length === 0) return null;
+  // The band range covers every level we hold, not just the touch, so the deeper
+  // resting size that makes the picture useful is inside the grid.
   let low = Infinity;
   let high = -Infinity;
   for (const s of snaps) {
-    const b = s.bids[0]?.[0];
-    const a = s.asks[0]?.[0];
-    if (Number.isFinite(b)) low = Math.min(low, b as number);
-    if (Number.isFinite(a)) high = Math.max(high, a as number);
+    for (const [p] of s.bids) if (Number.isFinite(p)) low = Math.min(low, p);
+    for (const [p] of s.bids) if (Number.isFinite(p)) high = Math.max(high, p);
+    for (const [p] of s.asks) if (Number.isFinite(p)) low = Math.min(low, p);
+    for (const [p] of s.asks) if (Number.isFinite(p)) high = Math.max(high, p);
   }
   if (!Number.isFinite(low) || !Number.isFinite(high) || high <= low) return null;
   const step = (high - low) / rows;
