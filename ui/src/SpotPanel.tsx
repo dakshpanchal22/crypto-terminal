@@ -1,6 +1,7 @@
 // Spot comparison panel: the same coin on five exchanges (public data).
 import { useEffect, useState } from "react";
 import { compare, deviations, fetchSpot, Quote, verdict } from "./spot";
+import { price } from "./format";
 
 export function SpotPanel({ symbol }: { symbol: string }) {
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
@@ -37,9 +38,9 @@ export function SpotPanel({ symbol }: { symbol: string }) {
               {[...c.quotes].sort((a, b) => a.last - b.last).map((x) => (
                 <tr key={x.venue}>
                   <td>{x.venue}{x.quote === "USD" ? " (USD)" : ""}</td>
-                  <td>{x.bid.toLocaleString("en-US")}</td>
-                  <td>{x.ask.toLocaleString("en-US")}</td>
-                  <td>{x.last.toLocaleString("en-US")}</td>
+                  <td>{price(x.bid)}</td>
+                  <td>{price(x.ask)}</td>
+                  <td>{price(x.last)}</td>
                   <td className={dev[x.venue] >= 0 ? "up" : "down"}>{dev[x.venue].toFixed(3)}%</td>
                 </tr>
               ))}
