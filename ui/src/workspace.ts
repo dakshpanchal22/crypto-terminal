@@ -10,7 +10,7 @@ export type PanelId = (typeof PANELS)[number];
 export type PanelState = Record<PanelId, boolean>;
 export const DEFAULT_PANELS: PanelState = { watchlist: true, signal: true, alerts: true, paper: false, orderbook: true, trades: true, derivatives: true, liquidations: true, spot: true, news: true, screener: true, risk: true };
 
-export type Workspace = { name: string; symbol: string; interval: string; chartType: ChartType; ind: Indicators; compare: string | null; panels: PanelState };
+export type Workspace = { name: string; symbol: string; interval: string; chartType: ChartType; ind: Indicators; compare: string[]; panels: PanelState };
 export const INTERVALS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M"];
 
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
@@ -35,7 +35,7 @@ export function sanitizeWorkspace(v: unknown): Workspace | null {
   const symbol = typeof o.symbol === "string" && isPair(o.symbol) ? o.symbol : "BTCUSDT";
   const interval = typeof o.interval === "string" && INTERVALS.includes(o.interval) ? o.interval : "5m";
   const chartType = CHART_TYPES.some((c) => c.id === o.chartType) ? (o.chartType as ChartType) : "candles";
-  const compare = typeof o.compare === "string" && isPair(o.compare) ? o.compare : null;
+  const compare = (Array.isArray(o.compare) ? o.compare : typeof o.compare === "string" ? [o.compare] : []).filter((s): s is string => typeof s === "string" && isPair(s)).slice(0, 3);
   return { name, symbol, interval, chartType, ind: sanitizeInd(o.ind), compare, panels: sanitizePanels(o.panels) };
 }
 export function upsertWorkspace(list: Workspace[], w: Workspace): Workspace[] {
