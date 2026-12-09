@@ -76,6 +76,15 @@ export function ago(time: number, now = Date.now()): string {
 
 const str = (x: unknown) => (typeof x === "string" ? x : "");
 
+/** Feed descriptions often carry promo text and a stray CDATA tail. Keep the sentence, drop the advert. */
+const PROMO = /\s*(Read the full story on|Read more|Subscribe|Sign up|Get The Catalyst|Follow us on|The post .* appeared first on)\b/i;
+export function cleanSummary(s: string): string {
+  let t = String(s ?? "").replace(/\]\]>/g, " ").replace(/\s+/g, " ").trim();
+  const m = PROMO.exec(t);
+  if (m && m.index > 20) t = t.slice(0, m.index).trim();
+  return t.replace(/[\s,;:·\-]+$/, "");
+}
+
 /** Reads the Worker's /api/news answer. Bad rows are dropped, never repaired. */
 export function parseNewsPayload(j: any): NewsPayload {
   const raw = Array.isArray(j?.items) ? j.items : [];
@@ -85,7 +94,7 @@ export function parseNewsPayload(j: any): NewsPayload {
     const link = str(it?.link);
     const published = Number(it?.published);
     if (!title || !/^https?:\/\//i.test(link) || !Number.isFinite(published)) continue;
-    const summary = str(it?.summary).trim();
+    const summary = cleanSummary(str(it?.summary));
     items.push({
       id: link,
       source: str(it?.source) || "unknown",
