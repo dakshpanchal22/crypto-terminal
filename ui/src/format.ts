@@ -20,3 +20,10 @@ export function freshness(at: number | null, now: number, opts: { every?: string
 /** The site's one price rule: two decimals at or above 1000, four decimals above 1, six below, dash when missing.
  *  Prices of the same coin must read the same on every tab, so panels use this instead of their own rounding. */
 export const price = (n: number | null): string => (n === null ? "-" : n >= 1000 ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : n.toFixed(n >= 1 ? 4 : 6));
+
+/** Whole numbers with thousands separators, the site's rule for counts and quantities (open interest, trades,
+ *  holders, blocks). Panels must not each pick their own digit count. */
+export const num0 = (n: number | null): string => (n === null ? "-" : n.toLocaleString("en-US", { maximumFractionDigits: 0 }));
+
+/** Two decimals with thousands separators, for money amounts that are not compacted. */
+export const num2 = (n: number | null): string => (n === null ? "-" : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
