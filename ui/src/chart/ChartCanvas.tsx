@@ -14,7 +14,7 @@ import { atr, footprintBins, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTim
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, sessionLevels, candlePatterns, stochastic, supertrend } from "./indicators2";
-import { realFootprint, tapeCoverage } from "./realfootprint";
+import { bigPrints, cumulativeDelta, realFootprint, tapeCoverage, tapeProfile } from "./realfootprint";
 import { DRAW_COLORS, POINTS, crossedLine, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
@@ -48,7 +48,7 @@ export function ChartCanvas(p: Props) {
   }, [allCandles, replayT]);
   const step = INTERVAL_SECONDS[interval] ?? 60;
   // Real trade prints for the bars the tape actually reaches. Empty unless the footprint view is on.
-  const real = useMemo(() => (chartType === "footprint" ? realFootprint(p.trades, allCandles, step, 8) : null), [chartType, p.trades, allCandles, step]);
+  const real = useMemo(() => realFootprint(p.trades, allCandles, step, 8), [p.trades, allCandles, step]);
   const realCoverage = tapeCoverage(real);
   const comparing = !!(compare && compare.length > 0);
   const wrap = useRef<HTMLDivElement>(null);
@@ -242,10 +242,54 @@ export function ChartCanvas(p: Props) {
       let vmax = 0; for (const k of vis) vmax = Math.max(vmax, k.volume);
       if (vmax > 0) for (let i = Math.max(0, lo); i <= hi; i++) { const k = S[i]; if (!k.volume) continue; const h = (k.volume / vmax) * MAIN_H * 0.16; g.fillStyle = (k.close >= k.open ? col.up : col.down) + "55"; g.fillRect(Math.round(xOf(i) - bw / 2), mainBot - h, bw, h); }
     }
-    // volume profile on raw candles in view
+    // volume profile: measured from the tape when it covers what is on screen, otherwise the candle model
     if (ind.vprofile && !model.cmp) {
-      const vp = volumeProfile(S, lo, hi, 48);
-      if (vp) { const mx = Math.max(...vp.total) || 1, bh = (vp.hi - vp.lo) / vp.total.length; vp.total.forEach((t, j) => { const y1 = sc.y(vp.lo + bh * (j + 1)), y0 = sc.y(vp.lo + bh * j), w = (t / mx) * plotW * 0.22, wu = (vp.up[j] / mx) * plotW * 0.22; g.fillStyle = col.down + "40"; g.fillRect(plotW - w, y1 + 0.5, w, Math.max(1, y0 - y1 - 1)); g.fillStyle = col.up + "40"; g.fillRect(plotW - w, y1 + 0.5, wu, Math.max(1, y0 - y1 - 1)); }); }
+      const fromMs = S[Math.max(0, lo)].time * 1000, toMs = (S[Math.min(n - 1, hi)].time + step) * 1000;
+      const tp = tapeProfile(p.trades, fromMs, toMs, 48);
+      const vp = tp ?? volumeProfile(S, lo, hi, 48);
+      if (vp) {
+        const mx = Math.max(...vp.total) || 1, bh = (vp.hi - vp.lo) / vp.total.length, pw = plotW * 0.22;
+        vp.total.forEach((t, j) => { const y1 = sc.y(vp.lo + bh * (j + 1)), y0 = sc.y(vp.lo + bh * j), w = (t / mx) * pw, wu = (vp.up[j] / mx) * pw; g.fillStyle = col.down + "40"; g.fillRect(plotW - w, y1 + 0.5, w, Math.max(1, y0 - y1 - 1)); g.fillStyle = col.up + "40"; g.fillRect(plotW - w, y1 + 0.5, wu, Math.max(1, y0 - y1 - 1)); });
+        const st = profileStats(vp);
+        g.font = "10px monospace"; g.textAlign = "right";
+        for (const row of [["POC", st.poc, col.a], ["VAH", st.vah, "#5aa9ff"], ["VAL", st.val, "#5aa9ff"]] as [string, number, string][]) {
+          const y = sc.y(row[1]); if (y < mainTop || y > mainBot) continue;
+          g.strokeStyle = row[2]; g.setLineDash(row[0] === "POC" ? [] : [4, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(plotW - pw - 2, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]);
+          g.fillStyle = row[2]; g.fillText(`${row[0]} ${fmtPrice(row[1])}`, plotW - 3, y - 3);
+        }
+        g.textAlign = "left"; g.fillStyle = col.text;
+        g.fillText(tp ? `profile: measured from ${tp.prints.toLocaleString()} prints` : "profile: candle model (tape has not covered this window)", 4, mainTop + 11);
+      }
+    }
+    // cumulative delta from the same tape
+    if (ind.delta && !model.cmp) {
+      const cd = cumulativeDelta(real);
+      const m = new Map(cd.map((x) => [x.time, x.value]));
+      const pts: { i: number; v: number }[] = [];
+      for (let i = Math.max(0, lo); i <= hi; i++) { const v = m.get(S[i].time); if (v !== undefined) pts.push({ i, v }); }
+      if (pts.length > 1) {
+        const vals = pts.map((q) => q.v), vmin = Math.min(...vals), vmax = Math.max(...vals), span = vmax - vmin || 1;
+        const band = MAIN_H * 0.2, yOf = (v: number) => mainBot - 4 - ((v - vmin) / span) * (band - 10);
+        g.fillStyle = col.bg + "dd"; g.fillRect(0, mainBot - band, plotW, band);
+        if (vmin <= 0 && vmax >= 0) { const y0 = yOf(0); g.strokeStyle = col.mute; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(0, y0); g.lineTo(plotW, y0); g.stroke(); g.setLineDash([]); }
+        g.strokeStyle = "#19e3c8"; g.lineWidth = 1.5; g.beginPath(); pts.forEach((q, j) => { const x = xOf(q.i), y = yOf(q.v); if (j) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); g.lineWidth = 1;
+        const lastV = pts[pts.length - 1].v;
+        g.font = "10px monospace"; g.textAlign = "left"; g.fillStyle = "#19e3c8";
+        g.fillText(`cum delta ${lastV >= 0 ? "+" : ""}${lastV.toFixed(2)} from ${cd.length} bars of real tape`, 4, mainBot - band + 11);
+      }
+    }
+    // big prints as bubbles
+    if (ind.bigprints && !model.cmp) {
+      const fromMs = S[Math.max(0, lo)].time * 1000, toMs = (S[Math.min(n - 1, hi)].time + step) * 1000;
+      const times = S.map((k) => k.time);
+      for (const b of bigPrints(p.trades, fromMs, toMs)) {
+        const x = xOf(timeToIndex(times, Math.floor(b.time / 1000), step)), y = sc.y(b.price);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > plotW || y < mainTop || y > mainBot) continue;
+        const r = Math.min(13, 2.5 + Math.sqrt(b.qty) * 0.35);
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+        g.fillStyle = (b.isSell ? col.down : col.up) + "33"; g.fill();
+        g.strokeStyle = (b.isSell ? col.down : col.up) + "bb"; g.lineWidth = 1; g.stroke();
+      }
     }
 
     if (model.cmp) {
@@ -752,4 +796,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+        }
