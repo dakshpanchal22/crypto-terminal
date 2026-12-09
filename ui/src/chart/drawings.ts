@@ -2,10 +2,10 @@
 // Saved per symbol in this browser only (localStorage).
 
 export type Pt = { t: number; p: number };
-export type DrawKind = "trend" | "hline" | "fib" | "rect" | "ray" | "arrow" | "text" | "range" | "channel" | "pitchfork" | "fibext" | "avwap" | "alert";
+export type DrawKind = "trend" | "hline" | "fib" | "rect" | "ray" | "arrow" | "text" | "range" | "channel" | "pitchfork" | "fibext" | "avwap" | "alert" | "vline" | "ellipse" | "long" | "short";
 export type Drawing = { id: string; kind: DrawKind; a: Pt; b: Pt; c?: Pt; text?: string; color: string };
 /** Clicks needed to place each tool. */
-export const POINTS: Record<DrawKind, number> = { trend: 2, hline: 1, fib: 2, rect: 2, ray: 2, arrow: 2, text: 1, range: 2, channel: 3, pitchfork: 3, fibext: 3, avwap: 1, alert: 1 };
+export const POINTS: Record<DrawKind, number> = { trend: 2, hline: 1, fib: 2, rect: 2, ray: 2, arrow: 2, text: 1, range: 2, channel: 3, pitchfork: 3, fibext: 3, avwap: 1, alert: 1, vline: 1, ellipse: 2, long: 3, short: 3 };
 export const FIB_EXT_LEVELS = [0, 0.618, 1, 1.272, 1.618, 2.618];
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 export const DRAW_COLORS = ["#ffa21f", "#19e3c8", "#b46bff", "#e9e2d0"];
@@ -64,4 +64,11 @@ export function fibExtPrices(a: number, b: number, c: number): { level: number; 
 export function extendTo(ax: number, ay: number, bx: number, by: number, toX: number): [number, number] | null {
   if (bx === ax) return null;
   return [toX, ay + ((toX - ax) / (bx - ax)) * (by - ay)];
+}
+
+/** Risk/reward for a position drawing. `entry`, `target` and `stop` are prices. Returns null when the levels are on the wrong side. */
+export function positionStats(side: "long" | "short", entry: number, target: number, stop: number) {
+  const reward = side === "long" ? target - entry : entry - target, risk = side === "long" ? entry - stop : stop - entry;
+  if (!(reward > 0) || !(risk > 0) || entry === 0) return null;
+  return { reward, risk, rr: reward / risk, rewardPct: (reward / entry) * 100, riskPct: (risk / entry) * 100 };
 }
