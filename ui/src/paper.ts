@@ -97,3 +97,11 @@ export function equity(acc: PaperAccount, prices: Record<string, number>): numbe
 export function unrealizedPnl(p: Position, price: number): number {
   return p.qty * (price - p.avgPrice);
 }
+
+/** Price to value a position at: the live price when we have one, else the last candle close, else zero (caller decides). */
+export function markPrice(prices: Record<string, number> | undefined, symbol: string, lastClose: number | null): number {
+  const live = prices?.[symbol];
+  if (typeof live === "number" && Number.isFinite(live) && live > 0) return live;
+  if (typeof lastClose === "number" && Number.isFinite(lastClose) && lastClose > 0) return lastClose;
+  return 0;
+}
