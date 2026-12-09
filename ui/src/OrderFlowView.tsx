@@ -7,7 +7,7 @@ import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
-import { absorption, deltaSeries, divergences, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, deltaSeries, divergences, icebergs, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
 import { num0 } from "./format";
 import { BookHeatmap } from "./BookHeatmap";
 
@@ -104,6 +104,7 @@ export function OrderFlowView() {
   const sess = useMemo(() => sessions(Date.now(), 3).map((w) => ({ w, p: sessionProfile(trades, w.fromMs, w.toMs, 36) })), [trades]);
   const big = useMemo(() => (trades.length ? bigPrints(trades, trades[0].time, trades[trades.length - 1].time + 1, 15) : []), [trades]);
   const lastPrints = useMemo(() => trades.slice(-12).reverse(), [trades]);
+  const ice = useMemo(() => icebergs(trades), [trades]);
 
   // Aligned footprint ladder: absolute price per cell recovered from each bar's own high/low, then bucketed onto
   // one ladder so rows line up across bars.
@@ -250,6 +251,24 @@ export function OrderFlowView() {
         <table><thead><tr><th>time</th><th>price</th><th>size</th><th>side</th></tr></thead>
           <tbody>{big.map((t) => <tr key={t.time + "-" + t.price} className="tape-row"><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>)}</tbody>
         </table>
+        <h5 className="dim small">Iceberg candidates</h5>
+        <p className="dim small">
+          A price that kept getting hit inside 60 seconds while it did not move: at least 5 prints within 0.02% of the same price totalling 4x the median print.
+          An inference from the tape, not an identification: a sweep filling at one level makes the same shape.
+        </p>
+        {ice.length === 0 ? <p className="dim small">None in the buffer this tape holds.</p> : (
+          <table><thead><tr><th>level</th><th>window</th><th>prints</th><th>total size</th><th>buy share</th></tr></thead>
+            <tbody>{ice.map((x) => (
+              <tr key={x.price + "-" + x.from}>
+                <td>{px(x.price)}</td>
+                <td className="dim">{hm(x.from)} to {hm(x.to)}</td>
+                <td>{x.prints}</td>
+                <td className="big-print">{qty(x.size)}</td>
+                <td className={x.buyShare >= 50 ? "up" : "down"}>{x.buyShare.toFixed(0)}%</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
         <h5 className="dim small">Latest prints</h5>
         <table><thead><tr><th>time</th><th>price</th><th>size</th><th>side</th></tr></thead>
           <tbody>{lastPrints.map((t) => <tr key={t.id} className="tape-row"><td>{hm(t.time)}</td><td>{px(t.price)}</td><td>{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>)}</tbody>
