@@ -51,7 +51,7 @@ export function ChartGrid({ count, intervals, chartType, ind, theme }: { count: 
   return (
     <div>
       <div className="dim small" style={{ marginBottom: 4 }}>Each pane has its own pair and timeframe. The crosshair time is synced across panes. Drawings are saved per pair and timeframe.</div>
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${count === 3 || count === 6 ? 3 : 2}, minmax(0, 1fr))`, gap: 8 }}>
+      <div className="chartgrid" style={{ display: "grid", gridTemplateColumns: `repeat(${count === 3 || count === 6 ? 3 : 2}, minmax(0, 1fr))`, gap: 8 }}>
         {cells.slice(0, count).map((c, i) => <Cell key={i} idx={i} symbol={c.symbol} interval={c.interval} intervals={intervals} onSymbol={(s) => set(i, { symbol: s })} onInterval={(v) => set(i, { interval: v })} chartType={chartType} ind={ind} theme={theme} />)}
       </div>
     </div>
