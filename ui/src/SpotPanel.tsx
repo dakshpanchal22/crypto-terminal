@@ -1,11 +1,13 @@
 // Spot comparison panel: the same coin on five exchanges (public data).
 import { useEffect, useState } from "react";
+import { Fresh } from "./Fresh";
 import { compare, deviations, fetchSpot, Quote, verdict } from "./spot";
 import { price, pct } from "./format";
 
 export function SpotPanel({ symbol }: { symbol: string }) {
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [at, setAt] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -14,6 +16,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
       fetchSpot(symbol).then((r) => {
         if (cancelled) return;
         setQuotes(r.quotes);
+        setAt(Date.now());
         setErrors(r.errors);
       });
     load();
@@ -50,7 +53,8 @@ export function SpotPanel({ symbol }: { symbol: string }) {
         </>
       )}
       {errors.length > 0 && <p className="small dim">Unavailable: {errors.join(", ")}.</p>}
-      <p className="small dim">Research only. Ignores fees, transfer time and depth.</p>
+      <Fresh at={at} every="10 s" />
+            <p className="small dim">Research only. Ignores fees, transfer time and depth.</p>
     </div>
   );
 }
