@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { annualizeFunding, countdown, fetchFundingOi, fundingSpread, parseBitgetHistory, parseBitgetOi, parseBitgetTicker, parseGeckoRows, parseOkxFunding, parseOkxHistory, parseOkxOi, type FundingVenue } from "./derivdata";
+import { annualizeFunding, countdown, fetchFundingOi, fundingSpread, parseBitgetHistory, parseBitgetOi, parseBitgetTicker, parseGeckoRows, parseOkxFunding, parseOkxHistory, parseOkxOi, parseStoredDeriv, type FundingVenue } from "./derivdata";
 
 const mk = (venue: string, funding: number | null): FundingVenue => ({ venue, source: "aggregate", funding, intervalHours: 8, nextFunding: null, oiCcy: null, oiUsd: null, mark: null, history: [], error: null });
 
@@ -54,4 +54,38 @@ describe("parsers on real payload shapes", () => {
     expect(parseOkxFunding({}, mk("OKX", null)).funding).toBeNull();
   });
   it("fetchFundingOi is exported for the panel", () => { expect(typeof fetchFundingOi).toBe("function"); });
+});
+
+describe("stored collector history", () => {
+  const payload = {
+    coin: "BTC", hours: 24,
+    venues: [{
+      venue: "OKX", src: "okx", samples: 3,
+      last: { ts: 1796820900, funding: -0.0000101, oi_usd: 1594680259.55, oi_ccy: 32163.0, mark: null },
+      oi_usd_change: { h1: null, h4: { from: 1500000000, to: 1594680259.55, pct: 6.31, at: 1796800000 }, h24: null },
+      funding_change: { h1: null, h4: null, h24: null },
+    }],
+  };
+  it("reads the collector payload and keeps empty windows null", () => {
+    const d = parseStoredDeriv(payload);
+    expect(d.coin).toBe("BTC"); expect(d.venues).toHaveLength(1);
+    const v = d.venues[0];
+    expect(v.samples).toBe(3); expect(v.oiUsd).toBeCloseTo(1594680259.55, 2); expect(v.mark).toBeNull();
+    expect(v.oiUsdChange.h1).toBeNull(); expect(v.oiUsdChange.h24).toBeNull();
+    expect(v.oiUsdChange.h4?.pct).toBeCloseTo(6.31, 6);
+    expect(v.fundingChange.h4).toBeNull();
+  });
+  it("sorts by open interest and drops rows with no venue name", () => {
+    const d = parseStoredDeriv({ coin: "ETH", venues: [
+      { venue: "Small", last: { oi_usd: 10 } }, { venue: "Big", last: { oi_usd: 99 } }, { last: { oi_usd: 50 } },
+    ] });
+    expect(d.venues.map((v) => v.venue)).toEqual(["Big", "Small"]);
+  });
+  it("survives junk and reports the collector's own error", () => {
+    expect(parseStoredDeriv(null).venues).toEqual([]);
+    expect(parseStoredDeriv({ venues: "x" }).venues).toEqual([]);
+    expect(parseStoredDeriv({ error: "deriv table not created yet" }).error).toBe("deriv table not created yet");
+    const c = parseStoredDeriv({ venues: [{ venue: "V", last: { funding: "abc" }, oi_usd_change: { h1: { from: "x" } } }] }).venues[0];
+    expect(c.funding).toBeNull(); expect(c.oiUsdChange.h1).toBeNull();
+  });
 });
