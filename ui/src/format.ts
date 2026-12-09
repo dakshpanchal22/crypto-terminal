@@ -1,2 +1,18 @@
 export const usdShort = (n: number | null): string => (n === null ? "n/a" : n >= 1e12 ? `$${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(2)}`);
 export const pct = (n: number | null): string => (n === null ? "n/a" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`);
+
+/** Local wall-clock time, seconds included, so a reader can see how old a panel is. */
+export const hhmmss = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+export interface Freshness { text: string; stale: boolean }
+
+/** One rule for saying how old a panel's data is, used by every panel that shows a read time.
+ *  staleAfterMs is the point where the panel stops pretending to be current: past it the text says so. */
+export function freshness(at: number | null, now: number, opts: { every?: string; staleAfterMs?: number } = {}): Freshness {
+  if (at === null) return { text: "reading...", stale: false };
+  const stale = opts.staleAfterMs !== undefined && now - at > opts.staleAfterMs;
+  const parts = [`read ${hhmmss(at)} local`];
+  if (opts.every) parts.push(`refreshes ${opts.every}`);
+  if (stale) parts.push("stale: the last refresh has not landed");
+  return { text: parts.join(", "), stale };
+}
