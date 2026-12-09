@@ -4,7 +4,7 @@
 // and OKX tickers for the prices used to put costs in dollars.
 import { useEffect, useMemo, useState } from "react";
 import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
-import { moveClass, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
+import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainDex, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
 import { parseOkxSpot } from "./spotVenues";
 
 const ETH_RPC = "https://ethereum-rpc.publicnode.com";
@@ -85,6 +85,9 @@ export function NetworkView() {
   const [busy, setBusy] = useState(true);
   const [defi, setDefi] = useState<DefiData | null>(null);
   const [defiBusy, setDefiBusy] = useState(true);
+  const [chainDex, setChainDex] = useState<ChainDex[] | null>(null);
+  const [chainDexBusy, setChainDexBusy] = useState(false);
+  const [chainDexErr, setChainDexErr] = useState<string | null>(null);
 
   useEffect(() => {
     let dead = false;
@@ -141,6 +144,19 @@ export function NetworkView() {
     { name: "an hour", rate: btc.fees.hour },
     { name: "economy", rate: btc.fees.economy },
   ] : [];
+
+  // Per-chain DEX volume costs about 1.5 MB across five chains, so it is a button rather than part of the first paint.
+  const loadChainDex = async () => {
+    if (!defi) return;
+    setChainDexBusy(true); setChainDexErr(null);
+    const names = defi.chains.slice(0, 5).map((c) => c.name);
+    const rows = await Promise.all(names.map((n) => getJson(chainDexUrl(n)).then((j) => parseChainDex(n, j)).catch(() => null)));
+    const failed = names.filter((_, i) => rows[i] === null);
+    setChainDex(rows.filter((r): r is ChainDex => r !== null));
+    setChainDexErr(failed.length ? failed.join(", ") : null);
+    setChainDexBusy(false);
+  };
+  const chainDexTotal = useMemo(() => (chainDex ? chainDex.reduce((s, c) => s + (c.vol24h ?? 0), 0) : 0), [chainDex]);
 
   const chainTotal = useMemo(() => (defi ? defi.chains.reduce((s, c) => s + c.tvl, 0) : 0), [defi]);
   const topChains = useMemo(() => (defi ? defi.chains.slice(0, 8) : []), [defi]);
@@ -256,6 +272,31 @@ export function NetworkView() {
                 </table>
               </>
             )}
+
+            <div className="small dim" style={{ marginTop: 12 }}>
+              Per-chain DEX volume is not part of the first paint: DefiLlama has no small endpoint for it, and reading the five biggest chains costs about 1.5 MB in five requests. Read it on demand and it is cached for this visit only.
+            </div>
+            {!chainDex && (
+              <button onClick={loadChainDex} disabled={chainDexBusy}>{chainDexBusy ? "reading five chains, about 1.5 MB..." : "read per-chain DEX volume"}</button>
+            )}
+            {chainDexErr && <div className="warn">DefiLlama did not answer for {chainDexErr}. Those chains are left out rather than filled in.</div>}
+            {chainDex && chainDex.length > 0 && (
+              <table className="small">
+                <thead><tr><th>chain</th><th>DEX volume, 24h</th><th>change</th><th>share of these {chainDex.length}</th><th>biggest venue</th></tr></thead>
+                <tbody>
+                  {chainDex.map((c) => (
+                    <tr key={c.chain}>
+                      <td>{c.chain}</td>
+                      <td>{usdCompact(c.vol24h)}</td>
+                      <td className={c.change1d === null ? "dim" : moveClass(c.change1d)}>{c.change1d === null ? "-" : pctText(c.change1d)}</td>
+                      <td className="dim">{chainDexTotal > 0 && c.vol24h !== null ? `${((c.vol24h / chainDexTotal) * 100).toFixed(1)}%` : "-"}</td>
+                      <td className="dim">{c.top ? `${c.top.name} ${usdCompact(c.top.vol24h)}` : "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {chainDex && chainDex.length === 0 && <div className="warn">DefiLlama returned no per-chain DEX volume for these chains.</div>}
 
             {defi.dex.venues.length > 0 && (
               <>
