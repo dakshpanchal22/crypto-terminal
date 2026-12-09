@@ -46,3 +46,19 @@ describe("htfEma", () => {
   });
   it("returns NaNs for a bad bucket size", () => { expect(htfEma(mk(10, () => 1), 0, 3).every(Number.isNaN)).toBe(true); });
 });
+
+import { sessionLevels } from "./indicators2";
+describe("session levels", () => {
+  const D = 86400, base = 1_700_000_000 - (1_700_000_000 % D);
+  const mk = (t: number, o: number, h: number, l: number, cl: number) => ({ time: t, open: o, high: h, low: l, close: cl });
+  it("finds previous day high, low, close and today's open", () => {
+    const c = [mk(base - D + 100, 10, 20, 5, 12), mk(base - D + 5000, 12, 25, 8, 15), mk(base + 100, 16, 18, 14, 17), mk(base + 4000, 17, 19, 16, 18)];
+    const r = Object.fromEntries(sessionLevels(c).map((x) => [x.label, x.price]));
+    expect(r.PDH).toBe(25); expect(r.PDL).toBe(5); expect(r.PDC).toBe(15); expect(r.DO).toBe(16);
+  });
+  it("omits levels when history does not cover them", () => {
+    const r = sessionLevels([mk(base + 100, 1, 2, 0.5, 1.5)]);
+    expect(r.map((x) => x.label)).toEqual(["DO"]);
+  });
+  it("is empty without candles", () => { expect(sessionLevels([])).toEqual([]); });
+});
