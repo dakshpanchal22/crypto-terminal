@@ -18,7 +18,7 @@ export function DefiView() {
       <div className="panel">
         <h3>DeFi centre <small>DefiLlama snapshot{snap ? `, ${ago(Date.parse(snap.generatedAt))}` : ""}</small></h3>
         {err && <div className="warn">DeFi snapshot unavailable: {err}</div>}
-        {!snap && !err && <div className="dim">Loading...</div>}
+        {!snap && !err && <div className="dim">reading the DeFi snapshot...</div>}
         {snap && (<>
           <p className="dim small">Top {snap.protocols.length} protocols by TVL, {snap.chains.length} chains, {snap.stables.length} stablecoins. Refreshed daily at deploy, not live. TVL follows DefiLlama methodology. Entries categorised CEX are exchange reserves, not DeFi. Sources: {snap.sources.map((s) => `${s.id} ${s.ok ? "ok" : "FAILED"}`).join(", ")}.</p>
           {totalTvl > 0 && <p>Sum of listed chain TVL: <b>{usdShort(totalTvl)}</b></p>}
