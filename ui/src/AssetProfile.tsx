@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { sameSymbol, networkLabel, kindLabel, type Registry } from "./registry";
-import { fetchNews, ago, type Headline } from "./news";
+import { fetchNewsFeed, ago, type NewsItem } from "./news";
+import { HISTORY_API } from "./hosted";
 import { assetHref } from "./router";
 import {
   cachedJson, cgCoinUrl, cgHistoryUrl, gtNetworksUrl, gtPoolsUrl, toProfileView, parseHistory, parsePools, networkMap, profileSections,
@@ -36,8 +37,8 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
   const [pools, setPools] = useState<Pool[] | null>(null);
   const [poolsTried, setPoolsTried] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [news, setNews] = useState<Headline[] | null>(null);
-  useEffect(() => { let dead = false; fetchNews().then((r) => { if (!dead) setNews(r.items.length ? r.items : null); }).catch(() => {}); return () => { dead = true; }; }, [id]);
+  const [news, setNews] = useState<NewsItem[] | null>(null);
+  useEffect(() => { let dead = false; fetchNewsFeed(HISTORY_API).then((p) => { if (!dead) setNews(p.items.length ? p.items : null); }).catch(() => {}); return () => { dead = true; }; }, [id]);
 
   useEffect(() => {
     let dead = false;
@@ -125,7 +126,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
       {profile && news && (() => { const hs = headlinesFor(news, profile.name, profile.symbol).slice(0, 8); return (
         <div className="panel">
           <h3>News <small>recent headlines that mention {profile.name}</small></h3>
-          {hs.length === 0 ? <div className="dim">No recent headlines mention this asset by name or ticker.</div> : <ul className="news-list">{hs.map((h) => <li key={h.link} className="small"><a href={h.link} target="_blank" rel="noopener noreferrer">{h.title}</a><span className="dim"> {h.source}, {ago(h.time)}</span></li>)}</ul>}
+          {hs.length === 0 ? <div className="dim">No recent headlines mention this asset by name or ticker.</div> : <ul className="news-list">{hs.map((h) => <li key={h.link} className="small"><a href={h.link} target="_blank" rel="noopener noreferrer">{h.title}</a><span className="dim"> {h.source}, {ago(h.published)}</span></li>)}</ul>}
           <p className="small dim">Headlines only. No sentiment score. Matching is by name or an upper-case ticker, so some relevant stories can be missed.</p>
         </div>); })()}
 
