@@ -9,18 +9,19 @@ import { HISTORY_API } from "./hosted";
 
 const biasClass = (b: string) => (b === "bullish" ? "up" : b === "bearish" ? "down" : "dim");
 
-export function NewsBrief({ onClose }: { onClose: () => void }) {
-  const [data, setData] = useState<BriefPayload | null>(null);
+export function NewsBrief({ onClose, initial }: { onClose: () => void; initial?: BriefPayload | null }) {
+  const [data, setData] = useState<BriefPayload | null>(initial ?? null);
   const [err, setErr] = useState<string | null>(null);
   const [ex, setEx] = useState<{ kind: "pdf" | "xlsx"; busy: boolean; name?: string; bytes?: number; err?: string } | null>(null);
 
   useEffect(() => {
+    if (initial) return;
     let dead = false;
     fetchBrief(HISTORY_API)
       .then((p) => { if (dead) return; setData(p); setErr(p.error); })
       .catch((e) => { if (!dead) setErr(String((e as Error)?.message ?? e).slice(0, 120)); });
     return () => { dead = true; };
-  }, []);
+  }, [initial]);
 
   const runExport = async (kind: "pdf" | "xlsx") => {
     if (!data) return;
