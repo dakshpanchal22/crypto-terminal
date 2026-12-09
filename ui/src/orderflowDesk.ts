@@ -3,33 +3,33 @@
 // and where a read is a heuristic rather than a fact the name and the UI say so.
 
 import type { Candle, Trade } from "./types";
-import { barDelta, cumulativeDelta, realFootprint, tapeProfile, type RealFootprint } from "./chart/realfootprint";
+import { barDelta, cumulativeDelta, realFootprint, tapeProfile } from "./chart/realfootprint";
 
-export interface CellFlag { time: number; price: number; buy: number; sell: number; side: "bid" | "ask"; ratio: number }
+export type ImbSide = "bid" | "ask";
 
-/** Cells where one side of the book clearly dominated: at least `ratio` times the other side. This is a measured
- *  ratio inside a cell, not a claim about who was buying. */
-export function imbalanceCells(fp: RealFootprint | null, candles: Candle[], ratio = 3, minShare = 0.01): CellFlag[] {
-  if (!fp) return [];
-  const out: CellFlag[] = [];
-  for (const [time, cells] of fp.cells) {
-    const k = barAt(candles, time);
-    if (!k || !(k.high > k.low)) continue;
-    const bin = (k.high - k.low) / cells.buy.length;
-    // A cell of rounding dust can pass a pure ratio test, so the heavier side also has to be
-    // a real fraction of that bar's busiest cell before it counts as an imbalance.
+/** Diagonal imbalance, the footprint convention: a buy imbalance at a price band means buy volume there is at
+ *  least `ratio` times the sell volume one band below it, and a sell imbalance is the mirror. Both sides of that
+ *  diagonal must have traded, and the heavier side must be at least `minShare` of that bar's busiest cell, so a
+ *  band that is merely one-sided, or full of rounding dust, is not flagged. Rows are price-ascending, so row r-1
+ *  is the band one tick below row r. */
+export function diagonalFlags(cells: { buy: number; sell: number }[][], ratio = 3, minShare = 0.01): (ImbSide | null)[][] {
+  const rows = cells.length;
+  const out: (ImbSide | null)[][] = cells.map((row) => row.map(() => null));
+  const bars = rows ? cells[0].length : 0;
+  for (let b = 0; b < bars; b++) {
     let barMax = 0;
-    for (let i = 0; i < cells.buy.length; i++) barMax = Math.max(barMax, cells.buy[i], cells.sell[i]);
+    for (let r = 0; r < rows; r++) barMax = Math.max(barMax, cells[r][b].buy, cells[r][b].sell);
     const floor = barMax * minShare;
-    for (let i = 0; i < cells.buy.length; i++) {
-      const buy = cells.buy[i], sell = cells.sell[i];
-      if (buy <= 0 && sell <= 0) continue;
-      const price = k.low + bin * (i + 0.5);
-      if (buy >= sell * ratio && buy >= floor) out.push({ time, price, buy, sell, side: "ask", ratio: sell > 0 ? buy / sell : Number.POSITIVE_INFINITY });
-      else if (sell >= buy * ratio && sell >= floor) out.push({ time, price, buy, sell, side: "bid", ratio: buy > 0 ? sell / buy : Number.POSITIVE_INFINITY });
+    for (let r = 0; r < rows; r++) {
+      const buy = cells[r][b].buy;
+      const sell = cells[r][b].sell;
+      const below = r > 0 ? cells[r - 1][b].sell : 0;
+      const above = r + 1 < rows ? cells[r + 1][b].buy : 0;
+      if (buy > 0 && below > 0 && buy >= below * ratio && buy >= floor) out[r][b] = "ask";
+      else if (sell > 0 && above > 0 && sell >= above * ratio && sell >= floor) out[r][b] = "bid";
     }
   }
-  return out.sort((a, b) => a.time - b.time);
+  return out;
 }
 
 /** Footprint cells are keyed by bar open time, and the unit depends on the data, so match either unit. */
