@@ -2,7 +2,7 @@
 // The files carry the model's own limits line and the "model output, not advice" label, so an exported
 // report cannot be mistaken for a measured fact once it leaves the terminal.
 
-import type { BriefPayload } from "./news";
+import type { BriefPayload, StoryPayload } from "./news";
 
 export interface BriefRow { section: string; item: string; detail: string }
 
@@ -157,3 +157,112 @@ export async function downloadPdf(b: BriefPayload): Promise<ExportResult> {
   saveBlob(blob, name);
   return { name, bytes: blob.size };
 }
+
+// ---- Per-story deep read ----
+// One story, exported on its own. The article's own facts and the model's reading are kept in separate
+// sections in both files, and the model label travels with them.
+export function storyFilename(kind: "pdf" | "xlsx", at = Date.now()): string {
+  return `krypto-shesha-story-${stamp(at)}.${kind}`;
+}
+
+/** Flat rows for the story export: one row per fact, section first. Pure, so it is tested. */
+export function storyRows(s: StoryPayload): BriefRow[] {
+  const rows: BriefRow[] = [];
+  rows.push({ section: "story", item: "Headline", detail: s.headline });
+  rows.push({ section: "story", item: "Source", detail: s.source });
+  if (s.published) rows.push({ section: "story", item: "Published", detail: new Date(s.published).toISOString() });
+  rows.push({ section: "story", item: "Link", detail: s.url });
+  rows.push({ section: "story", item: "Article body", detail: s.article.ok ? `read, ${s.article.chars} characters from ${s.article.site}` : `not readable: ${s.article.error ?? "unknown reason"}` });
+  if (!s.analysis) {
+    rows.push({ section: "limits", item: "No analysis", detail: s.error ?? "the model returned no structured answer" });
+    return rows;
+  }
+  const a = s.analysis;
+  rows.push({ section: "model", item: "What happened", detail: a.whatHappened });
+  for (const f of a.articleFacts) rows.push({ section: "article facts", item: "Fact", detail: f });
+  rows.push({ section: "model", item: "Why it matters", detail: a.whyItMatters });
+  for (const x of a.assets) rows.push({ section: "assets", item: x.symbol, detail: `${x.effect}: ${x.why}` });
+  for (const w of a.whatToWatch) rows.push({ section: "watch", item: "Watch", detail: w });
+  rows.push({ section: "model", item: "Confidence", detail: a.confidence });
+  if (a.limits) rows.push({ section: "limits", item: "Model limits", detail: a.limits });
+  return rows;
+}
+
+export async function downloadStoryXlsx(s: StoryPayload): Promise<ExportResult> {
+  const XLSX = await import("xlsx");
+  const wb = XLSX.utils.book_new();
+  const rows = storyRows(s);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.map((r) => ({ Section: r.section, Item: r.item, Detail: r.detail }))), "Story");
+  const a = s.analysis;
+  const facts = (a?.articleFacts ?? []).map((f, i) => ({ "#": i + 1, Fact: f }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(facts.length ? facts : [{ Fact: "no article facts returned" }]), "Article facts");
+  const assets = (a?.assets ?? []).map((x) => ({ Asset: x.symbol, Effect: x.effect, Why: x.why }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(assets.length ? assets : [{ Asset: "none named" }]), "Assets");
+  const watch = (a?.whatToWatch ?? []).map((w, i) => ({ "#": i + 1, Watch: w }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(watch.length ? watch : [{ Watch: "none returned" }]), "Watch");
+  const body = [{ Note: "Article text as fetched by Krypto Shesha", Site: s.article.site, Characters: s.article.chars }, { Excerpt: s.article.excerpt || "no article text was available" }];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(body), "Article");
+  const buf = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  const name = storyFilename("xlsx");
+  saveBlob(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
+  return { name, bytes: buf.byteLength };
+}
+
+/** One story as a short report: the article's facts first, then the model's reading, both labelled. */
+export async function downloadStoryPdf(s: StoryPayload): Promise<ExportResult> {
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  const W = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
+  const margin = 44;
+  const bottom = H - 46;
+  let y = margin;
+  const label = () => {
+    doc.setFont("helvetica", "italic");
+    doc.setFontSize(8);
+    doc.setTextColor(90);
+    doc.text(pdfSafe("Model output from one article. Facts are the article's; everything else is the model's reading. Not advice."), margin, H - 26);
+    doc.text(pdfSafe(`page ${doc.getNumberOfPages()}`), W - margin, H - 26, { align: "right" });
+    doc.setTextColor(20);
+  };
+  const need = (h: number) => { if (y + h > bottom) { label(); doc.addPage(); y = margin; } };
+  const para = (text: string, size = 9.5, bold = false) => {
+    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.setFontSize(size);
+    const lines = doc.splitTextToSize(pdfSafe(text), W - margin * 2) as string[];
+    for (const ln of lines) { need(size + 4); doc.text(ln, margin, y); y += size + 3; }
+  };
+  const head = (text: string) => { y += 9; need(20); doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.text(pdfSafe(text.toUpperCase()), margin, y); y += 15; };
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  const titleLines = doc.splitTextToSize(pdfSafe(s.headline || "Story"), W - margin * 2) as string[];
+  for (const ln of titleLines) { need(18); doc.text(ln, margin, y); y += 16; }
+  y += 2;
+  para(`${s.source || "unknown source"}${s.published ? ` · ${new Date(s.published).toISOString()}` : ""}`, 9);
+  para(s.url, 8.5);
+  para(s.article.ok ? `Article body read: ${s.article.chars} characters from ${s.article.site}.` : `Article body NOT readable: ${s.article.error ?? "unknown reason"}.`, 9);
+
+  const a = s.analysis;
+  if (!a) {
+    head("No analysis");
+    para(s.error ?? "The model returned no structured answer for this story.", 9.5);
+  } else {
+    head("From the article");
+    if (a.articleFacts.length) { for (const f of a.articleFacts) para(`- ${f}`, 9.5); } else { para("The model listed no concrete facts from the article.", 9.5); }
+    head("Model reading (not stated by the article)");
+    para(`What happened: ${a.whatHappened}`, 9.5);
+    para(`Why it matters: ${a.whyItMatters}`, 9.5);
+    if (a.assets.length) { head("Assets it names"); for (const x of a.assets) para(`${x.symbol} - ${x.effect}: ${x.why}`, 9.5); }
+    if (a.whatToWatch.length) { head("What to watch"); for (const w of a.whatToWatch) para(`- ${w}`, 9.5); }
+    head("Confidence and limits");
+    para(`Confidence: ${a.confidence}`, 9.5);
+    if (a.limits) para(a.limits, 9.5);
+    para(`Written by ${s.model ?? "the model"} from the article text above${s.generated ? `, generated ${new Date(s.generated).toISOString()}` : ""}.`, 8.5);
+  }
+  label();
+  const blob = doc.output("blob");
+  const name = storyFilename("pdf");
+  saveBlob(blob, name);
+  return { name, bytes: blob.size };
+      }
