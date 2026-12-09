@@ -1,0 +1,382 @@
+// Krypto Shesha chart engine: our own canvas renderer. No third-party chart library.
+// Pan (drag), zoom (wheel, +/-), crosshair, log/linear, candles / hollow / Heikin-Ashi / Renko / bars / line / area,
+// overlays, volume, volume profile, RSI and MACD panes, drawing tools, and older history loaded on scroll-back.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Candle } from "../types";
+import { bollinger, ema, macd, rsi, sma } from "../indicators";
+import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
+import type { Indicators } from "../workspace";
+import { CHART_COLORS, type Theme } from "../theme";
+import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { DRAW_COLORS, distToSegment, fibPrices, loadDrawings, measure, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
+
+type Tool = DrawKind | "measure" | null;
+type Props = {
+  candles: Candle[]; chartType: ChartType; ind: Indicators; theme: Theme; interval: string; symbol: string;
+  compare: Candle[] | null; compareSymbol: string | null;
+  reachedStart: boolean; loadingOlder: boolean; onNeedOlder: () => void;
+};
+const AXIS_W = 70, TIME_H = 22, SUB_H = 100, MAIN_H = 420, MIN_SP = 1.2, MAX_SP = 60;
+const LOG_KEY = "ks.chart.log.v1";
+const TOOLS: { id: Tool; label: string; key: string }[] = [
+  { id: null, label: "Cursor", key: "Esc" }, { id: "trend", label: "Trend", key: "T" }, { id: "hline", label: "H-line", key: "H" },
+  { id: "fib", label: "Fib", key: "F" }, { id: "rect", label: "Box", key: "B" }, { id: "measure", label: "Measure", key: "M" },
+];
+
+export function ChartCanvas(p: Props) {
+  const { candles, chartType, ind, theme, interval, symbol, compare, reachedStart, loadingOlder, onNeedOlder } = p;
+  const step = INTERVAL_SECONDS[interval] ?? 60;
+  const comparing = !!(compare && compare.length > 0);
+  const wrap = useRef<HTMLDivElement>(null);
+  const cv = useRef<HTMLCanvasElement>(null);
+  const view = useRef({ right: 0, spacing: 8, init: false, firstTime: 0 });
+  const mouse = useRef<{ x: number; y: number } | null>(null);
+  const raf = useRef(0);
+  const [size, setSize] = useState({ w: 800 });
+  const [tool, setTool] = useState<Tool>(null);
+  const [log, setLog] = useState(() => { try { return localStorage.getItem(LOG_KEY) === "1"; } catch { return false; } });
+  const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(symbol));
+  const [selected, setSelected] = useState<string | null>(null);
+  const pending = useRef<Pt | null>(null);
+  const measureRef = useRef<{ a: Pt; b: Pt } | null>(null);
+  const drag = useRef<{ x: number; right: number; moved: boolean } | null>(null);
+
+  const showRsi = ind.rsi && !comparing, showMacd = ind.macd && !comparing;
+  const height = MAIN_H + TIME_H + (showRsi ? SUB_H : 0) + (showMacd ? SUB_H : 0);
+  const col = CHART_COLORS[theme];
+
+  // What we draw: transformed price series, indicators computed on it.
+  const model = useMemo(() => {
+    const series: Candle[] = chartType === "heikin" ? heikinAshi(candles) : chartType === "renko" ? renko(candles, Math.max(atr(candles, 14), 1e-12)) : candles;
+    const base = chartType === "heikin" ? candles : series;
+    const closes = base.map((k) => k.close);
+    const cmp = comparing ? rebasePct(candles, compare ?? []) : null;
+    const bb = ind.bb ? bollinger(closes) : null;
+    return {
+      series, closes,
+      e20: ind.ema20 ? ema(closes, 20) : null, e50: ind.ema50 ? ema(closes, 50) : null, s200: ind.sma200 ? sma(closes, 200) : null,
+      bbU: bb?.upper ?? null, bbL: bb?.lower ?? null, vw: ind.vwap ? vwap(base) : null,
+      rsi: showRsi ? rsi(closes) : null, macd: showMacd ? macd(closes) : null, cmp,
+    };
+  }, [candles, chartType, ind, comparing, compare, showRsi, showMacd]);
+  const times = useMemo(() => model.series.map((k) => k.time), [model.series]);
+
+  const request = useCallback(() => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => { raf.current = 0; draw(); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const drawRef = useRef<() => void>(() => {});
+  const draw = () => drawRef.current();
+
+  // Keep the view stable when older candles are prepended, start at the newest candles otherwise.
+  useEffect(() => {
+    const v = view.current, n = model.series.length;
+    if (n === 0) return;
+    const w = Math.max(100, size.w - AXIS_W);
+    if (!v.init || v.firstTime === 0) { v.spacing = Math.min(14, Math.max(5, w / 140)); v.right = n - 1 + 6; v.init = true; }
+    else if (times[0] < v.firstTime) { const shift = times.findIndex((t) => t >= v.firstTime); if (shift > 0) v.right += shift; }
+    v.firstTime = times[0];
+    request();
+  }, [model.series, times, size.w, request]);
+  useEffect(() => { view.current.init = false; view.current.firstTime = 0; pending.current = null; measureRef.current = null; setSelected(null); setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
+  useEffect(() => { try { localStorage.setItem(LOG_KEY, log ? "1" : "0"); } catch { /* ignore */ } request(); }, [log, request]);
+  useEffect(() => { request(); }, [theme, chartType, ind, drawings, selected, tool, compare, request]);
+  useEffect(() => { const el = wrap.current; if (!el) return; const ro = new ResizeObserver(() => setSize({ w: el.clientWidth })); ro.observe(el); setSize({ w: el.clientWidth }); return () => ro.disconnect(); }, []);
+
+  const geom = () => {
+    const plotW = Math.max(50, size.w - AXIS_W);
+    const v = view.current;
+    const lo = Math.max(0, Math.floor(v.right + 0.5 - plotW / v.spacing)), hi = Math.min(model.series.length - 1, Math.ceil(v.right + 0.5));
+    return { plotW, v, lo, hi };
+  };
+  const xOf = (i: number) => { const { plotW, v } = geom(); return plotW - (v.right - i + 0.5) * v.spacing; };
+  const idxAt = (x: number) => { const { plotW, v } = geom(); return v.right + 0.5 - (plotW - x) / v.spacing; };
+
+  const clampView = () => {
+    const { plotW, v } = geom(), vis = plotW / v.spacing, n = model.series.length;
+    v.spacing = Math.max(MIN_SP, Math.min(MAX_SP, v.spacing));
+    v.right = Math.max(Math.min(n - 1, vis * 0.3), Math.min(n - 1 + vis * 0.5, v.right));
+  };
+
+  // ---------- drawing ----------
+  drawRef.current = () => {
+    const canvas = cv.current; if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = size.w, H = height;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); canvas.style.width = W + "px"; canvas.style.height = H + "px"; }
+    const g = canvas.getContext("2d"); if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = col.bg; g.fillRect(0, 0, W, H);
+    g.font = "11px ui-monospace, Menlo, Consolas, monospace"; g.textBaseline = "middle";
+    const { plotW, v, lo, hi } = geom();
+    const S = model.series, n = S.length;
+    if (n === 0) return;
+    clampView();
+    const vis = S.slice(Math.max(0, lo), hi + 1);
+
+    // needs older data?
+    if (lo < 40 && !reachedStart && !loadingOlder) onNeedOlder();
+
+    // main pane scale
+    const mainTop = 8, mainBot = MAIN_H - 4;
+    let rng: { min: number; max: number } | null;
+    if (model.cmp) {
+      const vals: number[] = [];
+      const tset = new Set(S.slice(lo, hi + 1).map((k) => k.time));
+      for (const q of [...model.cmp.a, ...model.cmp.b]) if (tset.has(q.time)) vals.push(q.value);
+      rng = vals.length ? { min: Math.min(...vals) - 1, max: Math.max(...vals) + 1 } : null;
+    } else {
+      rng = chartType === "line" || chartType === "area" ? lineRange(S, lo, hi) : priceRange(S, lo, hi);
+      if (rng && ind.bb && model.bbU && model.bbL) { for (let i = Math.max(0, lo); i <= Math.min(n - 1, hi); i++) { const u = model.bbU[i], l = model.bbL[i]; if (Number.isFinite(u)) rng.max = Math.max(rng.max, u); if (Number.isFinite(l)) rng.min = Math.min(rng.min, l); } }
+    }
+    if (!rng) return;
+    const sc = makeScale(rng.min, rng.max, mainTop, mainBot - mainTop, log && !model.cmp);
+
+    // grid + price axis
+    g.strokeStyle = col.grid; g.fillStyle = col.text; g.lineWidth = 1;
+    const ticks = sc.log ? logTicks(rng.min, rng.max) : niceTicks(rng.min, rng.max, 8);
+    for (const t of ticks) { const y = Math.round(sc.y(t)) + 0.5; if (y < mainTop || y > mainBot) continue; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.textAlign = "left"; g.fillText(model.cmp ? t.toFixed(1) + "%" : fmtPrice(t), plotW + 6, y); }
+    // time grid
+    const every = Math.max(1, Math.ceil(95 / v.spacing));
+    let prevT: number | null = null; g.textAlign = "center";
+    for (let i = Math.max(0, lo); i <= hi; i++) {
+      if (i % every !== 0) continue;
+      const x = Math.round(xOf(i)) + 0.5; g.strokeStyle = col.grid; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, height - TIME_H); g.stroke();
+      g.fillStyle = col.text; g.fillText(fmtTimeLabel(S[i].time, step, prevT), x, height - TIME_H / 2); prevT = S[i].time;
+    }
+    g.strokeStyle = col.border; g.beginPath(); g.moveTo(plotW + 0.5, 0); g.lineTo(plotW + 0.5, height - TIME_H); g.moveTo(0, height - TIME_H + 0.5); g.lineTo(W, height - TIME_H + 0.5); g.stroke();
+
+    g.save(); g.beginPath(); g.rect(0, 0, plotW, MAIN_H); g.clip();
+    const bw = Math.max(1, Math.floor(v.spacing * 0.7));
+    const poly = (arr: ArrayLike<number>, color: string, w = 1, yf: (v: number) => number = sc.y) => {
+      g.strokeStyle = color; g.lineWidth = w; g.beginPath(); let on = false;
+      for (let i = Math.max(0, lo - 1); i <= Math.min(n - 1, hi + 1); i++) { const val = arr[i]; if (!Number.isFinite(val)) { on = false; continue; } const x = xOf(i), y = yf(val); if (on) g.lineTo(x, y); else { g.moveTo(x, y); on = true; } }
+      g.stroke();
+    };
+
+    // volume (bottom 18% of main)
+    if (ind.volume && !model.cmp) {
+      let vmax = 0; for (const k of vis) vmax = Math.max(vmax, k.volume);
+      if (vmax > 0) for (let i = Math.max(0, lo); i <= hi; i++) { const k = S[i]; if (!k.volume) continue; const h = (k.volume / vmax) * MAIN_H * 0.16; g.fillStyle = (k.close >= k.open ? col.up : col.down) + "55"; g.fillRect(Math.round(xOf(i) - bw / 2), mainBot - h, bw, h); }
+    }
+    // volume profile on raw candles in view
+    if (ind.vprofile && !model.cmp) {
+      const vp = volumeProfile(S, lo, hi, 48);
+      if (vp) { const mx = Math.max(...vp.total) || 1, bh = (vp.hi - vp.lo) / vp.total.length; vp.total.forEach((t, j) => { const y1 = sc.y(vp.lo + bh * (j + 1)), y0 = sc.y(vp.lo + bh * j), w = (t / mx) * plotW * 0.22, wu = (vp.up[j] / mx) * plotW * 0.22; g.fillStyle = col.down + "40"; g.fillRect(plotW - w, y1 + 0.5, w, Math.max(1, y0 - y1 - 1)); g.fillStyle = col.up + "40"; g.fillRect(plotW - w, y1 + 0.5, wu, Math.max(1, y0 - y1 - 1)); }); }
+    }
+
+    if (model.cmp) {
+      const am = new Map(model.cmp.a.map((q) => [q.time, q.value])), bm = new Map(model.cmp.b.map((q) => [q.time, q.value]));
+      poly(S.map((k) => am.get(k.time) ?? NaN), col.a, 2); poly(S.map((k) => bm.get(k.time) ?? NaN), col.b, 2);
+      const y0 = sc.y(0); g.strokeStyle = col.mute; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, y0); g.lineTo(plotW, y0); g.stroke(); g.setLineDash([]);
+    } else {
+      if (chartType === "line" || chartType === "area") {
+        const cl = S.map((k) => k.close);
+        if (chartType === "area") { const gr = g.createLinearGradient(0, mainTop, 0, mainBot); gr.addColorStop(0, col.a + "66"); gr.addColorStop(1, col.a + "05"); g.fillStyle = gr; g.beginPath(); g.moveTo(xOf(Math.max(0, lo)), mainBot); for (let i = Math.max(0, lo); i <= hi; i++) g.lineTo(xOf(i), sc.y(cl[i])); g.lineTo(xOf(hi), mainBot); g.closePath(); g.fill(); }
+        poly(cl, col.a, 2);
+      } else {
+        for (let i = Math.max(0, lo); i <= hi; i++) {
+          const k = S[i], x = Math.round(xOf(i)), up = k.close >= k.open, c = up ? col.up : col.down;
+          g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
+          if (chartType === "bars") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.moveTo(x - bw / 2, sc.y(k.open)); g.lineTo(x + 0.5, sc.y(k.open)); g.moveTo(x + 0.5, sc.y(k.close)); g.lineTo(x + bw / 2, sc.y(k.close)); g.stroke(); continue; }
+          const yo = sc.y(k.open), yc = sc.y(k.close), top = Math.min(yo, yc), bh = Math.max(1, Math.abs(yo - yc));
+          if (chartType !== "renko") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.stroke(); }
+          const w = chartType === "renko" ? Math.max(1, Math.floor(v.spacing * 0.92)) : bw;
+          if (chartType === "hollow" && up) { g.fillStyle = col.bg; g.fillRect(x - w / 2, top, w, bh); g.strokeRect(x - w / 2 + 0.5, top + 0.5, Math.max(1, w - 1), Math.max(1, bh - 1)); }
+          else g.fillRect(x - w / 2, top, w, bh);
+        }
+      }
+      if (model.bbU && model.bbL) { poly(model.bbU, col.mute); poly(model.bbL, col.mute); }
+      if (model.e20) poly(model.e20, col.a, 1.5); if (model.e50) poly(model.e50, col.b, 1.5); if (model.s200) poly(model.s200, col.c, 1.5); if (model.vw) poly(model.vw, "#b46bff", 1);
+    }
+
+    // drawings
+    if (!model.cmp) {
+      const toXY = (q: Pt) => ({ x: xOf(timeToIndex(times, q.t, step)), y: sc.y(q.p) });
+      const all = [...drawings];
+      for (const d of all) {
+        const A = toXY(d.a), B = toXY(d.b), sel = d.id === selected;
+        g.strokeStyle = d.color; g.fillStyle = d.color; g.lineWidth = sel ? 2.5 : 1.5; g.setLineDash([]);
+        if (d.kind === "hline") { g.beginPath(); g.moveTo(0, A.y); g.lineTo(plotW, A.y); g.stroke(); tag(g, plotW, A.y, fmtPrice(d.a.p), d.color, col.bg); }
+        else if (d.kind === "trend") { g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); if (sel) dot(g, A.x, A.y, B.x, B.y); }
+        else if (d.kind === "rect") { g.globalAlpha = 0.12; g.fillRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y)); g.globalAlpha = 1; g.strokeRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y)); if (sel) dot(g, A.x, A.y, B.x, B.y); }
+        else if (d.kind === "fib") {
+          const x0 = Math.min(A.x, B.x), x1 = Math.max(A.x, B.x, x0 + 1);
+          for (const f of fibPrices(d.a.p, d.b.p)) { const y = sc.y(f.price); g.globalAlpha = 0.9; g.beginPath(); g.moveTo(x0, y); g.lineTo(Math.max(x1, 0), y); g.lineTo(plotW, y); g.stroke(); g.globalAlpha = 1; g.textAlign = "left"; g.fillText(`${(f.level * 100).toFixed(1)}%  ${fmtPrice(f.price)}`, x0 + 4, y - 7); }
+          if (sel) dot(g, A.x, A.y, B.x, B.y);
+        }
+      }
+      const pend = pending.current, m = mouse.current;
+      if (tool && tool !== "hline" && tool !== "measure" && pend && m) { const A = toXY(pend); g.strokeStyle = DRAW_COLORS[0]; g.setLineDash([5, 4]); g.lineWidth = 1.5; if (tool === "rect") g.strokeRect(Math.min(A.x, m.x), Math.min(A.y, m.y), Math.abs(m.x - A.x), Math.abs(m.y - A.y)); else { g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(m.x, m.y); g.stroke(); } g.setLineDash([]); }
+      const ms = measureRef.current ?? (tool === "measure" && pend && m ? { a: pend, b: { t: indexToTime(times, idxAt(m.x), step), p: sc.p(m.y) } } : null);
+      if (ms) {
+        const A = toXY(ms.a), B = toXY(ms.b), r = measure(ms.a, ms.b, step), up = r.dp >= 0;
+        g.fillStyle = (up ? col.up : col.down) + "22"; g.fillRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y));
+        g.strokeStyle = up ? col.up : col.down; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); g.setLineDash([]);
+        const txt = `${r.dp >= 0 ? "+" : ""}${fmtPrice(r.dp)} (${r.pct >= 0 ? "+" : ""}${r.pct.toFixed(2)}%)  ${r.bars} bars`;
+        tag(g, Math.min(plotW - 4, Math.max(A.x, B.x)), (A.y + B.y) / 2, txt, up ? col.up : col.down, col.bg, true);
+      }
+    }
+
+    // last price line
+    const last = S[n - 1];
+    if (!model.cmp && last) { const y = sc.y(last.close); if (y > 0 && y < mainBot) { g.strokeStyle = last.close >= last.open ? col.up : col.down; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]); } }
+    g.restore();
+    if (!model.cmp && last) { const y = sc.y(last.close); if (y > 0 && y < mainBot) tag(g, plotW, y, fmtPrice(last.close), last.close >= last.open ? col.up : col.down, "#000", false, true); }
+
+    // start-of-history marker and loading note
+    g.textAlign = "left";
+    if (reachedStart) { const x = xOf(0) - v.spacing / 2; if (x > 0 && x < plotW) { g.strokeStyle = col.a; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, MAIN_H); g.stroke(); g.setLineDash([]); g.fillStyle = col.a; g.fillText("First candle " + fmtFull(S[0].time), Math.min(x + 6, plotW - 230), 14); } }
+    else if (loadingOlder) { g.fillStyle = col.a; g.fillText("Loading older candles...", 10, MAIN_H - 14); }
+
+    // sub panes
+    let top = MAIN_H;
+    const sub = (label: string, min: number, max: number, body: (y: (v: number) => number, bottom: number) => void, axisTicks: number[]) => {
+      const s2 = makeScale(min, max, top + 6, SUB_H - 12, false);
+      g.strokeStyle = col.border; g.beginPath(); g.moveTo(0, top + 0.5); g.lineTo(W, top + 0.5); g.stroke();
+      g.fillStyle = col.mute; g.textAlign = "left"; g.fillText(label, 6, top + 12);
+      for (const t of axisTicks) { g.fillStyle = col.text; g.fillText(t.toFixed(Math.abs(t) < 10 ? 2 : 0), plotW + 6, s2.y(t)); g.strokeStyle = col.grid; g.beginPath(); g.moveTo(0, Math.round(s2.y(t)) + 0.5); g.lineTo(plotW, Math.round(s2.y(t)) + 0.5); g.stroke(); }
+      g.save(); g.beginPath(); g.rect(0, top, plotW, SUB_H); g.clip(); body(s2.y, top + SUB_H); g.restore();
+      top += SUB_H;
+    };
+    if (model.rsi) sub("RSI 14", 0, 100, (y) => { poly(model.rsi as number[], col.a, 1.5, y); g.setLineDash([3, 3]); for (const l of [30, 70]) { g.strokeStyle = col.mute; g.beginPath(); g.moveTo(0, y(l)); g.lineTo(plotW, y(l)); g.stroke(); } g.setLineDash([]); }, [30, 70]);
+    if (model.macd) {
+      const m = model.macd; let mx = 1e-12;
+      for (let i = Math.max(0, lo); i <= Math.min(n - 1, hi); i++) for (const a of [m.line[i], m.signal[i], m.hist[i]]) if (Number.isFinite(a)) mx = Math.max(mx, Math.abs(a));
+      sub("MACD 12/26/9", -mx * 1.1, mx * 1.1, (y) => { for (let i = Math.max(0, lo); i <= hi; i++) { const h = m.hist[i]; if (!Number.isFinite(h)) continue; g.fillStyle = (h >= 0 ? col.up : col.down) + "99"; g.fillRect(Math.round(xOf(i) - bw / 2), Math.min(y(0), y(h)), bw, Math.max(1, Math.abs(y(h) - y(0)))); } poly(m.line, col.a, 1.3, y); poly(m.signal, col.b, 1, y); }, [0]);
+    }
+
+    // crosshair + legend
+    const m = mouse.current;
+    let li = n - 1;
+    if (m && m.x >= 0 && m.x <= plotW && m.y >= 0 && m.y <= height - TIME_H) {
+      const i = Math.max(0, Math.min(n - 1, Math.round(idxAt(m.x)))); li = i;
+      const x = Math.round(xOf(i)) + 0.5;
+      g.strokeStyle = col.mute; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, height - TIME_H); g.moveTo(0, m.y + 0.5); g.lineTo(plotW, m.y + 0.5); g.stroke(); g.setLineDash([]);
+      if (m.y < MAIN_H) tag(g, plotW, m.y, model.cmp ? sc.p(m.y).toFixed(2) + "%" : fmtPrice(sc.p(m.y)), col.a, "#000", false, true);
+      g.fillStyle = col.a; const lab = fmtFull(S[i].time), tw = g.measureText(lab).width + 12; g.fillRect(Math.max(0, Math.min(plotW - tw, x - tw / 2)), height - TIME_H + 1, tw, TIME_H - 2); g.fillStyle = "#000"; g.textAlign = "center"; g.fillText(lab, Math.max(tw / 2, Math.min(plotW - tw / 2, x)), height - TIME_H / 2);
+    }
+    const k = S[li];
+    if (k) {
+      const chg = k.open ? ((k.close / k.open - 1) * 100) : 0;
+      g.textAlign = "left"; g.fillStyle = col.text;
+      const txt = model.cmp ? `${symbol} vs ${p.compareSymbol}  (% from first shared candle)` : `${symbol} ${interval}  O ${fmtPrice(k.open)}  H ${fmtPrice(k.high)}  L ${fmtPrice(k.low)}  C ${fmtPrice(k.close)}  ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%  Vol ${fmtVol(k.volume)}${chartType === "renko" ? "  (Renko brick = ATR14)" : ""}${chartType === "heikin" ? "  (Heikin-Ashi)" : ""}`;
+      g.fillStyle = col.bg + "cc"; g.fillRect(4, 22, g.measureText(txt).width + 10, 16); g.fillStyle = chg >= 0 ? col.up : col.down; g.fillText(txt, 8, 30);
+    }
+  };
+
+  // ---------- interaction ----------
+  const pos = (e: { clientX: number; clientY: number }) => { const r = cv.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const mainScaleNow = () => {
+    const { lo, hi } = geom();
+    const rng = chartType === "line" || chartType === "area" ? lineRange(model.series, lo, hi) : priceRange(model.series, lo, hi);
+    return rng ? makeScale(rng.min, rng.max, 8, MAIN_H - 12, log) : null;
+  };
+  const anchor = (x: number, y: number): Pt | null => { const sc = mainScaleNow(); if (!sc || model.series.length === 0) return null; return { t: Math.round(indexToTime(times, idxAt(x), step)), p: sc.p(y) }; };
+  const addDrawing = (kind: DrawKind, a: Pt, b: Pt) => { const d: Drawing = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), kind, a, b, color: DRAW_COLORS[0] }; const next = [...drawings, d]; setDrawings(next); saveDrawings(symbol, next); setSelected(d.id); };
+  const hit = (x: number, y: number): string | null => {
+    const sc = mainScaleNow(); if (!sc) return null;
+    let best: [number, string] | null = null;
+    for (const d of drawings) {
+      const A = { x: xOf(timeToIndex(times, d.a.t, step)), y: sc.y(d.a.p) }, B = { x: xOf(timeToIndex(times, d.b.t, step)), y: sc.y(d.b.p) };
+      let dist = 1e9;
+      if (d.kind === "hline") dist = Math.abs(y - A.y);
+      else if (d.kind === "trend") dist = distToSegment(x, y, A.x, A.y, B.x, B.y);
+      else if (d.kind === "rect") dist = Math.min(distToSegment(x, y, A.x, A.y, B.x, A.y), distToSegment(x, y, B.x, A.y, B.x, B.y), distToSegment(x, y, B.x, B.y, A.x, B.y), distToSegment(x, y, A.x, B.y, A.x, A.y));
+      else dist = Math.min(...fibPrices(d.a.p, d.b.p).map((f) => (x >= Math.min(A.x, B.x) - 6 ? Math.abs(y - sc.y(f.price)) : 1e9)));
+      if (dist < 7 && (!best || dist < best[0])) best = [dist, d.id];
+    }
+    return best ? best[1] : null;
+  };
+
+  const onDown = (e: React.PointerEvent) => {
+    const m = pos(e); (e.target as Element).setPointerCapture?.(e.pointerId);
+    const { plotW } = geom();
+    if (m.x > plotW) return;
+    if (tool && !model.cmp && m.y < MAIN_H) {
+      const a = anchor(m.x, m.y); if (!a) return;
+      if (tool === "hline") { addDrawing("hline", a, a); setTool(null); return; }
+      if (!pending.current) { pending.current = a; measureRef.current = null; request(); return; }
+      if (tool === "measure") { measureRef.current = { a: pending.current, b: a }; pending.current = null; request(); return; }
+      addDrawing(tool, pending.current, a); pending.current = null; setTool(null); return;
+    }
+    drag.current = { x: m.x, right: view.current.right, moved: false };
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const m = pos(e); mouse.current = m;
+    const d = drag.current;
+    if (d) { const dx = m.x - d.x; if (Math.abs(dx) > 2) d.moved = true; view.current.right = d.right - dx / view.current.spacing; clampView(); }
+    request();
+  };
+  const onUp = (e: React.PointerEvent) => {
+    const d = drag.current; drag.current = null;
+    if (d && !d.moved) { const m = pos(e); setSelected(hit(m.x, m.y)); }
+  };
+  const onWheel = (e: React.WheelEvent) => {
+    const m = pos(e), { v } = geom();
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { v.right += (e.deltaX || e.deltaY) / v.spacing; }
+    else { const at = idxAt(Math.min(m.x, geom().plotW)); v.spacing = Math.max(MIN_SP, Math.min(MAX_SP, v.spacing * Math.exp(-e.deltaY * 0.0015))); v.right = at - 0.5 + (geom().plotW - Math.min(m.x, geom().plotW)) / v.spacing; }
+    clampView(); request();
+  };
+  useEffect(() => { // wheel must be non-passive to prevent page scroll
+    const el = cv.current; if (!el) return; const f = (e: WheelEvent) => e.preventDefault(); el.addEventListener("wheel", f, { passive: false }); return () => el.removeEventListener("wheel", f);
+  }, []);
+  const zoom = (f: number) => { const v = view.current; v.spacing = Math.max(MIN_SP, Math.min(MAX_SP, v.spacing * f)); clampView(); request(); };
+  const latest = () => { const v = view.current; v.right = model.series.length - 1 + 6; request(); };
+  const clearAll = () => { setDrawings([]); saveDrawings(symbol, []); setSelected(null); measureRef.current = null; pending.current = null; };
+  const delSelected = () => { if (!selected) return; const next = drawings.filter((d) => d.id !== selected); setDrawings(next); saveDrawings(symbol, next); setSelected(null); };
+  const onKey = (e: React.KeyboardEvent) => {
+    const k = e.key.toLowerCase(), v = view.current;
+    if (k === "+" || k === "=") zoom(1.2); else if (k === "-" || k === "_") zoom(1 / 1.2);
+    else if (k === "arrowleft") { v.right -= 10; clampView(); request(); } else if (k === "arrowright") { v.right += 10; clampView(); request(); }
+    else if (k === "home") { v.right = 0; clampView(); request(); } else if (k === "end") latest();
+    else if (k === "l") setLog((x) => !x);
+    else if (k === "t") setTool("trend"); else if (k === "h") setTool("hline"); else if (k === "f") setTool("fib"); else if (k === "b") setTool("rect"); else if (k === "m") setTool("measure");
+    else if (k === "escape") { setTool(null); pending.current = null; measureRef.current = null; setSelected(null); request(); }
+    else if (k === "delete" || k === "backspace") delSelected();
+    else return;
+    e.preventDefault();
+  };
+
+  return (
+    <div className="chartwrap" ref={wrap}>
+      <div className="toolbar chartbar">
+        {TOOLS.map((t) => <button key={t.label} className={tool === t.id ? "active" : ""} title={`${t.label} (${t.key})`} onClick={() => { setTool(t.id); pending.current = null; measureRef.current = null; request(); }}>{t.label}</button>)}
+        <button disabled={!selected} onClick={delSelected} title="Delete selected drawing (Del)">Delete</button>
+        <button disabled={drawings.length === 0} onClick={clearAll}>Clear all</button>
+        <span className="dim small">|</span>
+        <button className={log ? "active" : ""} onClick={() => setLog(!log)} title="Log scale (L)">Log</button>
+        <button onClick={() => zoom(1 / 1.25)} title="Zoom out (-)">-</button><button onClick={() => zoom(1.25)} title="Zoom in (+)">+</button>
+        <button onClick={latest} title="Jump to latest (End)">Latest</button>
+        <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
+      </div>
+      {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {p.compareSymbol} (teal) as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
+      <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+        onPointerLeave={() => { mouse.current = null; request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
+      <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, H h-line, F fib, B box, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Esc cancel. Drawings are saved in this browser only.</div>
+    </div>
+  );
+}
+
+function lineRange(c: Candle[], lo: number, hi: number) {
+  let min = Infinity, max = -Infinity;
+  for (let i = Math.max(0, lo); i <= Math.min(c.length - 1, hi); i++) { min = Math.min(min, c[i].close); max = Math.max(max, c[i].close); }
+  if (!Number.isFinite(min)) return null;
+  const d = (max - min || Math.abs(max) * 0.01 || 1) * 0.08;
+  return { min: min - d, max: max + d };
+}
+function logTicks(min: number, max: number): number[] {
+  const out: number[] = []; const a = Math.floor(Math.log10(min)), b = Math.ceil(Math.log10(max));
+  for (let e = a; e <= b; e++) for (const m of [1, 2, 5]) { const v = m * Math.pow(10, e); if (v >= min && v <= max) out.push(v); }
+  return out.length >= 3 ? out : niceTicks(min, max, 8);
+}
+function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg: string, fg: string, inside = false, axis = false) {
+  const w = g.measureText(text).width + 10;
+  const x0 = axis ? x : inside ? x - w : x - w;
+  g.fillStyle = bg; g.fillRect(x0, y - 8, w, 16); g.fillStyle = fg; g.textAlign = "left"; g.fillText(text, x0 + 5, y);
+}
+function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
+  for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
+    }
