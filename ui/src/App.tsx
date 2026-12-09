@@ -16,7 +16,7 @@ import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook, SignalPanel, TradesTape } from "./Panels";
 import { evaluate } from "./signals";
 import { Candle } from "./types";
-import { HOSTED } from "./hosted";
+import { HOSTED, HISTORY_API } from "./hosted";
 import { WatchlistPanel } from "./WatchlistPanel";
 import { ChartControls } from "./ChartControls";
 import { fetchCandles as fetchCmp } from "./hosted";
@@ -54,6 +54,13 @@ export default function App() {
     const t = setInterval(go, 30000);
     return () => { dead = true; clearInterval(t); };
   }, [compare, interval]);
+  // Keeps the stored 5-minute history fresh while the terminal is open (the Worker refreshes when older than 5 min).
+  useEffect(() => {
+    const ping = () => { fetch(`${HISTORY_API}/api/health`).catch(() => {}); };
+    ping();
+    const t = setInterval(ping, 300000);
+    return () => clearInterval(t);
+  }, []);
   const [tab, setTab] = useState<"chart" | "backtest">("chart");
   const [funding, setFunding] = useState<number | null>(null);
   useEffect(() => {
