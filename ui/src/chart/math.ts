@@ -33,6 +33,25 @@ export function niceTicks(min: number, max: number, count: number): number[] {
   return out;
 }
 
+/** Push label y-positions apart so they never overlap, keeping them inside [lo, hi]. Input order is preserved, so a
+ *  caller can keep drawing its lines at the true positions and only move the text. */
+export function spreadLabels(ys: number[], minGap = 12, lo = -Infinity, hi = Infinity): number[] {
+  const n = ys.length;
+  if (n === 0) return [];
+  if (n === 1) return [Math.max(lo, Math.min(hi, ys[0]))];
+  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y);
+  const out = order.map((o) => o.y);
+  for (let k = 1; k < n; k++) if (out[k] - out[k - 1] < minGap) out[k] = out[k - 1] + minGap;
+  if (out[n - 1] > hi) {
+    out[n - 1] = hi;
+    for (let k = n - 2; k >= 0; k--) if (out[k + 1] - out[k] < minGap) out[k] = out[k + 1] - minGap;
+    if (out[0] < lo) { const shift = lo - out[0]; for (let k = 0; k < n; k++) out[k] += shift; }
+  }
+  const res = new Array<number>(n);
+  order.forEach((o, k) => { res[o.i] = out[k]; });
+  return res;
+}
+
 /** Decimal places that make a price readable for its size. */
 export function priceDecimals(p: number): number {
   const a = Math.abs(p);
