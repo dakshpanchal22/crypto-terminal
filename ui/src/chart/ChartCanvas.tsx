@@ -10,6 +10,7 @@ import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
 import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, lineBreak, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
+import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
 import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
@@ -61,6 +62,8 @@ export function ChartCanvas(p: Props) {
   const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(symbol));
   const prm = useParams();
   const [tbOpen, setTbOpen] = useState(false);
+  const [mtf, setMtf] = useState<string>("");
+  useEffect(() => { setMtf(""); }, [interval]);
   const [selected, setSelected] = useState<string | null>(null);
   const pending = useRef<Pt | null>(null);
   const mid = useRef<Pt | null>(null);
@@ -93,9 +96,9 @@ export function ChartCanvas(p: Props) {
       rsi: showRsi ? rsi(closes, prm.rsi) : null, macd: showMacd ? macd(closes) : null, cmp,
       st: ind.supertrend ? supertrend(base, prm.stN, prm.stK) : null, dc: ind.donchian ? donchian(base) : null, kc: ind.keltner ? keltner(base) : null, ichi: ind.ichimoku ? ichimoku(base) : null,
       atr: ind.atr ? atrSeries(base) : null, stoch: ind.stoch ? stochastic(base) : null, obv: ind.obv ? obvFn(base) : null, adx: ind.adx ? adxFn(base) : null,
-      cci: ind.cci ? cciFn(base) : null, willr: ind.willr ? williamsR(base) : null, mfi: ind.mfi ? mfiFn(base) : null, roc: ind.roc ? rocFn(base) : null, srsi: ind.srsi ? stochRsi(base) : null, cmf: ind.cmf ? cmfFn(base) : null, ps: ind.psar ? psarFn(base) : null, hm: ind.hma ? hmaFn(base) : null,
+      cci: ind.cci ? cciFn(base) : null, willr: ind.willr ? williamsR(base) : null, mfi: ind.mfi ? mfiFn(base) : null, roc: ind.roc ? rocFn(base) : null, srsi: ind.srsi ? stochRsi(base) : null, cmf: ind.cmf ? cmfFn(base) : null, ps: ind.psar ? psarFn(base) : null, hm: ind.hma ? hmaFn(base) : null, mt: mtf && INTERVAL_SECONDS[mtf] && INTERVAL_SECONDS[mtf] > (INTERVAL_SECONDS[interval] ?? 0) && chartType !== "renko" && chartType !== "linebreak" ? htfEma(base, INTERVAL_SECONDS[mtf], 20) : null,
     };
-  }, [candles, chartType, ind, comparing, compare, showRsi, showMacd, prm]);
+  }, [candles, chartType, ind, comparing, compare, showRsi, showMacd, prm, mtf, interval]);
   const times = useMemo(() => model.series.map((k) => k.time), [model.series]);
 
   const request = useCallback(() => {
@@ -236,6 +239,7 @@ export function ChartCanvas(p: Props) {
         for (let i = Math.max(1, lo); i <= hi; i++) { const a0 = ic.spanA[i - 1], b0 = ic.spanB[i - 1], a1 = ic.spanA[i], b1 = ic.spanB[i]; if (![a0, b0, a1, b1].every(Number.isFinite)) continue; g.fillStyle = (a1 >= b1 ? col.up : col.down) + "22"; g.beginPath(); g.moveTo(xOf(i - 1), sc.y(a0)); g.lineTo(xOf(i), sc.y(a1)); g.lineTo(xOf(i), sc.y(b1)); g.lineTo(xOf(i - 1), sc.y(b0)); g.closePath(); g.fill(); }
         poly(ic.tenkan, "#ff6b6b", 1); poly(ic.kijun, "#4aa3ff", 1); poly(ic.spanA, col.up + "99", 1); poly(ic.spanB, col.down + "99", 1);
       }
+      if (model.mt) poly(model.mt, "#ff6ec7", 2);
       if (model.hm) poly(model.hm, "#ffd24d", 1.5);
       if (model.ps) { g.fillStyle = col.mute; for (let i = Math.max(1, lo); i <= hi; i++) { const v = model.ps.sar[i]; if (!Number.isFinite(v)) continue; g.fillStyle = model.ps.dir[i] === 1 ? col.up : col.down; g.beginPath(); g.arc(xOf(i), sc.y(v), 2, 0, 6.3); g.fill(); } }
       if (model.st) { for (let i = Math.max(1, lo); i <= hi; i++) { const a = model.st.line[i - 1], b = model.st.line[i]; if (!Number.isFinite(a) || !Number.isFinite(b) || model.st.dir[i] !== model.st.dir[i - 1]) continue; g.strokeStyle = model.st.dir[i] === 1 ? col.up : col.down; g.lineWidth = 2; g.beginPath(); g.moveTo(xOf(i - 1), sc.y(a)); g.lineTo(xOf(i), sc.y(b)); g.stroke(); } }
@@ -385,7 +389,7 @@ export function ChartCanvas(p: Props) {
         const items: string[] = [];
         const pr = (lab: string, v: number | null) => { if (v !== null) items.push(`${lab} ${fmtPrice(v)}`); };
         const os = (lab: string, v: number | null) => { if (v !== null) items.push(`${lab} ${Math.abs(v) >= 1000 ? fmtVol(v) : v.toFixed(2)}`); };
-        pr(`EMA${prm.emaA}`, at(model.e20)); pr(`EMA${prm.emaB}`, at(model.e50)); pr(`SMA${prm.sma}`, at(model.s200)); pr("BB up", at(model.bbU)); pr("BB lo", at(model.bbL)); pr("VWAP", at(model.vw)); pr("HMA", at(model.hm));
+        pr(`EMA${prm.emaA}`, at(model.e20)); pr(`EMA${prm.emaB}`, at(model.e50)); pr(`SMA${prm.sma}`, at(model.s200)); pr("BB up", at(model.bbU)); pr("BB lo", at(model.bbL)); pr("VWAP", at(model.vw)); pr("HMA", at(model.hm)); pr(`${mtf} EMA20`, at(model.mt));
         pr("ST", at(model.st?.line)); pr("SAR", at(model.ps?.sar));
         os("RSI", at(model.rsi)); os("MACD", at(model.macd?.line)); os("Sig", at(model.macd?.signal)); os("ATR", at(model.atr)); os("StK", at(model.stoch?.k)); os("ADX", at(model.adx?.adx)); os("CCI", at(model.cci)); os("%R", at(model.willr)); os("MFI", at(model.mfi)); os("ROC", at(model.roc)); os("SRSI", at(model.srsi?.k)); os("CMF", at(model.cmf)); os("OBV", at(model.obv));
         if (items.length) {
@@ -561,6 +565,7 @@ export function ChartCanvas(p: Props) {
           return (<span className="drawstyle">{DRAW_COLORS.map((c) => <button key={c} title={`Colour ${c}`} aria-label={`Colour ${c}`} onClick={() => upd({ color: c })} style={{ width: 18, height: 18, padding: 0, background: c, border: sd.color === c ? "2px solid #fff" : "1px solid #555" }} />)}
             <select aria-label="Line width" value={sd.w ?? 1.5} onChange={(e) => upd({ w: Number(e.target.value) })}>{[1, 1.5, 2, 3, 4].map((w) => <option key={w} value={w}>{w}px</option>)}</select>
             <label className="small"><input type="checkbox" checked={!!sd.dash} onChange={(e) => upd({ dash: e.target.checked })} /> dashed</label></span>); })()}
+        <label className="small" title="Draws the EMA20 of a higher timeframe on this chart, built from the loaded candles (last completed bar only, no look-ahead)">HTF EMA20 <select aria-label="Higher timeframe EMA" value={mtf} onChange={(e) => setMtf(e.target.value)}><option value="">off</option>{["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "1w"].filter((i) => (INTERVAL_SECONDS[i] ?? 0) > (INTERVAL_SECONDS[interval] ?? 0)).map((i) => <option key={i} value={i}>{i}</option>)}</select></label>
         <details className="params"><summary title="Indicator periods">Periods</summary><span className="paramrow">
           {([["emaA", "EMA A"], ["emaB", "EMA B"], ["sma", "SMA"], ["rsi", "RSI"], ["bbN", "BB n"], ["bbK", "BB k"], ["stN", "ST n"], ["stK", "ST k"]] as const).map(([k, lab]) => <label key={k} className="small">{lab} <input type="number" aria-label={lab} value={prm[k]} step={k === "bbK" || k === "stK" ? 0.5 : 1} style={{ width: 54 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setParams({ [k]: v }); }} /></label>)}
           <button onClick={resetParams} disabled={JSON.stringify(prm) === JSON.stringify(DEFAULT_PARAMS)}>Reset</button></span></details>
@@ -607,4 +612,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                                                                                                       }
+        }
