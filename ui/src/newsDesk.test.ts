@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { assetFilters, clusterStories, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens } from "./newsDesk";
+import type { NewsItem } from "./news";
+
+const item = (id: string, source: string, title: string, published: number, assets: string[] = [], summary = ""): NewsItem =>
+  ({ id, source, title, published, assets, summary, link: `https://example.com/${id}`, author: "", image: null });
+
+const now = Date.UTC(2026, 11, 9, 18, 0, 0);
+const mins = (n: number) => now - n * 60_000;
+
+describe("source quality", () => {
+  it("labels known desks and never promotes an unknown feed", () => {
+    expect(sourceQuality("Reuters").tier).toBe(1);
+    expect(sourceQuality("CoinDesk").label).toBe("crypto desk");
+    expect(sourceQuality("Binance").label).toBe("exchange or trade press");
+    expect(sourceQuality("some blog").label).toBe("unrated feed");
+  });
+});
+
+describe("entities", () => {
+  it("finds organisations and instruments in running text", () => {
+    const e = entitiesIn("SEC approves the spot Bitcoin ETF after BlackRock filing");
+    expect(e).toContain("SEC");
+    expect(e).toContain("ETF");
+    expect(e).toContain("BlackRock");
+    expect(entitiesIn("nothing to see here")).toEqual([]);
+  });
+});
+
+describe("clustering", () => {
+  it("merges the same story across two outlets and keeps unrelated stories apart", () => {
+    const items = [
+      item("a", "CoinDesk", "SEC approves spot bitcoin ETF after BlackRock filing", mins(30), ["BTC"]),
+      item("b", "Reuters", "SEC approves spot bitcoin ETF after BlackRock filing", mins(25), ["BTC"]),
+      item("c", "CoinDesk", "Solana network upgrade ships to mainnet", mins(20), ["SOL"]),
+    ];
+    const clusters = clusterStories(items, now);
+    expect(clusters.length).toBe(2);
+    const etf = clusters.find((c) => c.assets.includes("BTC"))!;
+    expect(etf.items.length).toBe(2);
+    expect(etf.sources.sort()).toEqual(["CoinDesk", "Reuters"]);
+    expect(etf.lead.id).toBe("b");
+  });
+  it("does not merge two different stories that merely share a coin", () => {
+    const items = [
+      item("a", "CoinDesk", "Bitcoin miners face new energy rules in Texas", mins(60), ["BTC"]),
+      item("b", "CoinDesk", "Bitcoin ETF inflows hit record for the week", mins(50), ["BTC"]),
+    ];
+    expect(clusterStories(items, now).length).toBe(2);
+  });
+  it("keeps the tokens it compares honest about stopwords", () => {
+    expect(tokens("The SEC will not approve the ETF")).toEqual(["sec", "approve", "etf"]);
+    expect(similarity(["sec", "approve", "etf"], ["sec", "approve", "etf", "blackrock"])).toBe(1);
+  });
+});
+
+describe("impact", () => {
+  it("scores wire coverage of a major coin with a regulatory angle above a single trade-press item", () => {
+    const clusters = clusterStories([
+      item("a", "Reuters", "SEC approves spot bitcoin ETF", mins(20), ["BTC"]),
+      item("b", "CoinDesk", "SEC approves spot bitcoin ETF", mins(18), ["BTC"]),
+      item("c", "Binance", "New listing for a small token", mins(15), ["SUI"]),
+    ], now);
+    expect(clusters[0].assets).toContain("BTC");
+    expect(clusters[0].score).toBeGreaterThan(clusters[1].score);
+    expect(clusters[0].basis.join(" ")).toContain("outlets");
+    expect(clusters[0].basis.join(" ")).toContain("regulatory");
+  });
+  it("says why a lone old story scores low", () => {
+    const c = { items: [item("a", "some blog", "A quiet week", mins(9 * 60))], assets: [], entities: [], first: mins(540), last: mins(540) };
+    const { score, basis } = impactOf(c, now);
+    expect(score).toBeLessThan(15);
+    expect(basis).toEqual([]);
+  });
+});
+
+describe("what changed", () => {
+  it("reports new stories and clusters that picked up coverage since the snapshot", () => {
+    const before = clusterStories([item("a", "CoinDesk", "SEC approves spot bitcoin ETF", mins(40), ["BTC"])], now);
+    const snap = takeSnapshot(before, mins(30));
+    const after = clusterStories([
+      item("a", "CoinDesk", "SEC approves spot bitcoin ETF", mins(40), ["BTC"]),
+      item("b", "Reuters", "SEC approves spot bitcoin ETF", mins(10), ["BTC"]),
+      item("c", "CoinDesk", "Solana upgrade ships", mins(5), ["SOL"]),
+    ], now);
+    const d = diffSnapshot(snap, after);
+    expect(d.since).toBe(mins(30));
+    expect(d.added.map((i) => i.id).sort()).toEqual(["b", "c"]);
+    expect(d.developing.length).toBe(1);
+    expect(d.developing[0].was).toBe(1);
+  });
+  it("handles a missing or broken snapshot", () => {
+    expect(diffSnapshot(null, []).since).toBeNull();
+    expect(parseSnapshot("{not json")).toBeNull();
+    expect(parseSnapshot(null)).toBeNull();
+    const s = takeSnapshot([], now);
+    expect(parseSnapshot(JSON.stringify(s))?.at).toBe(now);
+  });
+});
+
+describe("filters", () => {
+  it("offers the coins that appear most, with BTC first on a tie", () => {
+    const clusters = clusterStories([
+      item("a", "CoinDesk", "Bitcoin breaks a level", mins(10), ["BTC"]),
+      item("b", "CoinDesk", "Solana breaks a level", mins(9), ["SOL"]),
+      item("c", "CoinDesk", "Solana and Bitcoin flows", mins(8), ["SOL", "BTC"]),
+    ], now);
+    const f = assetFilters(clusters, 4);
+    expect(f[0]).toBe("BTC");
+    expect(f).toContain("SOL");
+  });
+});
