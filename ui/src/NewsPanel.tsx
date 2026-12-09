@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ago, baseOf, fetchNewsFeed, matchSymbol, type FeedSource, type NewsItem } from "./news";
 import { HISTORY_API } from "./hosted";
+import { NewsBrief } from "./NewsBrief";
 
 export function NewsPanel({ symbol }: { symbol: string }) {
   const [items, setItems] = useState<NewsItem[]>([]);
@@ -14,6 +15,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const [busy, setBusy] = useState(true);
   const [onlyCoin, setOnlyCoin] = useState(false);
   const [open, setOpen] = useState<NewsItem | null>(null);
+  const [brief, setBrief] = useState(false);
 
   useEffect(() => {
     let dead = false;
@@ -49,6 +51,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
       <div className="toolbar">
         <button className={onlyCoin ? "active" : ""} onClick={() => setOnlyCoin(true)}>{baseOf(symbol)} only</button>
         <button className={!onlyCoin ? "active" : ""} onClick={() => setOnlyCoin(false)}>All assets</button>
+        <button onClick={() => setBrief(true)} title="Ask Workers AI to analyse the current headlines">AI brief</button>
       </div>
       {busy && items.length === 0 && <p className="dim">Loading headlines...</p>}
       {!busy && items.length === 0 && <p className="small dim">{err ? `Feed error: ${err}` : "No headlines came back from any source right now."}</p>}
@@ -70,6 +73,8 @@ export function NewsPanel({ symbol }: { symbol: string }) {
       </ul>
       {down.length > 0 && <p className="small dim">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}.</p>}
       {when && <p className="small dim">Read {new Date(when).toLocaleTimeString()}, refreshes every 2 minutes. Headlines are the feeds' own words, unedited. No sentiment score: a keyword score would pretend to know more than it does.</p>}
+
+      {brief && <NewsBrief onClose={() => setBrief(false)} />}
 
       {open && (
         <div className="news-overlay" role="dialog" aria-label="News detail" onClick={() => setOpen(null)}>
