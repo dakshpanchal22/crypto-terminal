@@ -174,10 +174,14 @@ const NEWS_FEEDS = [
   ['CryptoSlate', 'https://cryptoslate.com/feed/'],
 ];
 
-const decode = (s) => String(s || '')
+// Feeds double-encode entities often enough that one pass leaves "&#8217;" in a headline, so decode twice.
+const decodeOnce = (s) => String(s || '')
   .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+  .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (m, d) => String.fromCharCode(parseInt(d, 10)))
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-  .replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+  .replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+const decode = (s) => decodeOnce(decodeOnce(s));
 
 const stripTags = (s) => decode(String(s || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
