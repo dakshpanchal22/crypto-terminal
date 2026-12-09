@@ -15,6 +15,17 @@ describe("source quality", () => {
     expect(sourceQuality("Binance").label).toBe("exchange or trade press");
     expect(sourceQuality("some blog").label).toBe("unrated feed");
   });
+  it("rates a venue's own status or announcement feed as primary", () => {
+    expect(sourceQuality("Kraken Status").label).toBe("exchange notice");
+    expect(sourceQuality("Kraken Status").tier).toBe(1);
+    expect(sourceQuality("Binance announcements").label).toBe("exchange notice");
+    // the venue as a news subject is still trade press, not a notice
+    expect(sourceQuality("Binance").label).toBe("exchange or trade press");
+  });
+  it("no longer leaves the feeds it carries unrated", () => {
+    expect(sourceQuality("News.Bitcoin.com").label).toBe("exchange or trade press");
+    expect(sourceQuality("Coinbase Status").tier).toBe(1);
+  });
 });
 
 describe("entities", () => {
@@ -102,6 +113,26 @@ describe("what changed", () => {
     expect(d.added.map((i) => i.id).sort()).toEqual(["b", "c"]);
     expect(d.developing.length).toBe(1);
     expect(d.developing[0].was).toBe(1);
+  });
+  it("does not call a story developing when only an aggregator repeated it", () => {
+    const before = clusterStories([item("a", "CryptoSlate", "Solana upgrade ships with lower fees", mins(40), ["SOL"])], now);
+    const snap = takeSnapshot(before, mins(30));
+    const after = clusterStories([
+      item("a", "CryptoSlate", "Solana upgrade ships with lower fees", mins(40), ["SOL"]),
+      item("b", "News.Bitcoin.com", "Solana upgrade ships with lower fees", mins(20), ["SOL"]),
+    ], now);
+    const d = diffSnapshot(snap, after);
+    expect(d.added.length).toBe(1);
+    expect(d.developing.length).toBe(0);
+  });
+  it("calls a story developing when a venue or a real desk picks it up", () => {
+    const before = clusterStories([item("a", "CryptoSlate", "Solana upgrade ships with lower fees", mins(40), ["SOL"])], now);
+    const snap = takeSnapshot(before, mins(30));
+    const after = clusterStories([
+      item("a", "CryptoSlate", "Solana upgrade ships with lower fees", mins(40), ["SOL"]),
+      item("b", "Kraken Status", "Solana upgrade ships with lower fees", mins(20), ["SOL"]),
+    ], now);
+    expect(diffSnapshot(snap, after).developing.length).toBe(1);
   });
   it("handles a missing or broken snapshot", () => {
     expect(diffSnapshot(null, []).since).toBeNull();
