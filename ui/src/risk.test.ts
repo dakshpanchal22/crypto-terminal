@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { exposure, positionSize, SizeResult } from "./risk";
+import { appendSample, bookRisk, exposure, maxDrawdown, positionSize, SizeResult } from "./risk";
+import { newAccount, placeOrder, type PaperAccount } from "./paper";
 
 const ok = (r: any): SizeResult => {
   expect("error" in r).toBe(false);
@@ -64,5 +65,94 @@ describe("exposure", () => {
   it("handles empty and zero equity", () => {
     expect(exposure([], {}, 100).rows).toEqual([]);
     expect(exposure(pos, { BTCUSDT: 1, ETHUSDT: 1 }, 0).grossPct).toBe(0);
+  });
+});
+
+
+describe("paper book risk", () => {
+  const opts = { feeBps: 10, slippageBps: 5 };
+  const build = (): PaperAccount => {
+    let acc = newAccount(10_000);
+    const a = placeOrder(acc, "BTCUSDT", "buy", 0.1, 50_000, opts, 1);
+    if ("error" in a) throw new Error(a.error);
+    acc = a.account;
+    const b = placeOrder(acc, "ETHUSDT", "sell", 1, 2_000, opts, 2);
+    if ("error" in b) throw new Error(b.error);
+    return b.account;
+  };
+
+  it("splits long and short, marks to live prices and shows unrealized pnl", () => {
+    const acc = build();
+    const r = bookRisk(acc, { BTCUSDT: 55_000, ETHUSDT: 1_900 });
+    expect(r.rows.length).toBe(2);
+    const btc = r.rows.find((x) => x.symbol === "BTCUSDT")!;
+    const eth = r.rows.find((x) => x.symbol === "ETHUSDT")!;
+    expect(btc.side).toBe("long");
+    expect(eth.side).toBe("short");
+    // Filled at 50,000 plus 5 bps slippage, marked at 55,000: 0.1 coins of long.
+    expect(btc.pnl).toBeCloseTo(0.1 * (55_000 - 50_025), 6);
+    // Sold at 2,000 minus slippage, marked at 1,900: the short is in profit.
+    expect(eth.pnl).toBeCloseTo(99, 6);
+    expect(r.longUsd).toBeGreaterThan(0);
+    expect(r.shortUsd).toBeGreaterThan(0);
+    expect(r.netUsd).toBeCloseTo(r.longUsd - r.shortUsd, 6);
+    expect(r.unrealized).toBeCloseTo(btc.pnl + eth.pnl, 6);
+  });
+
+  it("stresses the book with a shared move and says what equity would be left", () => {
+    const acc = build();
+    const r = bookRisk(acc, { BTCUSDT: 55_000, ETHUSDT: 1_900 });
+    const down5 = r.stress.find((s) => s.movePct === -5)!;
+    expect(down5.pnl).toBeLessThan(0);
+    expect(down5.equityAfter).toBeLessThan(r.equity);
+    const up5 = r.stress.find((s) => s.movePct === 5)!;
+    expect(up5.pnl).toBeGreaterThan(0);
+  });
+
+  it("warns when one pair dominates the book", () => {
+    let acc = newAccount(10_000);
+    const a = placeOrder(acc, "BTCUSDT", "buy", 0.15, 50_000, { feeBps: 0, slippageBps: 0 }, 1);
+    if ("error" in a) throw new Error(a.error);
+    acc = a.account;
+    const r = bookRisk(acc, { BTCUSDT: 50_000 });
+    expect(r.largestSharePct).toBeGreaterThan(50);
+    expect(r.warnings.join(" ")).toContain("concentrated");
+  });
+
+  it("reports fee drag as a share of gross profit", () => {
+    const acc = build();
+    const r = bookRisk(acc, { BTCUSDT: 55_000, ETHUSDT: 1_900 });
+    expect(r.fees).toBeGreaterThan(0);
+    expect(r.feeDragPct === null || r.feeDragPct > 0).toBe(true);
+  });
+
+  it("returns an empty book without positions", () => {
+    const r = bookRisk(newAccount(5_000), {});
+    expect(r.rows).toEqual([]);
+    expect(r.stress).toEqual([]);
+    expect(r.largestSharePct).toBe(0);
+  });
+});
+
+describe("equity samples", () => {
+  it("measures the deepest peak-to-trough fall", () => {
+    const dd = maxDrawdown([{ t: 1, equity: 100 }, { t: 2, equity: 120 }, { t: 3, equity: 90 }, { t: 4, equity: 130 }])!;
+    expect(dd.pct).toBeCloseTo(25, 6);
+    expect(dd.peak).toBe(120);
+    expect(dd.trough).toBe(90);
+  });
+  it("says nothing with fewer than two samples or a monotonic rise", () => {
+    expect(maxDrawdown([{ t: 1, equity: 100 }])).toBeNull();
+    expect(maxDrawdown([{ t: 1, equity: 100 }, { t: 2, equity: 110 }])).toBeNull();
+  });
+  it("replaces a sample inside the gap and caps the series", () => {
+    const s = appendSample([{ t: 1_000, equity: 100 }], { t: 31_000, equity: 105 });
+    expect(s.length).toBe(1);
+    expect(s[0].equity).toBe(105);
+    const two = appendSample([{ t: 1_000, equity: 100 }], { t: 10_000_000, equity: 105 });
+    expect(two.length).toBe(2);
+    const capped = appendSample(Array.from({ length: 5 }, (_, i) => ({ t: i * 1_000_000, equity: 100 + i })), { t: 9_000_000, equity: 200 }, 5);
+    expect(capped.length).toBe(5);
+    expect(capped[capped.length - 1].equity).toBe(200);
   });
 });
