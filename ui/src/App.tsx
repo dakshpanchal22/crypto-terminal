@@ -32,6 +32,7 @@ import { useTheme } from "./theme";
 import { createPortal } from "react-dom";
 import { bootStage, canDismiss, dismissBoot, updateBoot } from "./splash";
 import { useEngine } from "./useEngine";
+import { num0 } from "./format";
 
 const span = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)}h` : ms >= 60_000 ? `${Math.round(ms / 60_000)}m` : `${Math.round(ms / 1000)}s`);
 
@@ -177,7 +178,7 @@ export default function App() {
             {([1, 2, 3, 4, 6] as const).map((n) => <button key={n} className={layout === n ? "active" : ""} onClick={() => { setLayout(n); setTab("chart"); }} title={n === 1 ? "Single chart" : `${n} synced charts`}>{n === 1 ? "1 chart" : `${n} charts`}</button>)}
           </div>
           {tab === "chart" && layout !== 1 && <ChartGrid count={layout} intervals={INTERVALS} chartType={chartType} ind={ind} theme={theme} />}
-          {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas trades={live.trades} candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpList[0]?.candles ?? null} symbol={symbol} compareSymbol={cmpList[0]?.symbol ?? null} extraCompare={cmpList.slice(1)} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} sourceNote={`Candles: Binance public spot klines for ${symbol} at ${interval}, fetched by this browser from the exchange's own API. The newest candle refreshes every 20 seconds and scrolling left loads older pages. Footprint, cumulative delta and big prints are built from the live Binance spot trade stream this page holds: ${spotTape.n.toLocaleString("en-US")} prints${spotTape.windowMs ? ` covering the last ${span(spotTape.windowMs)}` : ""}. Bars outside that window are drawn from candle volume and say so. Volume profile is measured where the tape reaches and modelled from candle volume elsewhere.`} />)}
+          {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas trades={live.trades} candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpList[0]?.candles ?? null} symbol={symbol} compareSymbol={cmpList[0]?.symbol ?? null} extraCompare={cmpList.slice(1)} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} sourceNote={`Candles: Binance public spot klines for ${symbol} at ${interval}, fetched by this browser from the exchange's own API. The newest candle refreshes every 20 seconds and scrolling left loads older pages. Footprint, cumulative delta and big prints are built from the live Binance spot trade stream this page holds: ${num0(spotTape.n)} prints${spotTape.windowMs ? ` covering the last ${span(spotTape.windowMs)}` : ""}. Bars outside that window are drawn from candle volume and say so. Volume profile is measured where the tape reaches and modelled from candle volume elsewhere.`} />)}
           {tab === "cloud" && <CloudPanel />}
           {tab === "ai" && <AssistantPanel symbol={symbol} context={buildContext({ symbol, interval, candles, signal, lastPrice: live.lastPrice ?? null })} />}
           {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
