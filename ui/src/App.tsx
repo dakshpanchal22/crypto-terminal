@@ -156,7 +156,7 @@ export default function App() {
           {panels.watchlist && <WatchlistPanel selected={symbol} onSelect={setSymbol} />}
           {panels.signal && <SignalPanel signal={signal} price={live.lastPrice ?? candles[candles.length - 1]?.close ?? null} />}
           {panels.alerts && <AlertsPanel ctx={alertCtx} />}
-          {panels.paper && <PaperPanel symbol={symbol} prices={Object.fromEntries([...Object.entries(live.tickers).map(([k, t]) => [k, Number(t.c)]), ...(live.lastPrice ? [[symbol, live.lastPrice]] : [])])} />}
+          {panels.paper && <PaperPanel symbol={symbol} interval={interval} prices={Object.fromEntries([...Object.entries(live.tickers).map(([k, t]) => [k, Number(t.c)]), ...(live.lastPrice ? [[symbol, live.lastPrice]] : [])])} />}
         </div>
         <div className="col-main">
           <div className="toolbar">
