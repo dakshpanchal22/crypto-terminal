@@ -196,3 +196,24 @@ export function psar(c: Candle[], step = 0.02, max = 0.2) {
   }
   return { sar, dir };
 }
+
+/**
+ * Higher-timeframe EMA built from the loaded candles (no extra fetch). Candles are grouped into buckets of `htfSec`,
+ * the EMA runs over bucket closes, and each candle gets the EMA of the last COMPLETED bucket, so there is no look-ahead.
+ * Values are NaN until `n` buckets have completed.
+ */
+export function htfEma(c: Candle[], htfSec: number, n = 20): number[] {
+  const out = nan(c.length);
+  if (!(htfSec > 0) || c.length === 0) return out;
+  const bucketOf = c.map((k) => Math.floor(k.time / htfSec));
+  const closes: number[] = [], keys: number[] = [];
+  c.forEach((k, i) => { if (i === 0 || bucketOf[i] !== bucketOf[i - 1]) { keys.push(bucketOf[i]); closes.push(k.close); } else closes[closes.length - 1] = k.close; });
+  const e = emaArr(closes, n);
+  let b = 0;
+  for (let i = 0; i < c.length; i++) {
+    while (keys[b] !== bucketOf[i]) b++;
+    const prev = b - 1; // last completed bucket
+    if (prev >= n - 1 && Number.isFinite(e[prev])) out[i] = e[prev];
+  }
+  return out;
+}
