@@ -193,13 +193,27 @@ async function viaWorker(coins: string[]): Promise<FutRow[] | null> {
   } catch { return null; }
 }
 
+/** The browser-only path: every venue read directly. It answers in a few hundred milliseconds because the exchange
+ *  APIs are fast from here, but it has no open-interest history and no long/short account split, which the worker
+ *  proxy supplies. The Futures view paints this first so the table is never blank while the proxy thinks. */
+export async function fetchFuturesDirect(coins: string[] = FUT_MAJORS): Promise<{ rows: FutRow[]; spotSource: string | null }> {
+  const spot = await fetchSpot(coins);
+  const rows = await Promise.all(coins.map(async (coin) => ({
+    coin,
+    spot: spot[coin] ?? null,
+    spotSource: spot[coin] ? "OKX spot" : null,
+    venues: await Promise.all([okx(coin), bitget(coin), binance(coin), bybit(coin)]),
+  })));
+  return { rows, spotSource: Object.values(spot).some((v) => v) ? "OKX spot" : null };
+}
+
 export async function fetchFutures(coins: string[] = FUT_MAJORS): Promise<{ rows: FutRow[]; spotSource: string | null; proxied: boolean }> {
-  const proxied = await viaWorker(coins);
+  // The proxy and the spot prices are independent, so they are fetched together rather than one after the other.
+  const [proxied, spots] = await Promise.all([viaWorker(coins), fetchSpot(coins)]);
   if (proxied) {
     // The proxy can miss a venue, or a field inside one (no mark price, no spot). Fill each gap from the
     // browser, which can reach OKX and Bitget directly, and only report unavailable if both routes fail.
     const direct: Record<string, (c: string) => Promise<FutVenue>> = { OKX: okx, Bitget: bitget };
-    const spots = await fetchSpot(coins);
     await Promise.all(proxied.map(async (row) => {
       if (row.spot === null && spots[row.coin]) { row.spot = spots[row.coin]; row.spotSource = "OKX spot"; }
       await Promise.all(row.venues.map(async (v, i) => {
@@ -220,12 +234,6 @@ export async function fetchFutures(coins: string[] = FUT_MAJORS): Promise<{ rows
     }));
     return { rows: proxied, spotSource: "OKX spot", proxied: true };
   }
-  const spot = await fetchSpot(coins);
-  const rows = await Promise.all(coins.map(async (coin) => ({
-    coin,
-    spot: spot[coin] ?? null,
-    spotSource: spot[coin] ? "OKX spot" : null,
-    venues: await Promise.all([okx(coin), bitget(coin), binance(coin), bybit(coin)]),
-  })));
-  return { rows, spotSource: Object.values(spot).some((v) => v) ? "OKX spot" : null, proxied: false };
+  const d = await fetchFuturesDirect(coins);
+  return { rows: d.rows, spotSource: d.spotSource, proxied: false };
 }
