@@ -2,6 +2,7 @@
 
 import { Depth, Ticker, Trade } from "./types";
 import { SignalResult } from "./signals";
+import { bigPrintThreshold, cumulativeDepth, pressure, sharePct, type DepthCurve } from "./orderflow";
 
 const fmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const priceDigits = (p: number) => (p < 1 ? 5 : p < 100 ? 3 : 2);
@@ -33,6 +34,34 @@ export function Watchlist(props: { symbols: string[]; tickers: Record<string, Ti
   );
 }
 
+
+/** Resting-size curve: bids on the left, asks on the right, height is cumulative size from the mid. */
+function DepthChart({ curve, digits }: { curve: DepthCurve; digits: number }) {
+  const W = 268, H = 66;
+  if (curve.bids.length < 2 || curve.asks.length < 2 || curve.maxCum <= 0) {
+    return <p className="dim small">Depth chart needs at least two levels on each side.</p>;
+  }
+  const lo = curve.bids[curve.bids.length - 1].price, hi = curve.asks[curve.asks.length - 1].price;
+  const span = hi - lo || 1;
+  const x = (p: number) => ((p - lo) / span) * W;
+  const y = (c: number) => H - (c / curve.maxCum) * H;
+  const line = (pts: { price: number; cum: number }[]) => pts.map((p) => `${x(p.price).toFixed(1)},${y(p.cum).toFixed(1)}`).join(" ");
+  const bidLine = line(curve.bids), askLine = line(curve.asks);
+  const bidArea = `${x(curve.bids[0].price).toFixed(1)},${H} ${bidLine} ${x(curve.bids[curve.bids.length - 1].price).toFixed(1)},${H}`;
+  const askArea = `${x(curve.asks[0].price).toFixed(1)},${H} ${askLine} ${x(curve.asks[curve.asks.length - 1].price).toFixed(1)},${H}`;
+  return (
+    <svg width={W} height={H + 12} role="img" aria-label={`Cumulative depth from ${fmt(lo, digits)} to ${fmt(hi, digits)}`} className="depth-chart">
+      <polygon points={bidArea} fill="#26a69a" opacity="0.22" />
+      <polygon points={askArea} fill="#ef5350" opacity="0.22" />
+      <polyline points={bidLine} fill="none" stroke="#26a69a" strokeWidth="1.3" />
+      <polyline points={askLine} fill="none" stroke="#ef5350" strokeWidth="1.3" />
+      {curve.mid !== null && <line x1={x(curve.mid)} x2={x(curve.mid)} y1={0} y2={H} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />}
+      <text x={2} y={H + 10} fill="#7a8794" fontSize="9">{fmt(lo, digits)}</text>
+      <text x={W - 2} y={H + 10} fill="#7a8794" fontSize="9" textAnchor="end">{fmt(hi, digits)}</text>
+    </svg>
+  );
+}
+
 export function OrderBook({ depth }: { depth: Depth | null }) {
   if (!depth) return <div className="panel"><h3>Order book</h3><p className="dim">Waiting for data...</p></div>;
   const bids = depth.bids.slice(0, 12).map(([p, q]) => ({ p: Number(p), q: Number(q) }));
@@ -55,12 +84,17 @@ export function OrderBook({ depth }: { depth: Depth | null }) {
       <div className="ob">{[...asks].reverse().map((a) => row(a, "ask"))}</div>
       <div className="spread">spread {fmt(asks[0].p - bids[0].p, d)}</div>
       <div className="ob">{bids.map((b) => row(b, "bid"))}</div>
+      <DepthChart curve={cumulativeDepth(depth)} digits={d} />
       <p className="dim small">Buy-side share of visible size: {(imbalance * 100).toFixed(0)}% (above 50% = more buy orders waiting)</p>
+      <p className="dim small">Curve height is cumulative size from the mid, so a fat right shoulder means more asks stacked above than bids below.</p>
     </div>
   );
 }
 
 export function TradesTape({ trades }: { trades: Trade[] }) {
+  const seen = trades.slice(0, 200);
+  const p = pressure(seen);
+  const big = bigPrintThreshold(seen);
   return (
     <div className="panel">
       <h3>Trades <span className="dim">(green = buyer was aggressive)</span></h3>
@@ -69,11 +103,17 @@ export function TradesTape({ trades }: { trades: Trade[] }) {
           <div key={t.id} className="tape-row">
             <span className="dim">{new Date(t.time).toLocaleTimeString()}</span>
             <span className={t.isSell ? "down" : "up"}>{fmt(t.price, priceDigits(t.price))}</span>
-            <span>{t.qty.toFixed(4)}</span>
+            <span className={big !== null && t.qty >= big ? "big-print" : undefined}>{t.qty.toFixed(4)}</span>
           </div>
         ))}
         {trades.length === 0 && <p className="dim">Waiting for trades...</p>}
       </div>
+      {seen.length > 0 && (
+        <p className="dim small">
+          Aggressive buy share of the last {seen.length} prints: {sharePct(p.buyShare)}
+          {big !== null ? ` · prints of ${big.toFixed(4)} or more are marked (top 10% of this tape, not a fixed size)` : " · too few prints yet to call any of them big"}
+        </p>
+      )}
     </div>
   );
 }
