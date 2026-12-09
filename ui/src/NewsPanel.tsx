@@ -4,12 +4,13 @@
 // that one story. Nothing is scored or rewritten here, and a feed that is down is shown as down.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, matchSymbol, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
+import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
+import { assetFilters, clusterStories, diffSnapshot, parseSnapshot, sourceQuality, takeSnapshot, type NewsSnapshot } from "./newsDesk";
 import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
 import { HISTORY_API } from "./hosted";
 import { NewsBrief } from "./NewsBrief";
 
-const SEEN_KEY = "ks-news-seen-at";
+const SNAP_KEY = "ks-news-snapshot-v1";
 const PREFETCH_KEY = "ks-brief-prefetch-at";
 const PREFETCH_EVERY_MS = 10 * 60 * 1000;
 
@@ -18,13 +19,16 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const [sources, setSources] = useState<FeedSource[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [when, setWhen] = useState<number | null>(null);
+  const [now, setNow] = useState<number>(Date.now());
   const [busy, setBusy] = useState(true);
   const [onlyCoin, setOnlyCoin] = useState(false);
+  const [assets, setAssets] = useState<string[]>([]);
+  const [newOnly, setNewOnly] = useState(false);
   const [open, setOpen] = useState<NewsItem | null>(null);
   const [brief, setBrief] = useState(false);
-  const [seenAt, setSeenAt] = useState<number>(() => Number(localStorage.getItem(SEEN_KEY) || 0));
   const [prefetched, setPrefetched] = useState<BriefPayload | null>(null);
   const [briefBusy, setBriefBusy] = useState(false);
+  const [snapshot, setSnapshot] = useState<NewsSnapshot | null>(() => parseSnapshot(localStorage.getItem(SNAP_KEY)));
   const lastHash = useRef<string | null>(null);
 
   useEffect(() => {
@@ -37,6 +41,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           setSources(p.sources);
           setErr(p.error);
           setWhen(p.fetched ?? Date.now());
+          setNow(Date.now());
           setBusy(false);
           // A new story set means the brief is out of date: fetch the next one now so the button is instant.
           if (p.hash && p.hash !== lastHash.current) {
@@ -64,50 +69,99 @@ export function NewsPanel({ symbol }: { symbol: string }) {
     return () => { dead = true; clearInterval(t); };
   }, []);
 
-  const shown = useMemo(() => (onlyCoin ? items.filter((i) => matchSymbol(i, symbol)) : items), [items, onlyCoin, symbol]);
+  // Stories, not headlines: one row per event, ranked by the impact score whose basis is printed on the row.
+  const clusters = useMemo(() => clusterStories(items, now), [items, now]);
+  const diff = useMemo(() => diffSnapshot(snapshot, clusters), [snapshot, clusters]);
+  const addedIds = useMemo(() => new Set(diff.added.map((i) => i.id)), [diff]);
+  const chips = useMemo(() => assetFilters(clusters, 8), [clusters]);
+
+  const shown = useMemo(() => clusters.filter((c) => {
+    if (onlyCoin && !c.assets.includes(baseOf(symbol))) return false;
+    if (assets.length && !assets.some((a) => c.assets.includes(a))) return false;
+    if (newOnly && !c.items.some((i) => addedIds.has(i.id))) return false;
+    return true;
+  }), [clusters, onlyCoin, assets, newOnly, addedIds, symbol]);
+
   const up = sources.filter((s) => s.ok);
   const down = sources.filter((s) => !s.ok);
-  const fresh = useMemo(() => (seenAt ? items.filter((i) => i.published > seenAt).length : 0), [items, seenAt]);
-  const markSeen = () => { const t = Date.now(); localStorage.setItem(SEEN_KEY, String(t)); setSeenAt(t); };
+  const toggleAsset = (a: string) => setAssets((cur) => (cur.includes(a) ? cur.filter((x) => x !== a) : [...cur, a]));
+  const markChecked = () => {
+    const snap = takeSnapshot(clusters, Date.now());
+    localStorage.setItem(SNAP_KEY, JSON.stringify(snap));
+    setSnapshot(snap);
+  };
+  const sinceLabel = diff.since ? ago(diff.since, now) : null;
 
   return (
     <div className="panel news">
       <h3>
-        News <span className="dim">({items.length} live{up.length ? `, ${up.length} sources` : ""})</span>
-        {fresh > 0 && <button className="news-new" onClick={markSeen} title="Stories newer than the last time you looked. Click to mark them seen.">{fresh} new</button>}
+        News <span className="dim">({clusters.length} stories from {items.length} headlines{up.length ? `, ${up.length} sources` : ""})</span>
+        {diff.added.length > 0 && <button className="news-new" onClick={() => setNewOnly((v) => !v)} title="Headlines that were not in the feed at your last check. Click to show only those.">{diff.added.length} new</button>}
       </h3>
       <div className="toolbar">
-        <button className={onlyCoin ? "active" : ""} onClick={() => setOnlyCoin(true)}>{baseOf(symbol)} only</button>
-        <button className={!onlyCoin ? "active" : ""} onClick={() => setOnlyCoin(false)}>All assets</button>
+        <button className={onlyCoin ? "active" : ""} onClick={() => setOnlyCoin((v) => !v)}>{baseOf(symbol)} only</button>
+        <button className={newOnly ? "active" : ""} onClick={() => setNewOnly((v) => !v)} disabled={!diff.since}>new since last check</button>
         <button onClick={() => setBrief(true)} title="Ask Workers AI to analyse the current headlines">
           AI brief{briefBusy ? " ..." : prefetched ? " · ready" : ""}
         </button>
       </div>
+      {chips.length > 0 && (
+        <div className="toolbar news-chips">
+          <span className="dim small">coins</span>
+          {chips.map((a) => (
+            <button key={a} className={"asset-chip" + (assets.includes(a) ? " active" : "")} onClick={() => toggleAsset(a)} title={`Show only stories that mention ${a}`}>{a}</button>
+          ))}
+          {assets.length > 0 && <button className="dim small" onClick={() => setAssets([])}>clear</button>}
+        </div>
+      )}
+      {diff.since && (
+        <p className="small dim news-changed">
+          Since your last check ({sinceLabel}): <b>{diff.added.length}</b> new {diff.added.length === 1 ? "story" : "stories"}
+          {diff.developing.length > 0 ? `, ${diff.developing.length} developing (picked up more coverage)` : ""}
+          {diff.gone > 0 ? `, ${diff.gone} dropped out of the window` : ""}.{" "}
+          <button className="news-new" onClick={markChecked}>mark checked</button>
+        </p>
+      )}
       {busy && items.length === 0 && <p className="dim">Loading headlines...</p>}
       {!busy && items.length === 0 && <p className="small dim">{err ? `Feed error: ${err}` : "No headlines came back from any source right now."}</p>}
-      {items.length > 0 && shown.length === 0 && <p className="small dim">No recent headline mentions {baseOf(symbol)}. Switch to All assets.</p>}
+      {items.length > 0 && shown.length === 0 && <p className="small dim">Nothing matches that filter right now.</p>}
       <ul className="news-list">
-        {shown.slice(0, 25).map((i) => (
-          <li key={i.id}>
-            <button className="news-row" onClick={() => setOpen(i)} title="Open the detail view">
-              <span className="news-meta">
-                <span className="dim">{ago(i.published)}</span>
-                <span className="news-src">{i.source}</span>
-                {i.assets.slice(0, 3).map((a) => <span key={a} className="asset-chip">{a}</span>)}
-              </span>
-              <span className="news-head">{i.title}</span>
-              {i.summary && <span className="news-sum dim">{i.summary}</span>}
-            </button>
-          </li>
-        ))}
+        {shown.slice(0, 25).map((c) => {
+          const q = sourceQuality(c.lead.source);
+          const others = c.items.slice(1, 3);
+          return (
+            <li key={c.key}>
+              <button className="news-row" onClick={() => setOpen(c.lead)} title="Open the detail view for this story">
+                <span className="news-meta">
+                  <span className="dim">{ago(c.lead.published, now)}</span>
+                  <span className="news-src">{c.lead.source}</span>
+                  <span className="news-tier dim">{q.label}</span>
+                  {c.sources.length > 1 && <span className="dim">{c.sources.length} outlets</span>}
+                  {c.assets.slice(0, 3).map((a) => <span key={a} className="asset-chip">{a}</span>)}
+                  <span className="impact" title={`Impact ${c.score} out of 100. Basis: ${c.basis.join(", ") || "no weighted factor"}`}>{c.score}</span>
+                </span>
+                <span className="news-head">{c.lead.title}</span>
+                {c.lead.summary && <span className="news-sum dim">{c.lead.summary}</span>}
+                {others.length > 0 && (
+                  <span className="news-also dim small">
+                    Also: {others.map((o) => `${o.source}: ${o.title}`).join(" · ")}
+                  </span>
+                )}
+                <span className="news-basis dim small">impact {c.score} · {c.basis.length ? c.basis.join(", ") : "single outlet, no weighted factor"}</span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
       {down.length > 0 && <p className="small dim">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}.</p>}
       {when && (
         <p className="small dim">
           Read {new Date(when).toLocaleTimeString()}, refreshed every minute. This is polling, not a live feed: a story
-          shows up within its source's own feed delay plus up to a minute, so the age next to each headline is the honest
-          measure of how old it is. Headlines are the sources' own words, unedited. No sentiment score: a keyword score
-          would pretend to know more than it does.
+          shows up within its source's own feed delay plus up to a minute. Headlines are the sources' own words,
+          unedited. Stories are grouped by headline word overlap (two shared significant words and 60% containment
+          inside 12 hours), the impact number is our weighting with its components printed on each row, and the source
+          labels are our own editorial tiers, not a measurement. No sentiment score: a keyword score would pretend to
+          know more than it does.
         </p>
       )}
 
@@ -117,6 +171,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
     </div>
   );
 }
+
 
 /** One story, in depth. The article text is fetched by the Worker; the model's reading is kept separate. */
 function StoryDetail({ item, onClose }: { item: NewsItem; onClose: () => void }) {
@@ -234,4 +289,4 @@ function StoryDetail({ item, onClose }: { item: NewsItem; onClose: () => void })
       </div>
     </div>
   );
-}
+      }
