@@ -107,7 +107,7 @@ describe("icebergs", () => {
       // background noise elsewhere
       t(1500, 101, 0.1), t(2500, 102, 0.1), t(3500, 98, 0.1),
     ];
-    const found = icebergs(trades, { minPrints: 5, sizeMult: 4 });
+    const found = icebergs(trades, { minPrints: 5, sizeMult: 4, minShare: 0, touchPct: 0 });
     expect(found.length).toBe(1);
     expect(found[0].prints).toBe(5);
     expect(found[0].size).toBeCloseTo(5, 9);
@@ -122,7 +122,24 @@ describe("icebergs", () => {
   it("needs the total size to beat the median print by the stated multiple", () => {
     const trades = [t(1000, 100, 1), t(2000, 100, 1), t(3000, 100, 1), t(4000, 100, 1), t(5000, 100, 1), t(6000, 200, 100)];
     // median of [1,1,1,1,1,100] is 1, so five prints of 1 clear a 4x floor; a stricter floor does not
-    expect(icebergs(trades, { minPrints: 5, sizeMult: 4 }).length).toBe(1);
-    expect(icebergs(trades, { minPrints: 5, sizeMult: 6 })).toEqual([]);
+    expect(icebergs(trades, { minPrints: 5, sizeMult: 4, minShare: 0, touchPct: 0 }).length).toBe(1);
+    expect(icebergs(trades, { minPrints: 5, sizeMult: 6, minShare: 0, touchPct: 0 })).toEqual([]);
+  });
+});
+
+describe("iceberg thresholds", () => {
+  const t = (time: number, price: number, qty: number, isSell = false) => ({ id: time + price, time, price, qty, isSell });
+
+  it("rejects a level that is small against the window's own volume", () => {
+    // five prints of 1 at 100, but 1000 traded elsewhere in the same minute
+    const trades = [t(1000, 100, 1), t(2000, 100, 1), t(3000, 100, 1), t(4000, 100, 1), t(5000, 100, 1), t(6000, 101, 1000)];
+    expect(icebergs(trades, { minPrints: 5, sizeMult: 4, minShare: 0, touchPct: 0 }).length).toBe(1);
+    expect(icebergs(trades, { minPrints: 5, sizeMult: 4, minShare: 0.05, touchPct: 0 })).toEqual([]);
+  });
+
+  it("rejects the touch, where refilling is ordinary market making", () => {
+    const trades = [t(1000, 100, 1), t(2000, 100, 1), t(3000, 100, 1), t(4000, 100, 1), t(5000, 100, 1)];
+    // the level is the last price in the window, so it is the touch
+    expect(icebergs(trades, { minPrints: 5, sizeMult: 4, minShare: 0, touchPct: 0.05 })).toEqual([]);
   });
 });
