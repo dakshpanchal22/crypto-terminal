@@ -224,12 +224,24 @@ export function OrderFlowView() {
               return <rect key={p.time} x={i * w + 1} y={p.delta >= 0 ? 90 - h : 90} width={Math.max(1, w - 2)} height={h} fill={p.delta >= 0 ? "var(--up)" : "var(--down)"} opacity="0.75" />;
             })}
             <polyline fill="none" stroke="var(--amber)" strokeWidth="1.5" points={series.map((p, i) => `${(i + 0.5) * (640 / series.length)},${150 - ((p.cum - cumLo) / ((cumHi - cumLo) || 1)) * 50}`).join(" ")} />
+            {divs.map((d) => {
+              const i = series.findIndex((p) => p.time === d.time);
+              if (i < 0) return null;
+              const x = (i + 0.5) * (640 / series.length);
+              const bull = String(d.kind).toLowerCase().indexOf("bull") >= 0;
+              return (
+                <g key={`${d.time}-${d.kind}`}>
+                  <circle cx={x} cy={bull ? 170 : 10} r={4} fill={bull ? "var(--up)" : "var(--down)"} stroke="var(--bg, #0b0b0b)" strokeWidth="1" />
+                  <title>{`${hm(d.time)} ${d.kind} divergence`}</title>
+                </g>
+              );
+            })}
           </svg>
           <p className="dim small">
             Bars are delta per {interval} bar (green positive, red negative, scale {qty(maxDelta)}). The amber line is cumulative delta over the same bars, drawn on its own scale from {qty(cumLo)} to {qty(cumHi)}; it starts at the oldest bar the tape covers, so it is a window reading, not a session reading.
           </p>
           <p className="dim small">
-            Divergences (price against cumulative delta, {divs.length} flagged): {divs.length === 0 ? "none in this window" : divs.slice(-5).map((d) => `${hm(d.time)} ${d.kind} (${d.note})`).join(", ")}. This is a heuristic over 3-bar swings with a 2% delta move required, not a signal.
+            Divergences (price against cumulative delta, {divs.length} flagged): {divs.length === 0 ? "none in this window" : divs.slice(-5).map((d) => `${hm(d.time)} ${d.kind} (${d.note})`).join(", ")}. Each one is also marked on the chart: a dot at the bottom for a bullish divergence, at the top for a bearish one, at that bar's time. This is a heuristic over 3-bar swings with a 2% delta move required, not a signal.
           </p>
         </>)}
       </div>
