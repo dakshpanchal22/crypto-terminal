@@ -4,6 +4,7 @@
 // The stored tables at the bottom are what Krypto Shesha's own collector saved every 5 minutes, which is the only reason there is a change-over-time figure here.
 
 import { useEffect, useState } from "react";
+import { Fresh } from "./Fresh";
 import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
 import { HISTORY_API } from "./hosted";
 
@@ -136,7 +137,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
       </div>
 
       <p className="small dim">Live rows are read straight from that exchange in your browser. Agg rows are CoinGecko's republished figures and can lag. Funding is per interval as the venue reports it; annualised just repeats that rate, so it is an assumption, not a forecast. The live table carries the current snapshot only; the stored tables below are the only change-over-time figures here.</p>
-      {when && <p className="small dim">Updated {new Date(when).toLocaleTimeString()}, refreshes every minute. Public market data, research only.</p>}
+      <Fresh at={when} every="every minute" />
     </div>
   );
 }
