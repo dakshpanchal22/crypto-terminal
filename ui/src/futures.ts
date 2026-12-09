@@ -70,7 +70,11 @@ export function ladder(liqs: Liq[], spot: number | null, buckets = 14, windowPct
   return out;
 }
 
-const num = (x: unknown): number | null => { const v = Number(x); return Number.isFinite(v) ? v : null; };
+const num = (x: unknown): number | null => {
+  if (x === null || x === undefined || x === "") return null;
+  const v = Number(x);
+  return Number.isFinite(v) ? v : null;
+};
 
 async function getJson(url: string, ms = 8000): Promise<any> {
   const ctrl = new AbortController();
@@ -191,7 +195,23 @@ async function viaWorker(coins: string[]): Promise<FutRow[] | null> {
 
 export async function fetchFutures(coins: string[] = FUT_MAJORS): Promise<{ rows: FutRow[]; spotSource: string | null; proxied: boolean }> {
   const proxied = await viaWorker(coins);
-  if (proxied) return { rows: proxied, spotSource: "OKX spot", proxied: true };
+  if (proxied) {
+    // A venue the proxy could not reach may still answer the browser directly, so fill those gaps rather than
+    // showing "unavailable" for a venue that is in fact publishing.
+    const direct: Record<string, (c: string) => Promise<FutVenue>> = { OKX: okx, Bitget: bitget };
+    await Promise.all(proxied.map(async (row) => {
+      await Promise.all(row.venues.map(async (v, i) => {
+        if (v.funding !== null || v.oi !== null) return;
+        const fn = direct[v.venue];
+        if (!fn) return;
+        try {
+          const fresh = await fn(row.coin);
+          if (fresh.funding !== null || fresh.oi !== null) row.venues[i] = { ...fresh, oiShiftPct: v.oiShiftPct ?? null, longShort: v.longShort ?? null };
+        } catch { /* stays unavailable, with the proxy's error */ }
+      }));
+    }));
+    return { rows: proxied, spotSource: "OKX spot", proxied: true };
+  }
   const spot = await fetchSpot(coins);
   const rows = await Promise.all(coins.map(async (coin) => ({
     coin,
