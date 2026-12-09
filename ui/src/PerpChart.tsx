@@ -139,6 +139,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
               loadingOlder={loadingOlder}
               onNeedOlder={loadOlder}
               trades={trades}
+              sourceNote={`Candles: ${candleVenue || "venue"} perpetual candles for ${coin}USDT at ${interval}, fetched by this browser from the exchange's own API. The newest candle refreshes every 20 seconds and scrolling left loads older pages from OKX history. Footprint, cumulative delta and big prints are built from the perp trade tape this page holds (${trades.length} prints now); bars the tape does not reach are drawn from candle volume and say so on screen. Volume profile here is measured from the tape where it reaches and modelled from candle volume elsewhere.`}
               compact
             />
           )}
@@ -169,17 +170,17 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
             )}
             {depth && (
               <div style={{ display: "grid", gap: 1, marginTop: 4 }}>
-                {book.asks.slice().reverse().slice(-12).map((l) => (
+                {book.asks.slice(0, 12).reverse().map((l) => (
                   <div key={`a${l.price}`} style={{ display: "grid", gridTemplateColumns: "62px 1fr", gap: 4 }}>
                     <span className="down">{fmt(l.price)}</span>
-                    <span style={{ background: "linear-gradient(to left, rgba(220,60,60,0.35) " + Math.min(100, (l.qty / (book.maxCum || 1)) * 100) + "%, transparent 0)", height: 11 }} />
+                    <span style={{ background: "linear-gradient(to left, rgba(220,60,60,0.35) " + Math.min(100, (l.cum / (book.maxCum || 1)) * 100) + "%, transparent 0)", height: 11 }} />
                   </div>
                 ))}
                 <div className="dim" style={{ textAlign: "center" }}>mid {fmt(book.mid)}</div>
                 {book.bids.slice(0, 12).map((l) => (
                   <div key={`b${l.price}`} style={{ display: "grid", gridTemplateColumns: "62px 1fr", gap: 4 }}>
                     <span className="up">{fmt(l.price)}</span>
-                    <span style={{ background: "linear-gradient(to left, rgba(40,190,120,0.35) " + Math.min(100, (l.qty / (book.maxCum || 1)) * 100) + "%, transparent 0)", height: 11 }} />
+                    <span style={{ background: "linear-gradient(to left, rgba(40,190,120,0.35) " + Math.min(100, (l.cum / (book.maxCum || 1)) * 100) + "%, transparent 0)", height: 11 }} />
                   </div>
                 ))}
               </div>
@@ -195,4 +196,4 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       </div>
     </div>
   );
-              }
+}
