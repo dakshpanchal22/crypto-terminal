@@ -108,3 +108,91 @@ export function pivots(c: Candle[], from: number, to: number) {
   const p = (h + l + cl) / 3;
   return { p, r1: 2 * p - l, s1: 2 * p - h, r2: p + (h - l), s2: p - (h - l), r3: h + 2 * (p - l), s3: l - 2 * (h - p) };
 }
+
+/** Commodity Channel Index. */
+export function cci(c: Candle[], n = 20): number[] {
+  const tp = c.map((k) => (k.high + k.low + k.close) / 3), out = nan(c.length);
+  for (let i = n - 1; i < c.length; i++) {
+    let m = 0; for (let j = i - n + 1; j <= i; j++) m += tp[j]; m /= n;
+    let d = 0; for (let j = i - n + 1; j <= i; j++) d += Math.abs(tp[j] - m); d /= n;
+    out[i] = d > 0 ? (tp[i] - m) / (0.015 * d) : 0;
+  }
+  return out;
+}
+/** Williams %R, range -100..0. */
+export function williamsR(c: Candle[], n = 14): number[] {
+  const out = nan(c.length);
+  for (let i = n - 1; i < c.length; i++) {
+    let h = -Infinity, l = Infinity; for (let j = i - n + 1; j <= i; j++) { h = Math.max(h, c[j].high); l = Math.min(l, c[j].low); }
+    out[i] = h > l ? (-100 * (h - c[i].close)) / (h - l) : -50;
+  }
+  return out;
+}
+/** Money Flow Index (volume weighted RSI), 0..100. */
+export function mfi(c: Candle[], n = 14): number[] {
+  const tp = c.map((k) => (k.high + k.low + k.close) / 3), out = nan(c.length);
+  for (let i = n; i < c.length; i++) {
+    let pos = 0, neg = 0;
+    for (let j = i - n + 1; j <= i; j++) { const f = tp[j] * c[j].volume; if (tp[j] > tp[j - 1]) pos += f; else if (tp[j] < tp[j - 1]) neg += f; }
+    out[i] = neg === 0 ? (pos === 0 ? 50 : 100) : 100 - 100 / (1 + pos / neg);
+  }
+  return out;
+}
+/** Rate of change in percent. */
+export function roc(c: Candle[], n = 12): number[] {
+  return c.map((k, i) => (i >= n && c[i - n].close !== 0 ? (100 * (k.close - c[i - n].close)) / c[i - n].close : NaN));
+}
+/** Stochastic RSI (%K smoothed, %D), 0..100. */
+export function stochRsi(c: Candle[], n = 14, kSmooth = 3, dSmooth = 3) {
+  const closes = c.map((k) => k.close), r = nan(c.length);
+  // Wilder RSI
+  let ag = 0, al = 0;
+  for (let i = 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1], g = Math.max(d, 0), l = Math.max(-d, 0);
+    if (i <= n) { ag += g / n; al += l / n; if (i === n) r[i] = al === 0 ? 100 : 100 - 100 / (1 + ag / al); }
+    else { ag = (ag * (n - 1) + g) / n; al = (al * (n - 1) + l) / n; r[i] = al === 0 ? 100 : 100 - 100 / (1 + ag / al); }
+  }
+  const raw = nan(c.length);
+  for (let i = 0; i < c.length; i++) {
+    if (i < 2 * n - 1) continue;
+    let h = -Infinity, l = Infinity; for (let j = i - n + 1; j <= i; j++) { h = Math.max(h, r[j]); l = Math.min(l, r[j]); }
+    raw[i] = h > l ? (100 * (r[i] - l)) / (h - l) : 50;
+  }
+  const k = smaArr(raw, kSmooth);
+  return { k, d: smaArr(k, dSmooth) };
+}
+/** Chaikin Money Flow, -1..1. */
+export function cmf(c: Candle[], n = 20): number[] {
+  const out = nan(c.length);
+  for (let i = n - 1; i < c.length; i++) {
+    let mf = 0, v = 0;
+    for (let j = i - n + 1; j <= i; j++) { const r = c[j].high - c[j].low; mf += (r > 0 ? ((c[j].close - c[j].low - (c[j].high - c[j].close)) / r) : 0) * c[j].volume; v += c[j].volume; }
+    out[i] = v > 0 ? mf / v : 0;
+  }
+  return out;
+}
+function wmaArr(v: number[], n: number): number[] {
+  const out = nan(v.length), den = (n * (n + 1)) / 2;
+  for (let i = n - 1; i < v.length; i++) { let s = 0, ok = true; for (let j = 0; j < n; j++) { const x = v[i - n + 1 + j]; if (!Number.isFinite(x)) { ok = false; break; } s += x * (j + 1); } if (ok) out[i] = s / den; }
+  return out;
+}
+/** Hull moving average. */
+export function hma(c: Candle[], n = 21): number[] {
+  const closes = c.map((k) => k.close), h = Math.max(2, Math.round(n / 2)), s = Math.max(2, Math.round(Math.sqrt(n)));
+  const a = wmaArr(closes, h), b = wmaArr(closes, n);
+  return wmaArr(a.map((v, i) => 2 * v - b[i]), s);
+}
+/** Parabolic SAR (Wilder, step 0.02, max 0.2). `dir` 1 = long (dots under price). */
+export function psar(c: Candle[], step = 0.02, max = 0.2) {
+  const sar = nan(c.length), dir = nan(c.length);
+  if (c.length < 2) return { sar, dir };
+  let up = c[1].close >= c[0].close, ep = up ? c[0].high : c[0].low, af = step, s = up ? c[0].low : c[0].high;
+  for (let i = 1; i < c.length; i++) {
+    s = s + af * (ep - s);
+    if (up) { s = Math.min(s, c[i - 1].low, i > 1 ? c[i - 2].low : c[i - 1].low); } else { s = Math.max(s, c[i - 1].high, i > 1 ? c[i - 2].high : c[i - 1].high); }
+    if (up ? c[i].low < s : c[i].high > s) { up = !up; s = ep; ep = up ? c[i].high : c[i].low; af = step; }
+    else if (up ? c[i].high > ep : c[i].low < ep) { ep = up ? c[i].high : c[i].low; af = Math.min(af + step, max); }
+    sar[i] = s; dir[i] = up ? 1 : -1;
+  }
+  return { sar, dir };
+}
