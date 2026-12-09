@@ -165,3 +165,70 @@ export async function fetchOiUsd(base: string): Promise<{ venue: string; usd: nu
   } catch { /* nothing to fall back to */ }
   return null;
 }
+
+// ---- Stored history from the Krypto Shesha collector (Cloudflare Worker + D1) ----
+// The collector samples funding and open interest every 5 minutes and stores them.
+// These rows are what it stored, so unlike the live table they can show change over time.
+// A window with too little stored history reports null and the panel prints "-": nothing is filled in.
+
+export interface Change { from: number; to: number; pct: number; at: number }
+export interface ChangeWindow { h1: Change | null; h4: Change | null; h24: Change | null }
+export interface StoredVenue {
+  venue: string;
+  src: string;
+  samples: number;
+  ts: number;
+  funding: number | null;
+  oiUsd: number | null;
+  oiCcy: number | null;
+  mark: number | null;
+  oiUsdChange: ChangeWindow;
+  fundingChange: ChangeWindow;
+}
+export interface StoredDeriv { coin: string; venues: StoredVenue[]; error: string | null }
+
+function numOrNull(x: unknown): number | null {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") { const n = Number(x); return Number.isFinite(n) ? n : null; }
+  return null;
+}
+
+function asChange(x: any): Change | null {
+  if (!x || typeof x !== "object") return null;
+  const from = numOrNull(x.from), to = numOrNull(x.to), pct = numOrNull(x.pct);
+  if (from === null || to === null || pct === null) return null;
+  return { from, to, pct, at: numOrNull(x.at) ?? 0 };
+}
+
+function asWindow(x: any): ChangeWindow {
+  return { h1: asChange(x?.h1), h4: asChange(x?.h4), h24: asChange(x?.h24) };
+}
+
+/** Reads the collector's /api/deriv answer. Missing or malformed pieces become null, never a guessed number. */
+export function parseStoredDeriv(j: any): StoredDeriv {
+  const coin = typeof j?.coin === "string" ? j.coin : "";
+  const error = typeof j?.error === "string" ? j.error : null;
+  const raw = Array.isArray(j?.venues) ? j.venues : [];
+  const venues: StoredVenue[] = raw
+    .filter((v: any) => v && typeof v.venue === "string")
+    .map((v: any): StoredVenue => ({
+      venue: v.venue,
+      src: typeof v.src === "string" ? v.src : "",
+      samples: numOrNull(v.samples) ?? 0,
+      ts: numOrNull(v.last?.ts) ?? 0,
+      funding: numOrNull(v.last?.funding),
+      oiUsd: numOrNull(v.last?.oi_usd),
+      oiCcy: numOrNull(v.last?.oi_ccy),
+      mark: numOrNull(v.last?.mark),
+      oiUsdChange: asWindow(v.oi_usd_change),
+      fundingChange: asWindow(v.funding_change),
+    }))
+    .sort((a: StoredVenue, b: StoredVenue) => (b.oiUsd ?? 0) - (a.oiUsd ?? 0));
+  return { coin, venues, error };
+}
+
+/** One coin's stored funding and open interest series from the collector. */
+export async function fetchStoredDeriv(apiBase: string, base: string, hours = 24): Promise<StoredDeriv> {
+  const j = await getJson(`${apiBase}/api/deriv?coin=${encodeURIComponent(base)}&hours=${hours}`);
+  return parseStoredDeriv(j);
+}
