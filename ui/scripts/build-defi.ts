@@ -1,7 +1,7 @@
 // Runs in CI before the site build: npx vite-node scripts/build-defi.ts
 // Writes public/data/defi.json from DefiLlama. A failed source is recorded, never invented.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { toChains, toProtocols, toStables, type DefiSnapshot } from "../src/defi";
+import { toChains, toProtocols, toStables, toYields, type DefiSnapshot } from "../src/defi";
 
 async function get(url: string): Promise<unknown> {
   const r = await fetch(url, { headers: { accept: "application/json", "user-agent": "krypto-shesha-defi-build" } });
@@ -14,6 +14,7 @@ async function main() {
     ["defillama-protocols", "https://api.llama.fi/protocols", (j) => { snap.protocols = toProtocols(j); }, () => snap.protocols.length],
     ["defillama-chains", "https://api.llama.fi/v2/chains", (j) => { snap.chains = toChains(j); }, () => snap.chains.length],
     ["defillama-stablecoins", "https://stablecoins.llama.fi/stablecoins?includePrices=true", (j) => { snap.stables = toStables(j); }, () => snap.stables.length],
+    ["defillama-yields", "https://yields.llama.fi/pools", (j) => { snap.yields = toYields(j); }, () => (snap.yields ?? []).length],
   ];
   for (const [id, url, apply, count] of jobs) {
     try { apply(await get(url)); snap.sources.push({ id, ok: count() > 0, count: count() }); }
