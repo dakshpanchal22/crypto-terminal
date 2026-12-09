@@ -20,3 +20,18 @@ describe("indicators2", () => {
   it("anchored vwap starts at the anchor", () => { const v = anchoredVwap(rising(10), 4); expect(Number.isNaN(v[3])).toBe(true); expect(Number.isFinite(v[4])).toBe(true); });
   it("pivots order r3>r2>r1>p>s1>s2>s3", () => { const p = pivots(rising(30), 0, 29)!; expect(p.r3).toBeGreaterThan(p.r2); expect(p.r2).toBeGreaterThan(p.r1); expect(p.r1).toBeGreaterThan(p.p); expect(p.p).toBeGreaterThan(p.s1); expect(p.s1).toBeGreaterThan(p.s2); expect(p.s2).toBeGreaterThan(p.s3); expect(pivots([], 0, 0)).toBeNull(); });
 });
+
+import { cci, cmf, hma, mfi, psar, roc, stochRsi, williamsR } from "./indicators2";
+describe("round 8 indicators", () => {
+  const rise = (n: number) => Array.from({ length: n }, (_, i) => ({ time: i * 60, open: 100 + i, high: 102 + i, low: 99 + i, close: 101 + i, volume: 10 }));
+  const fall = (n: number) => Array.from({ length: n }, (_, i) => ({ time: i * 60, open: 200 - i, high: 201 - i, low: 198 - i, close: 199 - i, volume: 10 }));
+  const L = (a: number[]) => a[a.length - 1];
+  it("williams %R is near 0 in an uptrend and near -100 in a downtrend", () => { expect(L(williamsR(rise(40)))).toBeGreaterThan(-30); expect(L(williamsR(fall(40)))).toBeLessThan(-70); });
+  it("mfi is 100 on pure rises and stays in 0..100", () => { expect(L(mfi(rise(40)))).toBe(100); expect(L(mfi(fall(40)))).toBe(0); });
+  it("roc is positive on rises", () => { expect(L(roc(rise(40)))).toBeGreaterThan(0); expect(Number.isNaN(roc(rise(40))[3])).toBe(true); });
+  it("cci is positive in a steady rise", () => { expect(L(cci(rise(60)))).toBeGreaterThan(0); });
+  it("stoch rsi stays inside 0..100", () => { const s = stochRsi(rise(80).map((k, i) => ({ ...k, close: k.close + Math.sin(i) * 3 }))); expect(s.k.filter(Number.isFinite).every((v) => v >= 0 && v <= 100)).toBe(true); expect(s.k.some(Number.isFinite)).toBe(true); });
+  it("cmf is within -1..1", () => { const v = L(cmf(rise(40))); expect(v).toBeLessThanOrEqual(1); expect(v).toBeGreaterThanOrEqual(-1); });
+  it("hma tracks a linear series closely", () => { const c = rise(80); expect(Math.abs(L(hma(c)) - L(c.map((k) => k.close)))).toBeLessThan(2); });
+  it("psar sits below price in an uptrend and above in a downtrend", () => { const r = rise(60); expect(L(psar(r).dir)).toBe(1); expect(L(psar(r).sar)).toBeLessThan(L(r.map((k) => k.low))); expect(L(psar(fall(60)).dir)).toBe(-1); });
+});
