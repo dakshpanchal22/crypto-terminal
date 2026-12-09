@@ -1,0 +1,162 @@
+// Pure maths for the Krypto Shesha chart engine: scales, ticks, Renko, volume profile, merging.
+// No DOM here, so everything in this file is unit tested.
+import type { Candle } from "../types";
+
+export const INTERVAL_SECONDS: Record<string, number> = {
+  "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "2h": 7200, "4h": 14400,
+  "6h": 21600, "12h": 43200, "1d": 86400, "3d": 259200, "1w": 604800, "1M": 2592000,
+};
+export const ALL_INTERVALS = Object.keys(INTERVAL_SECONDS);
+
+/** Merge two candle lists by open time. Newer data wins. Result is sorted and unique. */
+export function mergeCandles(a: Candle[], b: Candle[]): Candle[] {
+  const m = new Map<number, Candle>();
+  for (const c of a) m.set(c.time, c);
+  for (const c of b) m.set(c.time, c);
+  return [...m.values()].sort((x, y) => x.time - y.time);
+}
+
+/** Round a raw step to 1, 2, 2.5 or 5 times a power of ten. */
+export function niceStep(raw: number): number {
+  if (!(raw > 0) || !Number.isFinite(raw)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / p;
+  const n = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
+  return n * p;
+}
+
+export function niceTicks(min: number, max: number, count: number): number[] {
+  if (!(max > min)) return [min];
+  const step = niceStep((max - min) / Math.max(1, count));
+  const out: number[] = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) out.push(Number(v.toPrecision(12)));
+  return out;
+}
+
+/** Decimal places that make a price readable for its size. */
+export function priceDecimals(p: number): number {
+  const a = Math.abs(p);
+  if (a >= 1000) return 2;
+  if (a >= 10) return 2;
+  if (a >= 1) return 3;
+  if (a >= 0.1) return 4;
+  if (a >= 0.01) return 5;
+  return 7;
+}
+export function fmtPrice(p: number): string {
+  if (!Number.isFinite(p)) return "-";
+  return p.toLocaleString("en-US", { minimumFractionDigits: priceDecimals(p), maximumFractionDigits: priceDecimals(p) });
+}
+export function fmtVol(v: number): string {
+  const a = Math.abs(v);
+  if (a >= 1e9) return (v / 1e9).toFixed(2) + "B";
+  if (a >= 1e6) return (v / 1e6).toFixed(2) + "M";
+  if (a >= 1e3) return (v / 1e3).toFixed(2) + "K";
+  return v.toFixed(2);
+}
+
+export type Scale = { y: (p: number) => number; p: (y: number) => number; log: boolean };
+/** Map prices to pixels. Log scale falls back to linear when the range touches zero or below. */
+export function makeScale(min: number, max: number, top: number, height: number, wantLog: boolean): Scale {
+  const log = wantLog && min > 0 && max > 0;
+  const f = log ? Math.log : (v: number) => v;
+  const inv = log ? Math.exp : (v: number) => v;
+  const lo = f(min), hi = f(max), span = hi - lo || 1;
+  return { log, y: (p) => top + height - ((f(p) - lo) / span) * height, p: (y) => inv(lo + ((top + height - y) / height) * span) };
+}
+
+/** Price range of the visible candles with some padding. */
+export function priceRange(c: Candle[], lo: number, hi: number, pad = 0.06): { min: number; max: number } | null {
+  let min = Infinity, max = -Infinity;
+  for (let i = Math.max(0, lo); i <= Math.min(c.length - 1, hi); i++) { if (c[i].low < min) min = c[i].low; if (c[i].high > max) max = c[i].high; }
+  if (!Number.isFinite(min)) return null;
+  if (max === min) { max += Math.abs(max) * 0.01 || 1; min -= Math.abs(min) * 0.01 || 1; }
+  const d = (max - min) * pad;
+  return { min: min - d, max: max + d };
+}
+
+/** Average true range over the last `n` candles. */
+export function atr(c: Candle[], n = 14): number {
+  if (c.length < 2) return 0;
+  const from = Math.max(1, c.length - n);
+  let s = 0, k = 0;
+  for (let i = from; i < c.length; i++) { s += Math.max(c[i].high - c[i].low, Math.abs(c[i].high - c[i - 1].close), Math.abs(c[i].low - c[i - 1].close)); k++; }
+  return k ? s / k : 0;
+}
+
+/** Renko bricks from closes. A reversal needs a full extra brick. Volume goes on the first brick a candle makes. */
+export function renko(c: Candle[], brick: number): Candle[] {
+  if (c.length === 0 || !(brick > 0)) return [];
+  const out: Candle[] = [];
+  let level = c[0].close;
+  const push = (t: number, o: number, cl: number, v: number) => out.push({ time: t, open: o, close: cl, high: Math.max(o, cl), low: Math.min(o, cl), volume: v });
+  for (const k of c) {
+    let vol = k.volume;
+    const add = (o: number, cl: number) => { push(k.time, o, cl, vol); vol = 0; };
+    const last = out[out.length - 1];
+    if (!last) {
+      while (k.close >= level + brick) { add(level, level + brick); level += brick; }
+      while (k.close <= level - brick) { add(level, level - brick); level -= brick; }
+      continue;
+    }
+    let up = last.close > last.open;
+    let cur = last.close;
+    if (up && k.close <= last.open - brick) { add(last.open, last.open - brick); cur = last.open - brick; up = false; }
+    else if (!up && k.close >= last.open + brick) { add(last.open, last.open + brick); cur = last.open + brick; up = true; }
+    if (up) while (k.close >= cur + brick) { add(cur, cur + brick); cur += brick; }
+    else while (k.close <= cur - brick) { add(cur, cur - brick); cur -= brick; }
+  }
+  return out;
+}
+
+/** Volume profile of a candle range. Each candle's volume is spread evenly over its low-high range. This is an approximation from candles, not tick data. */
+export function volumeProfile(c: Candle[], from: number, to: number, buckets = 48): { lo: number; hi: number; total: number[]; up: number[] } | null {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = Math.max(0, from); i <= Math.min(c.length - 1, to); i++) { lo = Math.min(lo, c[i].low); hi = Math.max(hi, c[i].high); }
+  if (!(hi > lo)) return null;
+  const step = (hi - lo) / buckets;
+  const total = new Array<number>(buckets).fill(0), up = new Array<number>(buckets).fill(0);
+  for (let i = Math.max(0, from); i <= Math.min(c.length - 1, to); i++) {
+    const k = c[i];
+    const a = Math.min(buckets - 1, Math.floor((k.low - lo) / step)), b = Math.min(buckets - 1, Math.floor((k.high - lo) / step));
+    const n = b - a + 1;
+    for (let j = a; j <= b; j++) { total[j] += k.volume / n; if (k.close >= k.open) up[j] += k.volume / n; }
+  }
+  return { lo, hi, total, up };
+}
+
+/** Fractional bar index for a timestamp (seconds). Outside the data it extrapolates using the interval. */
+export function timeToIndex(times: number[], t: number, step: number): number {
+  const n = times.length;
+  if (n === 0) return 0;
+  if (t <= times[0]) return (t - times[0]) / step;
+  if (t >= times[n - 1]) return n - 1 + (t - times[n - 1]) / step;
+  let l = 0, h = n - 1;
+  while (h - l > 1) { const m = (l + h) >> 1; if (times[m] <= t) l = m; else h = m; }
+  return l + (t - times[l]) / (times[h] - times[l] || 1);
+}
+export function indexToTime(times: number[], i: number, step: number): number {
+  const n = times.length;
+  if (n === 0) return 0;
+  if (i <= 0) return times[0] + i * step;
+  if (i >= n - 1) return times[n - 1] + (i - (n - 1)) * step;
+  const l = Math.floor(i);
+  return times[l] + (i - l) * (times[l + 1] - times[l]);
+}
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const p2 = (n: number) => String(n).padStart(2, "0");
+export function fmtTimeLabel(t: number, step: number, prev: number | null): string {
+  const d = new Date(t * 1000);
+  const day = `${d.getDate()} ${MON[d.getMonth()]}`;
+  if (step >= 86400) {
+    const pd = prev === null ? null : new Date(prev * 1000);
+    return pd && pd.getFullYear() === d.getFullYear() ? day : `${day} ${d.getFullYear()}`;
+  }
+  if (prev !== null && new Date(prev * 1000).getDate() !== d.getDate()) return day;
+  return `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+export function fmtFull(t: number): string {
+  const d = new Date(t * 1000);
+  return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
