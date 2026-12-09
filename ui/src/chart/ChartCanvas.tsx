@@ -40,6 +40,11 @@ export function ChartCanvas(p: Props) {
   const comparing = !!(compare && compare.length > 0);
   const wrap = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
+  const pz = useRef({ zoom: 1, shift: 0 });
+  const [manualPx, setManualPx] = useState(false);
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d0: number; sp0: number } | null>(null);
+  const axisDrag = useRef<{ y: number; zoom: number } | null>(null);
   const view = useRef({ right: 0, spacing: 8, init: false, firstTime: 0 });
   const mouse = useRef<{ x: number; y: number } | null>(null);
   const raf = useRef(0);
@@ -98,11 +103,12 @@ export function ChartCanvas(p: Props) {
     v.firstTime = times[0];
     request();
   }, [model.series, times, size.w, request]);
-  useEffect(() => { view.current.init = false; view.current.firstTime = 0; pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
+  useEffect(() => { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); view.current.init = false; view.current.firstTime = 0; pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
   useEffect(() => { try { localStorage.setItem(LOG_KEY, log ? "1" : "0"); } catch { /* ignore */ } request(); }, [log, request]);
   useEffect(() => { request(); }, [theme, chartType, ind, drawings, selected, tool, compare, request]);
   useEffect(() => { const el = wrap.current; if (!el) return; const ro = new ResizeObserver(() => setSize({ w: el.clientWidth })); ro.observe(el); setSize({ w: el.clientWidth }); return () => ro.disconnect(); }, []);
 
+  const applyPz = (r: { min: number; max: number }) => { const { zoom, shift } = pz.current; if (zoom === 1 && shift === 0) return r; const c = (r.min + r.max) / 2 + shift * (r.max - r.min), h = ((r.max - r.min) / 2) * zoom; return { min: log ? Math.max(c - h, r.min * 0.01) : c - h, max: c + h }; };
   const geom = () => {
     const plotW = Math.max(50, size.w - AXIS_W);
     const v = view.current;
@@ -150,6 +156,7 @@ export function ChartCanvas(p: Props) {
       if (rng && ind.bb && model.bbU && model.bbL) { for (let i = Math.max(0, lo); i <= Math.min(n - 1, hi); i++) { const u = model.bbU[i], l = model.bbL[i]; if (Number.isFinite(u)) rng.max = Math.max(rng.max, u); if (Number.isFinite(l)) rng.min = Math.min(rng.min, l); } }
     }
     if (!rng) return;
+    rng = applyPz(rng);
     const sc = makeScale(rng.min, rng.max, mainTop, mainBot - mainTop, log && !model.cmp);
 
     // grid + price axis
@@ -236,7 +243,7 @@ export function ChartCanvas(p: Props) {
         }
         else if (d.kind === "avwap") {
           const i0 = Math.max(0, Math.round(timeToIndex(times, d.a.t, step))); const av = anchoredVwap(S, i0);
-          g.beginPath(); let on = false; for (let i = Math.max(i0, lo); i <= hi; i++) { if (!Number.isFinite(av[i])) continue; const x = xOf(i), y = sc.y(av[i]); if (!on) { g.moveTo(x, y); on = true; } else g.lineTo(x, y); } g.stroke();
+          g.strokeStyle = "#c77dff"; g.fillStyle = "#c77dff"; g.lineWidth = sel ? 3.5 : 2.5; g.beginPath(); let on = false; for (let i = Math.max(i0, lo); i <= hi; i++) { if (!Number.isFinite(av[i])) continue; const x = xOf(i), y = sc.y(av[i]); if (!on) { g.moveTo(x, y); on = true; } else g.lineTo(x, y); } g.stroke();
           g.fillText("AVWAP", A.x + 5, A.y - 7); g.beginPath(); g.arc(A.x, A.y, 3, 0, 6.3); g.fill();
         }
         else if (d.kind === "ray") { ray(A, B); }
@@ -347,7 +354,7 @@ export function ChartCanvas(p: Props) {
   const mainScaleNow = () => {
     const { lo, hi } = geom();
     const rng = chartType === "line" || chartType === "area" ? lineRange(model.series, lo, hi) : priceRange(model.series, lo, hi);
-    return rng ? makeScale(rng.min, rng.max, 8, MAIN_H - 12, log) : null;
+    return rng ? makeScale(applyPz(rng).min, applyPz(rng).max, 8, MAIN_H - 12, log) : null;
   };
   const anchor = (x: number, y: number): Pt | null => { const sc = mainScaleNow(); if (!sc || model.series.length === 0) return null; return { t: Math.round(indexToTime(times, idxAt(x), step)), p: sc.p(y) }; };
   const addDrawing = (kind: DrawKind, a: Pt, b: Pt, c?: Pt) => { const d: Drawing = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), kind, a, b, ...(c ? { c } : {}), ...(kind === "text" ? { text: label.slice(0, 80) || "Note" } : {}), color: DRAW_COLORS[0] }; const next = [...drawings, d]; setDrawings(next); saveDrawings(symbol, next); setSelected(d.id); };
@@ -378,7 +385,9 @@ export function ChartCanvas(p: Props) {
   const onDown = (e: React.PointerEvent) => {
     const m = pos(e); try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* synthetic or finished pointer */ }
     const { plotW } = geom();
-    if (m.x > plotW) return;
+    pts.current.set(e.pointerId, m);
+    if (pts.current.size === 2) { const [p1, p2] = [...pts.current.values()]; pinch.current = { d0: Math.max(10, Math.hypot(p1.x - p2.x, p1.y - p2.y)), sp0: view.current.spacing }; drag.current = null; return; }
+    if (m.x > plotW) { if (m.y < MAIN_H) axisDrag.current = { y: m.y, zoom: pz.current.zoom }; return; }
     if (tool && !model.cmp && m.y < MAIN_H) {
       const a = anchor(m.x, m.y); if (!a) return;
       const need = tool === "measure" ? 2 : POINTS[tool];
@@ -396,11 +405,15 @@ export function ChartCanvas(p: Props) {
   };
   const onMove = (e: React.PointerEvent) => {
     const m = pos(e); mouse.current = m;
+    if (pts.current.has(e.pointerId)) pts.current.set(e.pointerId, m);
+    if (pinch.current && pts.current.size >= 2) { const [p1, p2] = [...pts.current.values()]; const dd = Math.hypot(p1.x - p2.x, p1.y - p2.y); view.current.spacing = Math.max(MIN_SP, Math.min(MAX_SP, pinch.current.sp0 * (dd / pinch.current.d0))); clampView(); request(); return; }
+    if (axisDrag.current) { pz.current.zoom = Math.max(0.1, Math.min(10, axisDrag.current.zoom * Math.exp((m.y - axisDrag.current.y) / 150))); setManualPx(true); request(); return; }
     const d = drag.current;
     if (d) { const dx = m.x - d.x; if (Math.abs(dx) > 2) d.moved = true; view.current.right = d.right - dx / view.current.spacing; clampView(); }
     request();
   };
   const onUp = (e: React.PointerEvent) => {
+    pts.current.delete(e.pointerId); if (pts.current.size < 2) pinch.current = null; axisDrag.current = null;
     const d = drag.current; drag.current = null;
     if (d && !d.moved) { const m = pos(e); setSelected(hit(m.x, m.y)); }
   };
@@ -451,6 +464,7 @@ export function ChartCanvas(p: Props) {
         <span className="dim small">|</span>
         <button className={log ? "active" : ""} onClick={() => setLog(!log)} title="Log scale (L)">Log</button>
         <button onClick={() => zoom(1 / 1.25)} title="Zoom out (-)">-</button><button onClick={() => zoom(1.25)} title="Zoom in (+)">+</button>
+        {manualPx && <button onClick={() => { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); }} title="Back to auto price scale (double-click the axis too)">Auto scale</button>}
         <button onClick={latest} title="Jump to latest (End)">Latest</button>
         <span className="dim small">|</span>
         {replayT === null ? <button onClick={startReplay} title="Replay history bar by bar">Replay</button> : (<>
@@ -459,7 +473,7 @@ export function ChartCanvas(p: Props) {
         <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {p.compareSymbol} (teal) as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
-      <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+      <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
         onPointerLeave={() => { mouse.current = null; request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
       <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, Y ray, A arrow, H h-line, C channel, P pitchfork, F fib, E fib ext, B box, R range, X text, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Esc cancel. Drawings are saved in this browser only.</div>
     </div>
@@ -485,4 +499,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                                                                                                                                                                                                                        }
+                                                                                             }
