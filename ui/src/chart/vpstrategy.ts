@@ -125,3 +125,33 @@ export function backtest(c: Candle[], o: FindOpts & { maxBars?: number; feePct?:
   for (const k of Object.keys(KIND_LABEL) as SetupKind[]) byKind[k] = stats(trades.filter((t) => t.kind === k));
   return { trades, all: stats(trades), byKind };
 }
+
+export type Trigger = { kind: SetupKind; side: "long" | "short"; trigger: number; stop: number; t1: number; t2: number; rr1: number; rr2: number; distPct: number; note: string };
+
+/** Where each rule WOULD fire from today's levels, using the current ATR for the stop buffer. Indicative prices for a plan, not signals: the rule still has to see a closed candle do it. */
+export function pendingTriggers(L: VpLevels, lastClose: number, atr: number, maxDistPct = 3): Trigger[] {
+  if (!(atr > 0) || !(lastClose > 0)) return [];
+  const out: Trigger[] = [];
+  const ab = [L.poc, L.vah, ...L.hvn].filter((v) => v > lastClose).sort((a, b) => a - b);
+  const be = [L.poc, L.val, ...L.hvn].filter((v) => v < lastClose).sort((a, b) => b - a);
+  const add = (kind: SetupKind, side: "long" | "short", trigger: number, stop: number, t1: number, t2: number, note: string) => {
+    const dir = side === "long" ? 1 : -1, risk = Math.abs(trigger - stop);
+    if (!(risk > 0)) return;
+    const rr1 = ((t1 - trigger) * dir) / risk, rr2 = ((t2 - trigger) * dir) / risk;
+    if (!(rr1 > 0) || !(rr2 > 0)) return;
+    out.push({ kind, side, trigger, stop, t1, t2, rr1, rr2, distPct: ((trigger - lastClose) / lastClose) * 100 * dir, note });
+  };
+  // value area edges: a probe that closes back inside
+  add("va-reject", "long", L.val, L.val - 0.6 * atr, L.poc, L.vah, "If price dips under VAL and closes back above it.");
+  add("va-reject", "short", L.vah, L.vah + 0.6 * atr, L.poc, L.val, "If price pokes above VAH and closes back below it.");
+  // breakout then retest
+  { const risk = 0.4 * atr, t1 = ab.find((v) => v - L.vah >= risk) ?? L.vah + 1.5 * risk; add("va-retest", "long", L.vah, L.vah - risk, t1, L.vah + 3 * risk, "If price closes above VAH and holds the retest."); }
+  { const risk = 0.4 * atr, t1 = be.find((v) => L.val - v >= risk) ?? L.val - 1.5 * risk; add("va-retest", "short", L.val, L.val + risk, t1, L.val - 3 * risk, "If price closes below VAL and fails the retest."); }
+  // low volume nodes
+  for (const z of L.lvn) {
+    const risk = Math.max(0.3 * atr, (z.hi - z.lo) * 0.5);
+    add("lvn-reject", "long", z.hi, z.lo - 0.1 * atr, ab.find((v) => v - z.hi >= risk) ?? z.hi + 1.5 * risk, z.hi + 3 * risk, "If a wick into this thin zone closes back above it.");
+    add("lvn-reject", "short", z.lo, z.hi + 0.1 * atr, be.find((v) => z.lo - v >= risk) ?? z.lo - 1.5 * risk, z.lo - 3 * risk, "If a wick into this thin zone closes back below it.");
+  }
+  return out.filter((t) => Math.abs(t.distPct) <= maxDistPct).sort((a, b) => Math.abs(a.distPct) - Math.abs(b.distPct));
+}
