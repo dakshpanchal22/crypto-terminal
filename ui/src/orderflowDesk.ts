@@ -9,19 +9,24 @@ export interface CellFlag { time: number; price: number; buy: number; sell: numb
 
 /** Cells where one side of the book clearly dominated: at least `ratio` times the other side. This is a measured
  *  ratio inside a cell, not a claim about who was buying. */
-export function imbalanceCells(fp: RealFootprint | null, candles: Candle[], ratio = 3): CellFlag[] {
+export function imbalanceCells(fp: RealFootprint | null, candles: Candle[], ratio = 3, minShare = 0.01): CellFlag[] {
   if (!fp) return [];
   const out: CellFlag[] = [];
   for (const [time, cells] of fp.cells) {
     const k = barAt(candles, time);
     if (!k || !(k.high > k.low)) continue;
     const bin = (k.high - k.low) / cells.buy.length;
+    // A cell of rounding dust can pass a pure ratio test, so the heavier side also has to be
+    // a real fraction of that bar's busiest cell before it counts as an imbalance.
+    let barMax = 0;
+    for (let i = 0; i < cells.buy.length; i++) barMax = Math.max(barMax, cells.buy[i], cells.sell[i]);
+    const floor = barMax * minShare;
     for (let i = 0; i < cells.buy.length; i++) {
       const buy = cells.buy[i], sell = cells.sell[i];
       if (buy <= 0 && sell <= 0) continue;
       const price = k.low + bin * (i + 0.5);
-      if (buy >= sell * ratio && buy > 0) out.push({ time, price, buy, sell, side: "ask", ratio: sell > 0 ? buy / sell : Number.POSITIVE_INFINITY });
-      else if (sell >= buy * ratio && sell > 0) out.push({ time, price, buy, sell, side: "bid", ratio: buy > 0 ? sell / buy : Number.POSITIVE_INFINITY });
+      if (buy >= sell * ratio && buy >= floor) out.push({ time, price, buy, sell, side: "ask", ratio: sell > 0 ? buy / sell : Number.POSITIVE_INFINITY });
+      else if (sell >= buy * ratio && sell >= floor) out.push({ time, price, buy, sell, side: "bid", ratio: buy > 0 ? sell / buy : Number.POSITIVE_INFINITY });
     }
   }
   return out.sort((a, b) => a.time - b.time);
