@@ -10,7 +10,7 @@ import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
 import { VpPanel, type VpData } from "./VpPanel";
 import { backtest, dayOf, priorDayLevels } from "./vpstrategy";
-import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, profileStats, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { atr, footprintBins, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, profileStats, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, sessionLevels, candlePatterns, stochastic, supertrend } from "./indicators2";
@@ -262,9 +262,23 @@ export function ChartCanvas(p: Props) {
         poly(cl, col.a, 2);
       } else {
         const kagiTh = chartType === "kagi" ? kagiThick(S) : [];
+        let fpMax = 0;
+        if (chartType === "footprint") for (let i = Math.max(0, lo); i <= hi; i++) { const f = footprintBins(S[i], 8); for (let j = 0; j < 8; j++) fpMax = Math.max(fpMax, f.buy[j] + f.sell[j]); }
         for (let i = Math.max(0, lo); i <= hi; i++) {
           const k = S[i], x = Math.round(xOf(i)), up = k.close >= k.open, c = up ? col.up : col.down;
           g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
+          if (chartType === "footprint") {
+            const fp = footprintBins(k, 8), bh2 = (k.high - k.low) / 8, half = Math.max(2, bw / 2);
+            g.fillStyle = col.up + "cc"; g.strokeStyle = col.up;
+            if (bw < 9) { g.fillRect(x - 1, sc.y(k.high), 2, Math.max(1, sc.y(k.low) - sc.y(k.high))); continue; }
+            for (let j = 0; j < 8; j++) {
+              const yT = sc.y(k.low + bh2 * (j + 1)), hgt = Math.max(1, sc.y(k.low + bh2 * j) - yT - 1), sc2 = fpMax ? half / fpMax : 0;
+              g.fillStyle = col.up + "bb"; g.fillRect(x - 0.5, yT, Math.max(0.5, fp.buy[j] * sc2), hgt);
+              g.fillStyle = col.down + "bb"; g.fillRect(x + 0.5 - Math.max(0.5, fp.sell[j] * sc2), yT, Math.max(0.5, fp.sell[j] * sc2), hgt);
+            }
+            const yc = sc.y(k.close); g.strokeStyle = up ? col.up : col.down; g.lineWidth = 1; g.beginPath(); g.moveTo(x - 2, yc); g.lineTo(x + 2, yc); g.stroke();
+            continue;
+          }
           if (chartType === "bars") { g.beginPath(); g.moveTo(x + 0.5, sc.y(k.high)); g.lineTo(x + 0.5, sc.y(k.low)); g.moveTo(x - bw / 2, sc.y(k.open)); g.lineTo(x + 0.5, sc.y(k.open)); g.moveTo(x + 0.5, sc.y(k.close)); g.lineTo(x + bw / 2, sc.y(k.close)); g.stroke(); continue; }
           if (chartType === "kagi") {
             const th = kagiTh[i], yo2 = sc.y(k.open), yc2 = sc.y(k.close), xp = i > 0 ? Math.round(xOf(i - 1)) : x;
@@ -694,8 +708,9 @@ export function ChartCanvas(p: Props) {
         <details className="params"><summary title="Keyboard shortcuts and mouse controls">Keys</summary><span className="paramrow small" style={{ maxWidth: 560, lineHeight: 1.5 }}>
           Click the chart first so it has focus. Tools: T trend, H h-line, V v-line, Y ray, A arrow, C channel, P pitchfork, F fib, E fib ext, B box, O ellipse, R range, X text, M measure, W anchored VWAP, G long, S short, I volume profile range (alert line: use its toolbar button). Edit: Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Del delete, Esc cancel. View: + and - zoom, arrows pan, Home and End jump, L toggles log scale. Mouse: drag pans, wheel zooms, Shift+wheel scrolls, drag the price axis to scale. Touch: drag pans, pinch zooms. Drag a drawing to move it, drag its handles to reshape it.
         </span></details>
-        <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : chartType === "kagi" ? "lines" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
+        <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : chartType === "kagi" ? "lines" : chartType === "footprint" ? "footprint bars" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
+      {chartType === "footprint" && !comparing && <div className="small dim chartnote">Footprint view: each candle's volume is split into buy and sell from where it closed inside its range, then spread over 8 price rows. That is a model built from candle data, not real bid/ask or order flow. Green is the buy side (right), red the sell side (left); the tick is the close. Zoom in for wider cells.</div>}
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {[p.compareSymbol, ...(p.extraCompare ?? []).map((e) => e.symbol)].filter(Boolean).join(", ")} as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
       {firedMsgs.length > 0 && <div className="warn small" role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><b>ALERT</b><span>{firedMsgs.join(" | ")}</span><button onClick={() => setFiredMsgs([])}>Dismiss</button></div>}
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { const mm = pos(e); if (mm.x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); return; } zoomAt(mm.x, view.current.spacing > 14 ? 0.6 : 1.6); }}
@@ -725,4 +740,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                       }
+                          }
