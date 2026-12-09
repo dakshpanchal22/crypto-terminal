@@ -29,6 +29,8 @@ button.active { background: #f5a623; color: #000; }
 .rules { list-style: none; padding: 0; margin: 8px 0; }
 .rules li { margin-bottom: 6px; }
 .warn { background: #2a1d0a; border: 1px solid #6b4a14; color: #f0c36b; padding: 6px 8px; font-size: 11px; }
+.grid.wide { grid-template-columns: 1fr; }
+.grid.wide .col-left, .grid.wide .col-right { display: none; }
 @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; height: auto; } }
 
 /* Backtest panel */
