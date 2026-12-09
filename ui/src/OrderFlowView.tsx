@@ -266,7 +266,8 @@ export function OrderFlowView() {
         </table>
         <h5 className="dim small">Iceberg candidates</h5>
         <p className="dim small">
-          A price that kept getting hit inside 60 seconds while it did not move: at least 5 prints within 0.02% of the same price totalling 4x the median print.
+          A price that kept getting hit inside 60 seconds while it did not move: at least 5 prints within 0.02% of the same price, totalling 4x the median print and at least 5% of
+          everything that traded in that minute, and at least 0.05% away from the last price, because refilling at the touch is ordinary market making rather than a hidden order.
           An inference from the tape, not an identification: a sweep filling at one level makes the same shape.
         </p>
         {ice.length === 0 ? <p className="dim small">None in the buffer this tape holds.</p> : (
