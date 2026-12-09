@@ -56,7 +56,7 @@ export function WalletView() {
   }
   async function loadTokens(addr: string) {
     setTokBusy(true); setTokErr(null);
-    try { setTok(topTokens(await get(`${BS}/addresses/${addr}/token-balances`, 60000))); } catch (e: any) { setTokErr(String(e.message ?? e)); } finally { setTokBusy(false); }
+    try { setTok(topTokens((await get(`${BS}/addresses/${addr}/tokens?type=ERC-20`, 30000))?.items)); } catch (e: any) { setTokErr(String(e.message ?? e)); } finally { setTokBusy(false); }
   }
 
   return (
@@ -81,9 +81,9 @@ export function WalletView() {
             {res.txs.map((t) => <tr key={t.hash}><td><a href={EV(t.hash)} target="_blank" rel="noreferrer">{short(t.hash)}</a></td><td className="dim">{t.time ? ago(Date.parse(t.time)) : "n/a"}</td><td>{short(t.from)}</td><td>{short(t.to)}</td><td>{fromUnits(t.valueWei, 18, 6)}</td><td className={t.status === "ok" ? "up" : "down"}>{t.status ?? "n/a"}</td></tr>)}
           </tbody></table>}
           <h4>Tokens</h4>
-          {!tok && <div><button onClick={() => void loadTokens(res.a.address)} disabled={tokBusy}>{tokBusy ? "loading (can take 20 s on busy wallets)..." : "load token balances"}</button> {tokErr && <span className="down small">{tokErr}</span>}</div>}
+          {!tok && <div><button onClick={() => void loadTokens(res.a.address)} disabled={tokBusy}>{tokBusy ? "loading ..." : "load token balances"}</button> {tokErr && <span className="down small">{tokErr}</span>}</div>}
           {tok && <>
-            <div className="dim small">{tok.total.toLocaleString()} token records. Only ERC-20 tokens with a price and at least $1,000 of 24h trading volume are valued ({tok.thin.toLocaleString()} priced tokens with less volume were left out, because airdropped spam can show a huge value from a tiny market). Values use the last quoted price, so a listed token can still be hard to sell. Not a safety check.</div>
+            <div className="dim small">Checked the {tok.total} ERC-20 holdings Blockscout ranks highest by its own quoted value, not the whole wallet. Only tokens with a price and at least $1,000 of 24h trading volume are valued ({tok.thin} priced tokens with less volume were left out, because airdropped spam can show a huge value from a tiny market). Values use the last quoted price, so a listed token can still be hard to sell. Not a safety check.</div>
             {tok.priced.length === 0 ? <div className="dim">No ERC-20 balances with enough trading volume to value.</div> : <table><thead><tr><th>Token</th><th>Amount</th><th>Approx. USD</th><th>24h volume</th></tr></thead><tbody>
               {tok.priced.map((t, i) => <tr key={i}><td>{t.symbol} <span className="dim small">{t.name}</span></td><td>{t.amount.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>${(t.usd ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td><td className="dim">${(t.volume24h ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}</td></tr>)}
             </tbody></table>}
