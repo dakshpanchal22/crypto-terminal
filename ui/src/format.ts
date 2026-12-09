@@ -1,4 +1,6 @@
 export const usdShort = (n: number | null): string => (n === null ? "n/a" : n >= 1e12 ? `$${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(2)}`);
+/** An already-percentage value (0-100 in, no plus sign). For a fraction use sharePct in orderflow.ts, which multiplies by 100. */
+export const pctOf = (n: number | null, d = 1): string => (n === null || !Number.isFinite(n) ? "-" : `${n.toFixed(d)}%`);
 export const pct = (n: number | null): string => (n === null ? "n/a" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`);
 
 /** Local wall-clock time, seconds included, so a reader can see how old a panel is. */
