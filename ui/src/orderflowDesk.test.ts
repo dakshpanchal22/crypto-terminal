@@ -20,8 +20,22 @@ describe("diagonal imbalances", () => {
   it("does not flag a diagonal that is rounding dust next to a busy band", () => {
     const cells = g([[0, 0.000001], [0.000004, 0], [500, 0]]);
     expect(diagonalFlags(cells, 3, 0.01).flat().filter(Boolean)).toEqual([]);
-    // with the floor switched off the dust diagonal would be flagged, which is what the floor guards against
-    expect(diagonalFlags(cells, 3, 0).flat().filter(Boolean).length).toBeGreaterThan(0);
+    // with the size floor switched off the dust diagonal would be flagged, which is what the floor guards against
+    expect(diagonalFlags(cells, 3, 0, 0).flat().filter(Boolean).length).toBeGreaterThan(0);
+  });
+
+  it("never highlights a cell whose lighter side is rounding dust, however loose the floor", () => {
+    // the live case: 0.00040 sitting next to 11 in a bar whose largest cell is 11
+    const cells = g([[0, 0.00013], [0.00040, 0], [11, 0]]);
+    for (const minShare of [0.01, 0.0001, 0]) {
+      expect(diagonalFlags(cells, 3, minShare).flat().filter(Boolean)).toEqual([]);
+    }
+  });
+
+  it("still flags a real diagonal where both sides are real size", () => {
+    // lighter side is a quarter of the busiest cell, comfortably above the dust floor
+    const cells = g([[0, 6], [24, 0], [0, 0]]);
+    expect(diagonalFlags(cells, 3, 0.01)[1][0]).toBe("ask");
   });
 
   it("returns an empty grid when there is nothing to measure", () => {
