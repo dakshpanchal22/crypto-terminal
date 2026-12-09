@@ -127,6 +127,33 @@ export function renko(c: Candle[], brick: number): Candle[] {
   return out;
 }
 
+/** Point and Figure columns (close-based, box-aligned, n-box reversal). One Candle per column: an up column (X) has open = bottom edge and close = top edge, a down column (O) the reverse. This is an approximation: real P&F has no time axis, and here each column is placed at the candle where it started. Uses closes only, not highs and lows. */
+export function pointFigure(c: Candle[], box: number, rev = 3): Candle[] {
+  if (c.length < 2 || !(box > 0)) return [];
+  const ix = (p: number) => Math.floor(p / box + 1e-9);
+  type Col = { up: boolean; lo: number; hi: number; time: number; vol: number };
+  const cols: Col[] = [];
+  const i0 = ix(c[0].close);
+  let vol = c[0].volume;
+  for (let n = 1; n < c.length; n++) {
+    const k = c[n], i = ix(k.close); vol += k.volume;
+    const last = cols[cols.length - 1];
+    if (!last) {
+      if (i > i0) { cols.push({ up: true, lo: i0, hi: i, time: k.time, vol }); vol = 0; }
+      else if (i < i0) { cols.push({ up: false, lo: i, hi: i0, time: k.time, vol }); vol = 0; }
+      continue;
+    }
+    if (last.up) {
+      if (i > last.hi) { last.hi = i; last.vol += vol; vol = 0; }
+      else if (i <= last.hi - rev) { cols.push({ up: false, lo: i, hi: last.hi - 1, time: k.time, vol }); vol = 0; }
+    } else {
+      if (i < last.lo) { last.lo = i; last.vol += vol; vol = 0; }
+      else if (i >= last.lo + rev) { cols.push({ up: true, lo: last.lo + 1, hi: i, time: k.time, vol }); vol = 0; }
+    }
+  }
+  return cols.map((q) => { const bot = q.lo * box, top = (q.hi + 1) * box; return { time: q.time, open: q.up ? bot : top, close: q.up ? top : bot, high: top, low: bot, volume: q.vol }; });
+}
+
 /** Volume profile of a candle range. Each candle's volume is spread evenly over its low-high range. This is an approximation from candles, not tick data. */
 export function volumeProfile(c: Candle[], from: number, to: number, buckets = 48): { lo: number; hi: number; total: number[]; up: number[] } | null {
   let lo = Infinity, hi = -Infinity;
