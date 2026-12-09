@@ -12,6 +12,7 @@ export const SOURCES: SourceRow[] = [
   { screen: "DEX", key: "F4", source: "GeckoTerminal public API", mode: "polled", fresh: "1 min cache", limits: "Risk flags are rules of thumb, not a safety check." },
   { screen: "DeFi", key: "F5", source: "DefiLlama, fetched at deploy", mode: "snapshot", fresh: "daily, not live", limits: "Top 250 protocols, 60 chains, 40 stablecoins only." },
   { screen: "Options", key: "F6", source: "Deribit public API", mode: "polled", fresh: "1 min cache, 5 min for charts", limits: "One venue. BTC and ETH only. Max pain and skew are heuristics. Greeks computed here (Black-Scholes, zero rate) from Deribit's mark IV." },
-  { screen: "Coverage", key: "F7", source: "Pings from this browser", mode: "on demand", fresh: "when opened or re-checked", limits: "Health is measured from this browser only." },
+  { screen: "Wallet", key: "F7", source: "Blockscout (Ethereum mainnet) and mempool.space (Bitcoin) public APIs", mode: "on demand", fresh: "live per search", limits: "Ethereum mainnet and Bitcoin only. No labels or risk scores. Token lists include unpriced spam tokens, only priced ERC-20s are shown. Searches are sent to those explorers." },
+  { screen: "Coverage", key: "F8", source: "Pings from this browser", mode: "on demand", fresh: "when opened or re-checked", limits: "Health is measured from this browser only." },
 ];
 export const MODE_LABEL: Record<SourceRow["mode"], string> = { live: "live stream", polled: "polled", snapshot: "snapshot", "on demand": "on demand" };
