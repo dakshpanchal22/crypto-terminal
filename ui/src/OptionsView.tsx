@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { cachedJson } from "./profile";
 import { OPT_CCYS, atmIv, chainFor, dvolStats, dvolYearUrl, expiries, fundingHistUrl, futuresUrl, maxPain, optionsUrl, parseDvol, parseFundingHist, parseFutures, parseOptions, putCallRatio, skew25, bsGreeks, smilePoints, spotOf, termStructure, type OptCcy, type Opt, type Fut } from "./options";
-import { usdShort } from "./format";
+import { num0, usdShort } from "./format";
 
 const f1 = (x: number | null, d = 1) => (x === null ? "n/a" : x.toFixed(d));
-const usd0 = (x: number | null) => (x === null ? "n/a" : "$" + x.toLocaleString("en-US", { maximumFractionDigits: 0 }));
+const usd0 = (x: number | null) => (x === null ? "n/a" : "$" + num0(x));
 const ord = (n: number) => { const r = n % 100; const s = n % 10; return n + (r >= 11 && r <= 13 ? "th" : s === 1 ? "st" : s === 2 ? "nd" : s === 3 ? "rd" : "th"); };
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -31,7 +31,7 @@ function Smile({ pts, spot }: { pts: { strike: number; iv: number }[]; spot: num
     <polyline fill="none" stroke="var(--accent, #ffb000)" strokeWidth="1.5" points={pts.map((p) => `${X(p.strike)},${Y(p.iv)}`).join(" ")} />
     {pts.map((p) => <circle key={p.strike} cx={X(p.strike)} cy={Y(p.iv)} r="2" fill="var(--accent, #ffb000)" />)}
     {spot >= x0 && spot <= x1 && <line x1={X(spot)} x2={X(spot)} y1={6} y2={h - 22} stroke="#888" strokeDasharray="3 3" />}
-    <text x={pad} y={h - 6} fontSize="10" fill="#999">strike {x0.toLocaleString("en-US")} to {x1.toLocaleString("en-US")} (dashed line = index)</text>
+    <text x={pad} y={h - 6} fontSize="10" fill="#999">strike {num0(x0)} to {num0(x1)} (dashed line = index)</text>
     <text x={2} y={14} fontSize="10" fill="#999">{y1.toFixed(0)}%</text><text x={2} y={h - 24} fontSize="10" fill="#999">{y0.toFixed(0)}%</text>
     {outside > 0 && <text x={pad} y={12} fontSize="10" fill="#999">{outside} point{outside === 1 ? "" : "s"} outside the axis range, pinned to the edge</text>}
   </svg>;
@@ -85,7 +85,7 @@ export function OptionsView() {
         </div>
         <div className="dim small">{optStamp === null ? "reading Deribit quotes..." : `quotes read at ${hhmm(optStamp)} local, cached 60s`}
           {ds.points > 0 && dvolStamp !== null ? ` · volatility index read at ${hhmm(dvolStamp)} local, ${ds.points} daily closes` : ""}
-          {rr.putStrike !== null && rr.callStrike !== null ? ` · 25-delta legs: put ${rr.putStrike.toLocaleString("en-US")}, call ${rr.callStrike.toLocaleString("en-US")}` : ""}
+          {rr.putStrike !== null && rr.callStrike !== null ? ` · 25-delta legs: put ${num0(rr.putStrike)}, call ${num0(rr.callStrike)}` : ""}
         </div>
         {err && <div className="warn">Options unavailable: {err}</div>}
         {!opts && !err && <div className="dim">reading Deribit option quotes...</div>}
@@ -102,7 +102,7 @@ export function OptionsView() {
           </div>
           <h4>IV term structure</h4>
           <table><thead><tr><th>Expiry</th><th>Days</th><th>ATM IV %</th><th>Put/call OI</th><th>Max pain</th><th>OI ({ccy})</th></tr></thead><tbody>
-            {term.map((t) => <tr key={t.tag}><td>{t.tag}</td><td>{t.days.toFixed(1)}</td><td>{f1(t.atmIv)}</td><td>{f1(t.putCall, 2)}</td><td>{usd0(t.maxPain)}</td><td>{t.oi.toLocaleString("en-US", { maximumFractionDigits: 0 })}</td></tr>)}
+            {term.map((t) => <tr key={t.tag}><td>{t.tag}</td><td>{t.days.toFixed(1)}</td><td>{f1(t.atmIv)}</td><td>{f1(t.putCall, 2)}</td><td>{usd0(t.maxPain)}</td><td>{num0(t.oi)}</td></tr>)}
           </tbody></table>
           <h4>IV smile {cur} <small>out-of-the-money options only (puts below the index, calls above), and only strikes with both a bid and an ask, so an ask-only quote cannot flatten the curve</small></h4>
           <Smile pts={smile} spot={spot} />
@@ -111,7 +111,7 @@ export function OptionsView() {
             {band.map((s) => <tr key={s.strike} className={mp === s.strike ? "sel" : ""}>
               <td className="up">{s.call ? `${s.call.oi.toFixed(1)} / ${s.call.volume.toFixed(1)}` : "-"}<i style={{ display: "block", height: 3, width: `${((s.call?.oi ?? 0) / maxOi) * 100}%`, background: "currentColor" }} /></td>
               <td>{f1(s.call?.markIv ?? null)}</td><td className="dim">{s.call ? `${f1(s.call.bid, 0)} / ${f1(s.call.ask, 0)}` : "-"}</td>
-              <td><b>{s.strike.toLocaleString("en-US")}</b>{mp === s.strike ? " (max pain)" : ""}</td>
+              <td><b>{num0(s.strike)}</b>{mp === s.strike ? " (max pain)" : ""}</td>
               {greeks && (() => { const gc = spot && s.call?.markIv ? bsGreeks(spot, s.strike, days, s.call.markIv, "C") : null; const gp = spot && s.put?.markIv ? bsGreeks(spot, s.strike, days, s.put.markIv, "P") : null; const g = gc ?? gp; return <><td>{gc ? gc.delta.toFixed(2) : "n/a"}</td><td>{gp ? gp.delta.toFixed(2) : "n/a"}</td><td>{g ? g.gamma.toExponential(1) : "n/a"}</td><td>{g ? g.vegaPer1.toFixed(1) : "n/a"}</td><td>{g ? g.thetaPerDay.toFixed(1) : "n/a"}</td></>; })()}
               <td className="dim">{s.put ? `${f1(s.put.bid, 0)} / ${f1(s.put.ask, 0)}` : "-"}</td><td>{f1(s.put?.markIv ?? null)}</td>
               <td className="down">{s.put ? `${s.put.oi.toFixed(1)} / ${s.put.volume.toFixed(1)}` : "-"}<i style={{ display: "block", height: 3, width: `${((s.put?.oi ?? 0) / maxOi) * 100}%`, background: "currentColor" }} /></td></tr>)}
