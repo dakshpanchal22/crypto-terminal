@@ -13,6 +13,7 @@ import { DefiView } from "./DefiView";
 import { CoverageView } from "./CoverageView";
 import { FuturesView } from "./FuturesView";
 import { OrderFlowView } from "./OrderFlowView";
+import { SpotVenuesView } from "./SpotVenuesView";
 
 function useRoute() {
   const [hash, setHash] = useState(window.location.hash);
@@ -85,6 +86,7 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         {nav("#/coverage", "F8", "Coverage", route.view === "coverage")}
         {nav("#/futures", "F9", "Futures", route.view === "futures")}
         {nav("#/orderflow", "F10", "Order Flow", route.view === "orderflow")}
+        {nav("#/spot", "F11", "Spot venues", route.view === "spot")}
         <span className="dim small navnote">research only, no trading</span>
         <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
         <span className="navstatus">{status}</span>
@@ -100,6 +102,7 @@ export function Shell({ children, status }: { children: ReactNode; status: React
       {route.view === "coverage" && <CoverageView reg={reg} err={err} />}
         {route.view === "futures" && <FuturesView />}
       {route.view === "orderflow" && <OrderFlowView />}
+      {route.view === "spot" && <SpotVenuesView />}
     </div>
   );
 }
