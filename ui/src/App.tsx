@@ -9,12 +9,14 @@ import { AlertsPanel } from "./AlertsPanel";
 import { PaperPanel } from "./PaperPanel";
 import { fetchDerivatives } from "./derivatives";
 import { BacktestPanel } from "./BacktestPanel";
-import { CandleChart } from "./CandleChart";
+import { ChartCanvas } from "./chart/ChartCanvas";
+import { useCandleHistory } from "./useCandleHistory";
+import { ALL_INTERVALS } from "./chart/math";
 import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook, SignalPanel, TradesTape } from "./Panels";
 import { evaluate } from "./signals";
 import { Candle } from "./types";
-import { fetchCandles, HOSTED } from "./hosted";
+import { HOSTED } from "./hosted";
 import { WatchlistPanel } from "./WatchlistPanel";
 import { ChartControls } from "./ChartControls";
 import { fetchCandles as fetchCmp } from "./hosted";
@@ -25,14 +27,13 @@ import { createPortal } from "react-dom";
 import { bootStage, canDismiss, dismissBoot, updateBoot } from "./splash";
 import { useEngine } from "./useEngine";
 
-const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
+const INTERVALS = ALL_INTERVALS;
 
 export default function App() {
   const [symbol, setSymbol] = useState("BTCUSDT");
   const [interval, setIntervalValue] = useState("5m");
-  const [history, setHistory] = useState<Candle[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const live = useEngine(symbol);
+  const { candles: history, error, loadingOlder, reachedStart, loadOlder } = useCandleHistory(symbol, interval);
   const theme = useTheme();
   const [chartType, setChartType] = useState<ChartType>("candles");
   const [ind, setInd] = useState<Indicators>(DEFAULT_IND);
@@ -48,7 +49,7 @@ export default function App() {
   useEffect(() => {
     if (!compare) { setCmpCandles(null); setCmpErr(null); return; }
     let dead = false;
-    const go = () => fetchCmp(compare, interval, 300).then((c) => { if (!dead) { setCmpCandles(c); setCmpErr(null); } }).catch(() => { if (!dead) { setCmpCandles(null); setCmpErr(`Could not load ${compare} (is it a Binance spot pair?)`); } });
+    const go = () => fetchCmp(compare, interval, 1000).then((c) => { if (!dead) { setCmpCandles(c); setCmpErr(null); } }).catch(() => { if (!dead) { setCmpCandles(null); setCmpErr(`Could not load ${compare} (is it a Binance spot pair?)`); } });
     go();
     const t = setInterval(go, 30000);
     return () => { dead = true; clearInterval(t); };
@@ -63,25 +64,6 @@ export default function App() {
     const t = setInterval(load, 60000);
     return () => { c = true; clearInterval(t); };
   }, [symbol]);
-
-  // Load candle history from the engine whenever the symbol or interval changes.
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    fetchCandles(symbol, interval, 300)
-      .then((c: Candle[]) => !cancelled && setHistory(c))
-      .catch((e) => !cancelled && setError(String(e)));
-    // Refresh every 20 seconds so new candles appear.
-    const t = setInterval(() => {
-      fetchCandles(symbol, interval, 300)
-        .then((c: Candle[]) => !cancelled && setHistory(c))
-        .catch(() => {});
-    }, 20000);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-  }, [symbol, interval]);
 
   // Make the newest candle "live" by using the latest trade price as its close.
   const candles = useMemo(() => {
@@ -151,7 +133,7 @@ export default function App() {
             <button className={tab === "chart" ? "active" : ""} onClick={() => setTab("chart")}>Chart</button>
             <button className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>Backtest</button>
           </div>
-          {tab === "chart" && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <CandleChart candles={candles} chartType={chartType} ind={ind} theme={theme} compare={cmpCandles} symbol={symbol} compareSymbol={compare} />)}
+          {tab === "chart" && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpCandles} symbol={symbol} compareSymbol={compare} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} />)}
           {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
         </div>
         <div className="col-right">
