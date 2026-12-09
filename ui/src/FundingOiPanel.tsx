@@ -45,7 +45,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
       <h3>Funding &amp; open interest <span className="dim">({base} perpetuals)</span></h3>
       <table className="deriv-table">
         <thead>
-          <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next in</th><th className="r">OI ({base})</th><th className="r">OI (USD)</th><th>Last 24</th></tr>
+          <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next</th><th className="r">Open interest</th><th>24h</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -54,13 +54,12 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
               <td className={"r " + ((r.funding ?? 0) >= 0 ? "up" : "down")}>{pct(r.funding)}</td>
               <td className="r">{r.funding === null ? "-" : pct(annualizeFunding(r.funding, r.intervalHours), 1)}</td>
               <td className="r">{countdown(r.nextFunding, when ?? Date.now())}</td>
-              <td className="r">{num(r.oiCcy, 0)}</td>
-              <td className="r">{usd(r.oiUsd)}</td>
+              <td className="r">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small" style={{ display: "block" }}>{num(r.oiCcy, 0)} {base}</span>}</td>
               <td><Spark data={r.history} /></td>
             </tr>
           ))}
-          {busy && rows.length === 0 && <tr><td colSpan={7} className="dim">Loading funding and open interest...</td></tr>}
-          {!busy && rows.length === 0 && <tr><td colSpan={7} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
+          {busy && rows.length === 0 && <tr><td colSpan={6} className="dim">Loading funding and open interest...</td></tr>}
+          {!busy && rows.length === 0 && <tr><td colSpan={6} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
         </tbody>
       </table>
       {spread && <p className="small dim">Funding spread {pct(spread.spread)}: {spread.high.venue} pays the most ({pct(spread.high.funding)}), {spread.low.venue} the least ({pct(spread.low.funding)}). A wide spread is a positioning difference, not a trade signal.</p>}
