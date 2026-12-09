@@ -43,6 +43,7 @@ export function ChartCanvas(p: Props) {
   const { candles: allCandles, chartType, ind, theme, interval, symbol, compare, reachedStart, loadingOlder, onNeedOlder } = p;
   const [replayT, setReplayT] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const candles = useMemo(() => {
     if (replayT === null) return allCandles;
     let lo = 0, hi = allCandles.length;
@@ -576,7 +577,18 @@ export function ChartCanvas(p: Props) {
       g.fillStyle = col.a; const lab = fmtFull(S[i].time), tw = g.measureText(lab).width + 12; g.fillRect(Math.max(0, Math.min(plotW - tw, x - tw / 2)), height - TIME_H + 1, tw, TIME_H - 2); g.fillStyle = "#000"; g.textAlign = "center"; g.fillText(lab, Math.max(tw / 2, Math.min(plotW - tw / 2, x)), height - TIME_H / 2);
     }
     if (!m && ext.current !== null) { const xi = Math.round(xOf(timeToIndex(times, ext.current, step))) + 0.5; if (xi >= 0 && xi <= plotW) { g.strokeStyle = col.mute; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xi, 0); g.lineTo(xi, height - TIME_H); g.stroke(); g.setLineDash([]); } }
-    if (replayT !== null) { g.fillStyle = col.a; g.fillRect(plotW - 78, 6, 72, 16); g.fillStyle = "#000"; g.textAlign = "center"; g.fillText("REPLAY", plotW - 42, 14); }
+    if (replayT !== null && candles.length) {
+      const last = candles[candles.length - 1];
+      const closed = vpData ? vpData.trades.filter((t) => t.outcome !== "open") : [];
+      const hits = closed.filter((t) => t.outcome === "t1").length;
+      const stamp = new Date(last.time * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const label = `REPLAY ${stamp}${vpData ? ` · ${closed.length} VP setups closed · ${hits} hit T1` : ""}`;
+      g.font = "10px monospace"; g.textAlign = "center";
+      const bwid = g.measureText(label).width + 16;
+      g.fillStyle = col.a; g.fillRect(plotW - bwid - 6, 6, bwid, 16);
+      g.fillStyle = "#000"; g.fillText(label, plotW - 6 - bwid / 2, 17);
+      g.textAlign = "left";
+    }
     const k = S[li];
     if (k) {
       const chg = k.open ? ((k.close / k.open - 1) * 100) : 0;
@@ -739,8 +751,8 @@ export function ChartCanvas(p: Props) {
   });
   const startReplay = () => { const v = view.current, n = allCandles.length; const idx = Math.max(10, Math.min(n - 2, Math.round(v.right - 30))); setReplayT(allCandles[idx].time); v.right = idx + 6; setPlaying(false); request(); };
   const stopReplay = () => { setReplayT(null); setPlaying(false); view.current.right = allCandles.length + 5; request(); };
-  useEffect(() => { if (!playing) return; const t = setInterval(() => stepReplay(1), 500); return () => clearInterval(t); // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, allCandles]);
+  useEffect(() => { if (!playing) return; const t = setInterval(() => stepReplay(1), Math.round(600 / speed)); return () => clearInterval(t); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, allCandles, speed]);
   const snapshot = () => { const c = cv.current; if (!c) return; const a = document.createElement("a"); a.download = `krypto-shesha-${symbol}-${interval}.png`; a.href = c.toDataURL("image/png"); a.click(); };
   const zoom = (f: number) => { const v = view.current; v.spacing = Math.max(MIN_SP, Math.min(MAX_SP, v.spacing * f)); clampView(); request(); };
   const latest = () => { const v = view.current; v.right = model.series.length - 1 + 6; request(); };
@@ -790,7 +802,9 @@ export function ChartCanvas(p: Props) {
         <button onClick={latest} title="Jump to latest (End)">Latest</button>
         <span className="dim small">|</span>
         {replayT === null ? <button onClick={startReplay} title="Replay history bar by bar">Replay</button> : (<>
-          <button onClick={() => stepReplay(-1)} title="Step back">{"<"}</button><button className={playing ? "active" : ""} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button><button onClick={() => stepReplay(1)} title="Step forward">{">"}</button><button onClick={stopReplay}>Exit replay</button></>)}
+          <button onClick={() => stepReplay(-1)} title="Step back">{"<"}</button><button className={playing ? "active" : ""} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button><button onClick={() => stepReplay(1)} title="Step forward">{">"}</button>
+          <select aria-label="Replay speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Bars per second">{[[0.5, "0.5x"], [1, "1x"], [2, "2x"], [4, "4x"]].map(([v, l]) => <option key={String(v)} value={v as number}>{l as string}</option>)}</select>
+          <button onClick={stopReplay}>Exit replay</button></>)}
         <button onClick={snapshot} title="Download the chart as a PNG">Snapshot</button>
         <details className="params"><summary title="Keyboard shortcuts and mouse controls">Keys</summary><span className="paramrow small" style={{ maxWidth: 560, lineHeight: 1.5 }}>
           Click the chart first so it has focus. Tools: T trend, H h-line, V v-line, Y ray, A arrow, C channel, P pitchfork, F fib, E fib ext, B box, O ellipse, R range, X text, M measure, W anchored VWAP, G long, S short, I volume profile range (alert line: use its toolbar button). Edit: Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Del delete, Esc cancel. View: + and - zoom, arrows pan, Home and End jump, L toggles log scale. Mouse: drag pans, wheel zooms, Shift+wheel scrolls, drag the price axis to scale. Touch: drag pans, pinch zooms. Drag a drawing to move it, drag its handles to reshape it.
@@ -836,4 +850,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-      }
+                                                                                            }
