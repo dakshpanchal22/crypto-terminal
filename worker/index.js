@@ -833,14 +833,17 @@ async function runFutSweep(sweep) {
     }
   } catch (e) { sweep.failed += 1; sweep.errors.push('marks: ' + futErr(e)); }
 
-  for (const coin of FUT_COINS) {
-    await futSleep(FUT_CALL_GAP_MS);
-    try {
-      const t = await futGet('https://www.okx.com/api/v5/market/ticker?instId=' + coin + '-USDT', b);
-      coins[coin].spot = numOrNull(t && t.data && t.data[0] && t.data[0].last);
-      if (coins[coin].spot) coins[coin].spotSource = 'OKX spot';
-    } catch (e) { sweep.failed += 1; sweep.errors.push(coin + ' spot: ' + futErr(e)); }
-  }
+  try {
+    // One call carries every USDT index price, so the six spot prices cost a single request rather than six.
+    const j = await futGet('https://www.okx.com/api/v5/market/index-tickers?quoteCcy=USDT', b, 8000);
+    for (const row of (j && j.data) || []) {
+      const m = /^([A-Z0-9]+)-USDT$/.exec(row.instId || '');
+      if (m && FUT_COINS.includes(m[1])) {
+        coins[m[1]].spot = numOrNull(row.idxPx);
+        if (coins[m[1]].spot) coins[m[1]].spotSource = 'OKX index';
+      }
+    }
+  } catch (e) { sweep.failed += 1; sweep.errors.push('spot: ' + futErr(e)); }
 
   for (const coin of FUT_COINS) {
     await futSleep(FUT_CALL_GAP_MS);
@@ -885,10 +888,15 @@ async function runFutSweep(sweep) {
   return sweep;
 }
 
-/** A sweep is clean when every call it made came back. A venue that publishes nothing for one coin is not a
- *  failure, so a gap in the data never turns into a refresh every twenty seconds. */
+/** A sweep is clean when every coin carries funding, open interest history, the long/short split, a mark and a
+ *  spot price. A call that a retry rescued does not shorten the cache; a coin that really came back empty does,
+ *  so the next sweep fills it instead of the gap sitting there for two minutes. */
 function futSweepClean(sweep) {
-  return sweep.failed === 0;
+  return FUT_COINS.every((c) => {
+    const s = sweep.coins[c];
+    const o = s.okx;
+    return !!(s.spot && o.mark && o.funding && o.oi && o.oi.shiftPct != null && o.longShort);
+  });
 }
 
 let futSweepState = null;
