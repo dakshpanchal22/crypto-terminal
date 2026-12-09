@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshness, hhmmss, num0, num2, price, pctOf } from "./format";
+import { freshness, hhmmss, num0, num2, price, pctOf, baseOf } from "./format";
 
 describe("panel freshness", () => {
   it("says nothing was read yet rather than showing a fake time", () => {
@@ -47,5 +47,13 @@ describe("pctOf", () => {
     expect(pctOf(-3.2, 1)).toBe("-3.2%");
     expect(pctOf(null)).toBe("-");
     expect(pctOf(NaN)).toBe("-");
+  });
+});
+
+describe("baseOf", () => {
+  it("strips the quote asset from the pairs this site trades", () => {
+    expect(baseOf("BTCUSDT")).toBe("BTC");
+    expect(baseOf("ETHUSDT")).toBe("ETH");
+    expect(baseOf("BTC")).toBe("BTC");
   });
 });
