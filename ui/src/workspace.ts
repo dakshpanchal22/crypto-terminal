@@ -1,9 +1,9 @@
 // Saved workspaces, watchlists, panel visibility and theme. Stored only in this browser (localStorage).
 import { CHART_TYPES, isPair, type ChartType } from "./chartTools";
 
-export type Indicators = { ema20: boolean; ema50: boolean; sma200: boolean; bb: boolean; vwap: boolean; volume: boolean; rsi: boolean; macd: boolean };
-export const DEFAULT_IND: Indicators = { ema20: true, ema50: true, sma200: false, bb: true, vwap: false, volume: true, rsi: false, macd: false };
-export const IND_LABELS: Record<keyof Indicators, string> = { ema20: "EMA20", ema50: "EMA50", sma200: "SMA200", bb: "Bollinger", vwap: "VWAP", volume: "Volume", rsi: "RSI", macd: "MACD" };
+export type Indicators = { ema20: boolean; ema50: boolean; sma200: boolean; bb: boolean; vwap: boolean; vprofile: boolean; volume: boolean; rsi: boolean; macd: boolean };
+export const DEFAULT_IND: Indicators = { ema20: true, ema50: true, sma200: false, bb: true, vwap: false, vprofile: false, volume: true, rsi: false, macd: false };
+export const IND_LABELS: Record<keyof Indicators, string> = { ema20: "EMA20", ema50: "EMA50", sma200: "SMA200", bb: "Bollinger", vwap: "VWAP", vprofile: "Vol profile", volume: "Volume", rsi: "RSI", macd: "MACD" };
 
 export const PANELS = ["watchlist", "signal", "alerts", "paper", "orderbook", "trades", "derivatives", "liquidations", "spot", "news", "screener", "risk"] as const;
 export type PanelId = (typeof PANELS)[number];
@@ -11,7 +11,7 @@ export type PanelState = Record<PanelId, boolean>;
 export const DEFAULT_PANELS: PanelState = { watchlist: true, signal: true, alerts: true, paper: false, orderbook: true, trades: true, derivatives: true, liquidations: true, spot: true, news: true, screener: true, risk: true };
 
 export type Workspace = { name: string; symbol: string; interval: string; chartType: ChartType; ind: Indicators; compare: string | null; panels: PanelState };
-export const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
+export const INTERVALS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M"];
 
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 export function sanitizeInd(v: unknown): Indicators {
