@@ -274,7 +274,11 @@ export function ChartCanvas(p: Props) {
         for (const row of [["POC", st.poc, col.a], ["VAH", st.vah, "#5aa9ff"], ["VAL", st.val, "#5aa9ff"]] as [string, number, string][]) {
           const y = sc.y(row[1]); if (y < mainTop || y > mainBot) continue;
           g.strokeStyle = row[2]; g.setLineDash(row[0] === "POC" ? [] : [4, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(plotW - pw - 4, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]);
-          g.fillStyle = row[2]; g.fillText(`${row[0]} ${fmtPrice(row[1])}`, plotW - pw - 6, y - 3);
+          // A chip behind the level label so it stays readable where it crosses a line or another label.
+          const lab = `${row[0]} ${fmtPrice(row[1])}`;
+          const lw = g.measureText(lab).width;
+          g.fillStyle = col.bg + "cc"; g.fillRect(plotW - pw - 10 - lw, y - 13, lw + 6, 13);
+          g.fillStyle = row[2]; g.fillText(lab, plotW - pw - 6, y - 3);
         }
         g.textAlign = "left"; g.fillStyle = col.text;
         g.fillText(tp ? `profile: measured from ${tp.prints.toLocaleString()} prints` : "profile: candle model (tape has not covered this window)", 4, mainTop + 11);
@@ -288,13 +292,16 @@ export function ChartCanvas(p: Props) {
       for (let i = Math.max(0, lo); i <= hi; i++) { const v = m.get(S[i].time); if (v !== undefined) pts.push({ i, v }); }
       if (pts.length > 1) {
         const vals = pts.map((q) => q.v), vmin = Math.min(...vals), vmax = Math.max(...vals), span = vmax - vmin || 1;
-        const band = MAIN_H * 0.2, yOf = (v: number) => mainBot - 4 - ((v - vmin) / span) * (band - 10);
-        g.fillStyle = col.bg + "dd"; g.fillRect(0, mainBot - band, plotW, band);
+        // The delta band sits above the volume strip instead of on top of it, so turning delta on never hides volume bars.
+        const volH = ind.volume && !model.cmp ? MAIN_H * 0.16 : 0;
+        const band = MAIN_H * 0.2, bandBot = mainBot - volH, bandTop = bandBot - band;
+        const yOf = (v: number) => bandBot - 4 - ((v - vmin) / span) * (band - 10);
+        g.fillStyle = col.bg + "77"; g.fillRect(0, bandTop, plotW, band);
         if (vmin <= 0 && vmax >= 0) { const y0 = yOf(0); g.strokeStyle = col.mute; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(0, y0); g.lineTo(plotW, y0); g.stroke(); g.setLineDash([]); }
         g.strokeStyle = "#19e3c8"; g.lineWidth = 1.5; g.beginPath(); pts.forEach((q, j) => { const x = xOf(q.i), y = yOf(q.v); if (j) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); g.lineWidth = 1;
         const lastV = pts[pts.length - 1].v;
         g.font = "10px monospace"; g.textAlign = "left"; g.fillStyle = "#19e3c8";
-        g.fillText(`cum delta ${lastV >= 0 ? "+" : ""}${lastV.toFixed(2)} from ${cd.length} bars of real tape`, 4, mainBot - band + 11);
+        g.fillText(`cum delta ${lastV >= 0 ? "+" : ""}${lastV.toFixed(2)} from ${cd.length} bars of real tape`, 4, bandTop + 11);
       }
     }
     // big prints as bubbles
@@ -857,4 +864,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+                    }
