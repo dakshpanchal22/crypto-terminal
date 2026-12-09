@@ -12,7 +12,7 @@ import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SEC
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, sessionLevels, candlePatterns, stochastic, supertrend } from "./indicators2";
-import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
+import { DRAW_COLORS, POINTS, crossedLine, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
 type Props = {
@@ -60,6 +60,25 @@ export function ChartCanvas(p: Props) {
   const [tool, setTool] = useState<Tool>(null);
   const [log, setLog] = useState(() => { try { return localStorage.getItem(LOG_KEY) === "1"; } catch { return false; } });
   const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(symbol));
+  const [firedMsgs, setFiredMsgs] = useState<string[]>([]);
+  const prevPt = useRef<Pt | null>(null), drawingsRef = useRef<Drawing[]>([]);
+  drawingsRef.current = drawings;
+  useEffect(() => { // alerts on drawings: fire once when the last price crosses a line that has alerts on
+    const lastK = allCandles[allCandles.length - 1]; if (!lastK) return;
+    const cur: Pt = { t: lastK.time, p: lastK.close }, prev = prevPt.current; prevPt.current = cur;
+    if (!prev || (prev.t === cur.t && prev.p === cur.p)) return;
+    let fired: Record<string, number> = {}; try { fired = JSON.parse(localStorage.getItem("ks.draw.fired.v1") ?? "{}") ?? {}; } catch { /* none */ }
+    const msgs: string[] = [];
+    for (const d of drawingsRef.current) {
+      if (!(d.al || d.kind === "alert") || fired[d.id] || !crossedLine(d, prev, cur)) continue;
+      fired[d.id] = Date.now(); msgs.push(`${symbol} ${interval}: price crossed your ${d.kind === "alert" ? "alert line" : d.kind === "hline" ? "horizontal line" : d.kind + " line"} (last ${fmtPrice(cur.p)})`);
+    }
+    if (msgs.length) {
+      try { localStorage.setItem("ks.draw.fired.v1", JSON.stringify(fired)); } catch { /* blocked */ }
+      setFiredMsgs((m) => [...msgs, ...m].slice(0, 3));
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") msgs.forEach((b) => new Notification("Krypto Shesha alert", { body: b }));
+    }
+  }, [allCandles, symbol, interval]);
   const prm = useParams();
   const [tbOpen, setTbOpen] = useState(false);
   const [narrow, setNarrow] = useState(typeof window !== "undefined" && window.innerWidth < 700);
@@ -599,7 +618,8 @@ export function ChartCanvas(p: Props) {
         {selected && (() => { const sd = drawings.find((d) => d.id === selected); if (!sd) return null; const upd = (patch: Partial<Drawing>) => { pushHist(); const next = drawings.map((d) => (d.id === selected ? { ...d, ...patch } : d)); setDrawings(next); saveDrawings(symbol, next); request(); };
           return (<span className="drawstyle">{DRAW_COLORS.map((c) => <button key={c} title={`Colour ${c}`} aria-label={`Colour ${c}`} onClick={() => upd({ color: c })} style={{ width: 18, height: 18, padding: 0, background: c, border: sd.color === c ? "2px solid #fff" : "1px solid #555" }} />)}
             <select aria-label="Line width" value={sd.w ?? 1.5} onChange={(e) => upd({ w: Number(e.target.value) })}>{[1, 1.5, 2, 3, 4].map((w) => <option key={w} value={w}>{w}px</option>)}</select>
-            <label className="small"><input type="checkbox" checked={!!sd.dash} onChange={(e) => upd({ dash: e.target.checked })} /> dashed</label></span>); })()}
+            <label className="small"><input type="checkbox" checked={!!sd.dash} onChange={(e) => upd({ dash: e.target.checked })} /> dashed</label>
+            {(sd.kind === "hline" || sd.kind === "trend" || sd.kind === "ray") && <label className="small" title="Notify once when price crosses this line (browser notification if allowed, plus a banner here). Toggle off and on to re-arm."><input type="checkbox" checked={!!sd.al} onChange={(e) => { try { const f = JSON.parse(localStorage.getItem("ks.draw.fired.v1") ?? "{}"); delete f[sd.id]; localStorage.setItem("ks.draw.fired.v1", JSON.stringify(f)); } catch { /* none */ } upd({ al: e.target.checked }); }} /> alert on cross</label>}</span>); })()}
         <label className="small" title="Draws the EMA20 of a higher timeframe on this chart, built from the loaded candles (last completed bar only, no look-ahead)">HTF EMA20 <select aria-label="Higher timeframe EMA" value={mtf} onChange={(e) => setMtf(e.target.value)}><option value="">off</option>{["5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "1w"].filter((i) => (INTERVAL_SECONDS[i] ?? 0) > (INTERVAL_SECONDS[interval] ?? 0)).map((i) => <option key={i} value={i}>{i}</option>)}</select></label>
         <details className="params"><summary title="Indicator periods">Periods</summary><span className="paramrow">
           {([["emaA", "EMA A"], ["emaB", "EMA B"], ["sma", "SMA"], ["rsi", "RSI"], ["bbN", "BB n"], ["bbK", "BB k"], ["stN", "ST n"], ["stK", "ST k"], ["macdF", "MACD fast"], ["macdS", "MACD slow"], ["macdG", "MACD sig"], ["atrN", "ATR"], ["stochN", "Stoch"], ["adxN", "ADX"], ["cciN", "CCI"], ["wrN", "%R"], ["mfiN", "MFI"], ["rocN", "ROC"], ["cmfN", "CMF"], ["donN", "Donchian"], ["kcN", "Keltner n"], ["kcM", "Keltner k"], ["pnfK", "P&F box (xATR)"], ["pnfR", "P&F reversal"], ["kagiK", "Kagi rev (xATR)"]] as const).map(([k, lab]) => <label key={k} className="small">{lab} <input type="number" aria-label={lab} value={prm[k]} step={k === "bbK" || k === "stK" || k === "kcM" ? 0.5 : k === "pnfK" || k === "kagiK" ? 0.1 : 1} style={{ width: 54 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setParams({ [k]: v }); }} /></label>)}
@@ -624,6 +644,7 @@ export function ChartCanvas(p: Props) {
         <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : chartType === "kagi" ? "lines" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {p.compareSymbol} (teal) as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
+      {firedMsgs.length > 0 && <div className="warn small" role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><b>ALERT</b><span>{firedMsgs.join(" | ")}</span><button onClick={() => setFiredMsgs([])}>Dismiss</button></div>}
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
         onPointerLeave={() => { mouse.current = null; if (p.syncId) syncBus.dispatchEvent(new CustomEvent<SyncMsg>("sync", { detail: { src: me.current, group: p.syncId, t: null } })); request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
       <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, Y ray, A arrow, H h-line, C channel, P pitchfork, F fib, E fib ext, B box, R range, X text, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Esc cancel. Drawings are saved in this browser only.</div>
@@ -650,4 +671,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-    }
+                       }
