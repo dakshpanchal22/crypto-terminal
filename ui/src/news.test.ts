@@ -71,6 +71,10 @@ describe("summary cleanup", () => {
     expect(cleanSummary(summary, title)).toBe("The vote was 12-0.");
     // a summary that merely shares a few words with the headline is left alone
     expect(cleanSummary("Bitcoin fell 3% after the decision.", title)).toBe("Bitcoin fell 3% after the decision.");
+    // the outlet name in front of the repeated headline is part of the repeat, not the story
+    expect(cleanSummary(`Bitcoin Magazine ${summary}`, title)).toBe("The vote was 12-0.");
+    // a description that is nothing but the headline leaves nothing to show
+    expect(cleanSummary(title, title)).toBe("");
   });
 });
 
