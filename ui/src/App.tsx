@@ -16,7 +16,7 @@ import { AssistantPanel } from "./AssistantPanel";
 import { buildContext } from "./assistant";
 import { useCandleHistory } from "./useCandleHistory";
 import { ALL_INTERVALS } from "./chart/math";
-import { DerivativesPanel } from "./DerivativesPanel";
+import { FundingOiPanel } from "./FundingOiPanel";
 import { OrderBook, SignalPanel, TradesTape } from "./Panels";
 import { evaluate } from "./signals";
 import { Candle } from "./types";
@@ -161,7 +161,7 @@ export default function App() {
         <div className="col-right">
           {panels.orderbook && <OrderBook depth={live.depth} />}
           {panels.trades && <TradesTape trades={live.trades} />}
-          {panels.derivatives && <DerivativesPanel symbol={symbol} />}
+          {panels.derivatives && <FundingOiPanel symbol={symbol} />}
           {panels.liquidations && <LiquidationsPanel symbol={symbol} />}
           {panels.spot && <SpotPanel symbol={symbol} />}
           {panels.news && <NewsPanel symbol={symbol} />}
