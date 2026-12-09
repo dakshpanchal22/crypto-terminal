@@ -35,6 +35,51 @@ export interface AlertEvent {
   time: number; // ms since 1970
 }
 
+/** Which live feed a rule depends on. Without it the rule cannot be judged at all. */
+export type FeedKey = "price" | "funding" | "openInterest" | "signal";
+
+export function ruleFeed(r: AlertRule): FeedKey {
+  switch (r.type) {
+    case "price_above":
+    case "price_below":
+    case "move_24h_above":
+      return "price";
+    case "funding_above":
+    case "funding_below":
+    case "funding_flip":
+      return "funding";
+    case "oi_above":
+    case "oi_below":
+      return "openInterest";
+    case "signal_is":
+      return "signal";
+  }
+}
+
+/**
+ * Why this rule cannot be judged right now, or null when it can.
+ *
+ * Missing data is not the same as "condition not met". A rule whose feed is
+ * down is unchecked, and silence from an unchecked rule must never be read as
+ * "the condition did not happen", so the panel says so on the rule itself.
+ */
+export function feedProblem(r: AlertRule, ctx: AlertContext): string | null {
+  switch (ruleFeed(r)) {
+    case "price":
+      if (ctx.price === null) return "the price feed did not answer";
+      if (r.type === "move_24h_above" && ctx.change24hPct === null) return "the 24h change is not available yet";
+      return null;
+    case "funding":
+      if (ctx.fundingRate === null) return "the funding feed did not answer";
+      if (r.type === "funding_flip" && ctx.fundingPrev === null) return "only one funding reading so far";
+      return null;
+    case "openInterest":
+      return ctx.openInterestUsd === null ? "the open interest feed did not answer" : null;
+    case "signal":
+      return ctx.verdict === null ? "the signal is not available yet" : null;
+  }
+}
+
 /** The plain-English condition, used both in the list and in the message. */
 export function describeRule(r: AlertRule): string {
   switch (r.type) {
@@ -77,6 +122,10 @@ export function evaluateRules(rules: AlertRule[], ctx: AlertContext, now: number
   const events: AlertEvent[] = [];
   const updated = rules.map((r) => {
     if (r.enabled === false) return r; // switched off: kept, never checked
+    // No feed means the rule was not checked. Leave it exactly as it was: an
+    // unchecked rule must not re-arm (that would fire a second time when the
+    // feed returns) and must not look like a rule that was checked and quiet.
+    if (feedProblem(r, ctx) !== null) return r;
     const met = conditionMet(r, ctx);
     if (met && r.armed) {
       const where = r.type === "oi_above" || r.type === "oi_below" ? ` (${ctx.oiVenue ?? "venue"} open interest)` : "";
