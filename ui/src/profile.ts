@@ -80,7 +80,7 @@ export function profileSections(c: SectionCtx): Section[] {
     S(10, "Token contract", have(!!p && p.platforms.length > 0), "CoinGecko", p && p.platforms.length ? "Addresses only. Permissions, proxy and mint checks are not built." : "No contract address (native coin or unknown)."),
     S(11, "Network information", have(!!p && p.platforms.length > 0, false), "CoinGecko", "Network ids only."),
     S(12, "Historical events", "unavailable", "none", "Not built."),
-    S(13, "News", c.newsCount == null ? "unavailable" : c.newsCount > 0 ? "available" : "partial", "CoinDesk, Cointelegraph, Decrypt via rss2json", c.newsCount == null ? "Feeds could not be loaded." : c.newsCount > 0 ? `${c.newsCount} recent headlines mention this asset by name or ticker. Headlines only, no sentiment.` : "No recent headlines mention this asset."),
+    S(13, "News", c.newsCount == null ? "unavailable" : c.newsCount > 0 ? "available" : "partial", "seven public RSS desks, read by the Krypto Shesha Worker", c.newsCount == null ? "Feeds could not be loaded." : c.newsCount > 0 ? `${c.newsCount} recent headlines mention this asset by name or ticker. Headlines only, no sentiment.` : "No recent headlines mention this asset."),
     S(14, "Protocol relationships", "unavailable", "none", "Not built."),
     S(15, "Data quality", "partial", "Krypto Shesha", "Shows fetch time and source. No cross-source reconciliation yet."),
     S(16, "Source attribution", "available", "Krypto Shesha", "Listed below."),
