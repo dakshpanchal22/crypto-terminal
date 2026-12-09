@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assetFilters, clusterStories, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens } from "./newsDesk";
+import { assetFilters, clusterStories, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
 import type { NewsItem } from "./news";
 
 const item = (id: string, source: string, title: string, published: number, assets: string[] = [], summary = ""): NewsItem =>
@@ -71,6 +71,20 @@ describe("impact", () => {
     const { score, basis } = impactOf(c, now);
     expect(score).toBeLessThan(15);
     expect(basis).toEqual([]);
+  });
+});
+
+describe("impact keywords", () => {
+  it("matches whole words and explicit stems, so seconds is not a regulatory hit", () => {
+    expect(wordMatch("crack a key in 21 seconds", "sec")).toBe(false);
+    expect(wordMatch("the sec charged the firm", "sec")).toBe(true);
+    expect(wordMatch("new regulatory guidance", "regulat*")).toBe(true);
+    expect(wordMatch("bankruptcy filing", "bankrupt*")).toBe(true);
+  });
+  it("does not put a regulatory basis on a quantum computing story", () => {
+    const c = { items: [item("a", "News.Bitcoin.com", "Google researchers say quantum computers could crack bitcoin keys in 21 seconds", mins(120), ["BTC"], "adding urgency to efforts to safeguard networks")], assets: ["BTC"], entities: [], first: mins(120), last: mins(120) };
+    const { basis } = impactOf(c, now);
+    expect(basis).not.toContain("regulatory");
   });
 });
 
