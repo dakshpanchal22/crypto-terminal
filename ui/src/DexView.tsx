@@ -31,7 +31,7 @@ export function DexView() {
           </select>
         </div>
         {err && <div className="warn">Unavailable: {err}</div>}
-        {!pools && !err && <div className="dim">Loading...</div>}
+        {!pools && !err && <div className="dim">reading GeckoTerminal pools...</div>}
         {pools && pools.length === 0 && <div className="dim">No pools returned.</div>}
         {pools && pools.length > 0 && <table><thead><tr><th>Pool</th><th>Network</th><th>DEX</th><th>Liquidity</th><th>24h volume</th><th>24h</th><th>Age</th><th>Flags</th></tr></thead><tbody>
           {pools.map((p) => { const fl = poolFlags(p); return (
