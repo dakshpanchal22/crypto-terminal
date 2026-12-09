@@ -6,6 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { Depth, ENGINE_WS, Ticker, Trade } from "./types";
 import { HOSTED, HOSTED_SYMBOLS, streamUrl } from "./hosted";
 
+/** How many recent prints to keep per pair: enough for the chart footprint to cover a few bars. */
+const TAPE_MAX = 8000;
+
 export interface EngineData {
   connected: boolean;
   tickers: Record<string, Ticker>;
@@ -50,7 +53,7 @@ export function useEngine(symbol: string): EngineData {
             const d = msg.data;
             const list = trades.current[sym] ?? (trades.current[sym] = []);
             list.unshift({ id: d.t, price: Number(d.p), qty: Number(d.q), time: d.T, isSell: d.m });
-            if (list.length > 50) list.length = 50;
+            if (list.length > TAPE_MAX) list.length = TAPE_MAX; // the chart footprint reads this tape, so keep minutes of prints; the panel still shows the last 20
           }
         } catch {
           /* ignore a malformed message */
