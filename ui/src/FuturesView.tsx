@@ -1,0 +1,141 @@
+// F9 Futures: funding, annualised funding, next settlement, open interest and basis across the majors,
+// plus the measured liquidation ladder and the forced-liquidation cascade read. Research only, no orders.
+import { useEffect, useMemo, useState } from "react";
+import { annualise, basis, fetchFutures, untilFunding, ladder, FUT_MAJORS, type FutRow } from "./futures";
+import { cascade, cascadeTone, fetchLiquidationsMany, formatUsd, type Liq } from "./liquidations";
+
+const REFRESH_MS = 60_000;
+
+const fmtOi = (v: number | null, unit: "coin" | "USD" | null) => {
+  if (v === null || !Number.isFinite(v)) return "-";
+  if (unit === "USD") return formatUsd(v);
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + "K";
+  return v.toFixed(2);
+};
+const pct = (v: number | null, digits = 3) => (v === null || !Number.isFinite(v) ? "-" : `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`);
+
+export function FuturesView() {
+  const [rows, setRows] = useState<FutRow[] | null>(null);
+  const [liqs, setLiqs] = useState<Liq[] | null>(null);
+  const [liqErrors, setLiqErrors] = useState<string[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [coin, setCoin] = useState("BTC");
+  const [seen, setSeen] = useState(0);
+  const [proxied, setProxied] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let dead = false;
+    const load = () => {
+      fetchFutures(FUT_MAJORS).then((r) => { if (!dead) { setRows(r.rows); setProxied(r.proxied); setSeen(Date.now()); setErr(null); } }).catch((e) => { if (!dead) setErr(String(e.message ?? e)); });
+      fetchLiquidationsMany(FUT_MAJORS.map((c) => c + "USDT")).then((r) => { if (!dead) { setLiqs(r.liqs); setLiqErrors(r.errors); } }).catch(() => {});
+    };
+    load();
+    const t = setInterval(load, REFRESH_MS);
+    return () => { dead = true; clearInterval(t); };
+  }, []);
+
+  const cas = useMemo(() => (liqs ? cascade(liqs, Date.now()) : null), [liqs]);
+  const spotForCoin = rows?.find((r) => r.coin === coin)?.spot ?? null;
+  const lad = useMemo(() => {
+    if (!liqs) return [];
+    const since = Date.now() - 6 * 3600_000;
+    return ladder(liqs.filter((l) => l.symbol === coin + "USDT" && l.time >= since), spotForCoin, 14, 6);
+  }, [liqs, coin, spotForCoin]);
+  const ladMax = Math.max(1, ...lad.map((b) => b.usd));
+
+  return (
+    <div className="panel" style={{ display: "grid", gap: 10 }}>
+      <div>
+        <b>F9 FUTURES</b> <span className="dim small">perpetual funding, open interest and basis. Research only, no orders, no advice.</span>
+      </div>
+
+      {cas && (
+        <div className="small">
+          <b className={cas.verdict === "forced" ? "down" : undefined}>Cascade:</b> <span className={cas.verdict === "forced" ? "down" : "dim"}>{cascadeTone(cas)}</span>
+          <div className="dim">
+            Measured from {liqs?.length ?? 0} liquidation events across {FUT_MAJORS.length} pairs (OKX + Gate, polled once a minute).
+            {cas.ratio === null ? "" : ` Trailing pace ${formatUsd(cas.baselinePerMin)}/min.`}
+            {liqErrors.length ? ` Unavailable: ${liqErrors.join(", ")}.` : ""}
+          </div>
+        </div>
+      )}
+
+      {err && <div className="warn">Futures data failed: {err}</div>}
+      {!rows && !err && <p className="dim">Loading funding and open interest from the venues...</p>}
+
+      {rows && (
+        <div style={{ overflowX: "auto" }}>
+          <table className="small" style={{ borderCollapse: "collapse", minWidth: 860 }}>
+            <thead>
+              <tr className="dim">
+                <th style={{ textAlign: "left", padding: "2px 8px" }}>Pair</th>
+                <th style={{ textAlign: "left", padding: "2px 8px" }}>Venue</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>Funding</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>Per year</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>Next settlement</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>Open interest</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>OI change</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>Long accounts</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>Basis vs spot</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => r.venues.map((v, i) => {
+                const a = annualise(v.funding, v.intervalHours);
+                const b = basis(v.mark, r.spot);
+                return (
+                  <tr key={r.coin + v.venue}>
+                    <td style={{ padding: "2px 8px" }}>{i === 0 ? r.coin : ""}</td>
+                    <td style={{ padding: "2px 8px" }}>{v.venue}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.funding === null ? "dim" : v.funding >= 0 ? "up" : "down"}>{v.error ? <span className="dim" title={v.error}>unavailable</span> : pct(a.perIntervalPct)}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{pct(a.perYearPct, 1)}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.error ? "-" : untilFunding(v.nextFunding, seen || Date.now())}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }}>{fmtOi(v.oi, v.oiUnit)}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">no free history</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? "-" : `${(v.longShort * 100).toFixed(1)}%`}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={b === null ? "dim" : b >= 0 ? "up" : "down"}>{pct(b, 3)}</td>
+                  </tr>
+                );
+              }))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="small dim">
+        Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
+        Basis is the venue mark price against OKX spot. Open interest is shown in the unit the venue reports and is not converted.
+        Binance futures and Bybit refuse this network (restricted location and a country block), so their rows say unavailable rather than showing a guess.
+        Open-interest history and the long/short account split come from the venue statistics endpoints, which the browser is not allowed to call cross-origin;
+        {proxied === false ? " the futures proxy route is not live yet, so those two columns say no free history. Everything else on this page is measured directly." : " they are fetched through the Krypto Shesha proxy."}
+      </div>
+
+      <div>
+        <div className="toolbar">
+          <b className="small">Liquidation ladder</b>
+          {FUT_MAJORS.map((c) => <button key={c} className={c === coin ? "active" : ""} onClick={() => setCoin(c)}>{c}</button>)}
+        </div>
+        <div className="small dim">
+          Forced closes over the last 6 hours, bucketed by the price they happened at, within 6% of the current {coin} price.
+          This is a price ladder, not a leverage map: venues do not publish the leverage behind a liquidation, so nothing here is guessed.
+        </div>
+        {lad.length === 0 ? <p className="dim small">No liquidation events for {coin} in the last 6 hours, or no spot price to scale the ladder.</p> : (
+          <div style={{ display: "grid", gap: 2, marginTop: 6 }}>
+            {lad.slice().reverse().map((b) => (
+              <div key={b.price} className="small" style={{ display: "grid", gridTemplateColumns: "90px 1fr 120px", alignItems: "center", gap: 8 }}>
+                <span className="dim">{b.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>
+                <span style={{ display: "flex", height: 10, gap: 1 }}>
+                  <span className="down" style={{ width: `${(b.longUsd / ladMax) * 100}%`, background: "currentColor", opacity: 0.75 }} />
+                  <span className="up" style={{ width: `${(b.shortUsd / ladMax) * 100}%`, background: "currentColor", opacity: 0.75 }} />
+                </span>
+                <span className="dim" style={{ textAlign: "right" }}>{b.count ? `${formatUsd(b.usd)} (${b.count})` : "-"}</span>
+              </div>
+            ))}
+            <div className="small dim">Red is liquidated longs, green is liquidated shorts, bar length is notional in that price bucket.</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+                }
