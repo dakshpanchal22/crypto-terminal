@@ -85,6 +85,24 @@ export function atr(c: Candle[], n = 14): number {
 }
 
 /** Renko bricks from closes. A reversal needs a full extra brick. Volume goes on the first brick a candle makes. */
+/** Three-line break (or n-line break): a new line only when the close breaks the extreme of the last `n` lines, so small moves are filtered out. At most one line per source candle. */
+export function lineBreak(c: Candle[], n = 3): Candle[] {
+  if (c.length < 2) return [];
+  const out: Candle[] = [];
+  const push = (k: Candle, o: number, cl: number) => out.push({ time: k.time, open: o, close: cl, high: Math.max(o, cl), low: Math.min(o, cl), volume: k.volume });
+  push(c[1], c[0].close, c[1].close);
+  if (out[0].open === out[0].close) out.pop();
+  for (let i = 2; i < c.length; i++) {
+    const k = c[i], last = out[out.length - 1];
+    if (!last) { if (k.close !== c[0].close) push(k, c[0].close, k.close); continue; }
+    const up = last.close > last.open;
+    const recent = out.slice(-n);
+    const hi = Math.max(...recent.map((l) => l.high)), lo = Math.min(...recent.map((l) => l.low));
+    if (up) { if (k.close > last.close) push(k, last.close, k.close); else if (k.close < lo) push(k, last.open, k.close); }
+    else { if (k.close < last.close) push(k, last.close, k.close); else if (k.close > hi) push(k, last.open, k.close); }
+  }
+  return out;
+}
 export function renko(c: Candle[], brick: number): Candle[] {
   if (c.length === 0 || !(brick > 0)) return [];
   const out: Candle[] = [];
