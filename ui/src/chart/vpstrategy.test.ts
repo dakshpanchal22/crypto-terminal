@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backtest, findSetups, levelsFor, priorDayLevels, simulate, stats, DAY } from "./vpstrategy";
+import { backtest, findSetups, levelsFor, pendingTriggers, priorDayLevels, simulate, stats, DAY } from "./vpstrategy";
 import type { Candle } from "../types";
 
 const base = 20000 * DAY; // an exact UTC midnight
@@ -57,4 +57,20 @@ describe("stats", () => {
     expect(s.n).toBe(3); expect(s.wins).toBe(1); expect(s.winRate).toBeCloseTo(1 / 3); expect(s.avgR).toBeCloseTo(0); expect(s.profitFactor).toBeCloseTo(1); expect(s.maxDD).toBeCloseTo(2);
   });
   it("backtest on short input is empty, not an error", () => { const b = backtest([]); expect(b.trades).toEqual([]); expect(b.all.n).toBe(0); });
+});
+
+describe("pending triggers", () => {
+  const L = levelsFor(day1(), 0, 23, 20000)!;
+  it("lists the levels where each rule would fire, nearest first, with a stop and targets", () => {
+    const t = pendingTriggers(L, (L.poc + L.vah) / 2, 0.5, 10);
+    expect(t.length).toBeGreaterThan(2);
+    expect(t[0].trigger).toBeCloseTo(L.vah, 6); // the VAH edge is the closest level above price
+    expect(t[0].trigger).toBeCloseTo(L.vah, 6);
+    const short = t.find((x) => x.kind === "va-reject" && x.side === "short")!;
+    expect(short.trigger).toBeCloseTo(L.vah, 6); expect(short.stop).toBeGreaterThan(L.vah); expect(short.t1).toBeCloseTo(L.poc, 6); expect(short.t2).toBeCloseTo(L.val, 6);
+    for (const x of t) { expect(Math.abs(x.distPct)).toBeLessThanOrEqual(10); expect(x.rr1).toBeGreaterThan(0); }
+    const dist = t.map((x) => Math.abs(x.distPct)); expect([...dist].sort((a, b) => a - b)).toEqual(dist);
+  });
+  it("returns nothing without a usable ATR or price", () => { expect(pendingTriggers(L, 100, 0)).toEqual([]); expect(pendingTriggers(L, 0, 1)).toEqual([]); });
+  it("drops triggers further away than the distance limit", () => { expect(pendingTriggers(L, L.poc, 0.5, 0.001).length).toBe(0); });
 });
