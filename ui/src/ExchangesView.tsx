@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Fresh } from "./Fresh";
 import { cachedJson } from "./profile";
 import { exchangesUrl, parseExchanges, type Exchange } from "./exchanges";
 import { compare, deviations, fetchSpot, verdict, baseOf, type Quote } from "./spot";
@@ -11,11 +12,12 @@ export function ExchangesView() {
   const [input, setInput] = useState("BTCUSDT");
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
+  const [at, setAt] = useState<number | null>(null);
 
   useEffect(() => { cachedJson<unknown>(exchangesUrl, 600_000).then(({ data }) => setEx(parseExchanges(data))).catch((e) => setErr(String(e.message ?? e))); }, []);
   useEffect(() => {
     let dead = false; setQuotes(null);
-    const go = () => fetchSpot(pair).then((r) => { if (!dead) { setQuotes(r.quotes); setFailed(r.errors); } });
+    const go = () => fetchSpot(pair).then((r) => { if (!dead) { setQuotes(r.quotes); setFailed(r.errors); setAt(Date.now()); } });
     void go(); const t = setInterval(go, 10000);
     return () => { dead = true; clearInterval(t); };
   }, [pair]);
@@ -50,7 +52,8 @@ export function ExchangesView() {
         {ex && ex.length > 0 && <table><thead><tr><th>#</th><th>Exchange</th><th>Trust</th><th>24h volume (BTC)</th><th>Est.</th><th>Country</th></tr></thead><tbody>
           {ex.map((e) => <tr key={e.id}><td>{e.rank ?? ""}</td><td>{e.url ? <a href={e.url} target="_blank" rel="noreferrer noopener">{e.name}</a> : e.name}</td><td>{e.trust ?? "n/a"}/10</td><td>{e.volume24hBtc === null ? "n/a" : Math.round(e.volume24hBtc).toLocaleString()}</td><td>{e.year ?? ""}</td><td className="dim">{e.country}</td></tr>)}
         </tbody></table>}
-        <p className="small dim">Reported volume can be inflated by some venues. CoinGecko's trust score is one opinion, not an audit.</p>
+        <Fresh at={at} every="10 s" />
+              <p className="small dim">Reported volume can be inflated by some venues. CoinGecko's trust score is one opinion, not an audit.</p>
       </div>
     </div>
   );
