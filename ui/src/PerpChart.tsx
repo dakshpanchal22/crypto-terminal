@@ -1,0 +1,198 @@
+// The perp chart: the same engine the spot terminal uses, pointed at perpetual candles and the perp trade tape,
+// so footprint, volume profile, cumulative delta, big prints, event markers and replay all work on perps too.
+// Plus perp order book depth and a futures watchlist. Public free endpoints only, measured data only.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChartCanvas } from "./chart/ChartCanvas";
+import { mergeCandles } from "./chart/math";
+import { cumulativeDepth, sharePct } from "./orderflow";
+import { DEFAULT_IND } from "./workspace";
+import { useTheme } from "./theme";
+import type { Candle, Depth, Trade } from "./types";
+import { PERP_COINS, PERP_INTERVALS, fetchOlderPerpCandles, fetchPerpCandles, fetchPerpDepth, fetchPerpTickers, fetchPerpTrades, type PerpTicker } from "./perp";
+
+const fmt = (v: number | null, d = 2) => (v === null || !Number.isFinite(v) ? "-" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const usd = (v: number | null) => (v === null ? "-" : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}K`);
+
+export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) => void }) {
+  const theme = useTheme();
+  const [interval, setInterval] = useState("15m");
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [candleVenue, setCandleVenue] = useState("");
+  const [errors, setErrors] = useState<string[]>([]);
+  const [trades, setTrades] = useState<Trade[]>([]);
+  const [tradeNote, setTradeNote] = useState<string | null>(null);
+  const [depth, setDepth] = useState<Depth | null>(null);
+  const [depthVenue, setDepthVenue] = useState("");
+  const [depthErrors, setDepthErrors] = useState<string[]>([]);
+  const [tickers, setTickers] = useState<PerpTicker[]>([]);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [reachedStart, setReachedStart] = useState(false);
+  const [ind, setInd] = useState({ ...DEFAULT_IND, vprofile: true, delta: true, bigprints: true });
+  const first = useRef<number | null>(null);
+  const busy = useRef(false);
+
+  // Candles for the pair and timeframe, refreshed every 20 seconds the way the spot chart is.
+  useEffect(() => {
+    let dead = false;
+    setCandles([]); setErrors([]); setReachedStart(false); first.current = null; busy.current = false;
+    fetchPerpCandles(coin, interval, 300)
+      .then((r) => {
+        if (dead) return;
+        setCandles(r.candles); setCandleVenue(r.venue); setErrors(r.errors);
+        first.current = r.candles[0]?.time ?? null;
+      })
+      .catch((e) => !dead && setErrors([String(e.message ?? e)]));
+    const t = window.setInterval(() => {
+      fetchPerpCandles(coin, interval, 60)
+        .then((r) => { if (!dead && r.candles.length) setCandles((old) => (old.length ? mergeCandles(old, r.candles) : r.candles)); })
+        .catch(() => {});
+    }, 20_000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, [coin, interval]);
+
+  // Trade tape: the source of the measured footprint, delta and big prints.
+  useEffect(() => {
+    let dead = false;
+    const load = () => {
+      fetchPerpTrades(coin, 12).then((r) => {
+        if (dead) return;
+        setTrades(r.trades);
+        setTradeNote(r.errors.length ? `Tape: ${r.errors.join(", ")}` : r.trades.length ? null : "the venue returned no prints");
+      }).catch((e) => !dead && setTradeNote(String(e.message ?? e)));
+    };
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, [coin]);
+
+  // Book and watchlist.
+  useEffect(() => {
+    let dead = false;
+    const load = () => {
+      fetchPerpDepth(coin, 400).then((r) => {
+        if (dead) return;
+        setDepth(r.depth); setDepthVenue(r.venue); setDepthErrors(r.depth ? [] : r.errors);
+      }).catch(() => {});
+    };
+    load();
+    const t = window.setInterval(load, 5_000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, [coin]);
+
+  useEffect(() => {
+    let dead = false;
+    const load = () => fetchPerpTickers(PERP_COINS).then((r) => { if (!dead) setTickers(r); }).catch(() => {});
+    load();
+    const t = window.setInterval(load, 30_000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, []);
+
+  const loadOlder = useCallback(() => {
+    if (busy.current || first.current === null) return;
+    const before = first.current;
+    busy.current = true; setLoadingOlder(true);
+    fetchOlderPerpCandles(coin, interval, before, 100)
+      .then((older) => {
+        if (!older.length) { setReachedStart(true); return; }
+        setCandles((old) => { const m = mergeCandles(older, old); first.current = m[0]?.time ?? before; return m; });
+        if (older.length < 100) setReachedStart(true);
+      })
+      .catch(() => {})
+      .finally(() => { busy.current = false; setLoadingOlder(false); });
+  }, [coin, interval]);
+
+  const book = useMemo(() => cumulativeDepth(depth, 24), [depth]);
+  const self = tickers.find((t) => t.coin === coin) ?? null;
+  const toggle = (k: "vprofile" | "delta" | "bigprints" | "events") => setInd((x) => ({ ...x, [k]: !x[k] }));
+
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      <div className="toolbar" style={{ flexWrap: "wrap" }}>
+        <b className="small">Perp chart</b>
+        {PERP_INTERVALS.map((i) => <button key={i} className={i === interval ? "active" : ""} onClick={() => setInterval(i)}>{i}</button>)}
+        <span className="dim small">{coin}USDT perp, {candleVenue || "no venue"} candles, {trades.length} prints on the tape</span>
+      </div>
+
+      <div className="toolbar" style={{ flexWrap: "wrap" }}>
+        <span className="dim small">On chart:</span>
+        <button className={ind.vprofile ? "active" : ""} onClick={() => toggle("vprofile")}>volume profile</button>
+        <button className={ind.delta ? "active" : ""} onClick={() => toggle("delta")}>cumulative delta</button>
+        <button className={ind.bigprints ? "active" : ""} onClick={() => toggle("bigprints")}>big prints</button>
+        <button className={ind.events ? "active" : ""} onClick={() => toggle("events")}>events</button>
+      </div>
+
+      {errors.length > 0 && candles.length === 0 && <div className="warn small">No perp candles: {errors.join(", ")}</div>}
+
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 230px", gap: 10, alignItems: "start" }}>
+        <div style={{ minWidth: 0 }}>
+          {candles.length === 0 && !errors.length ? <p className="dim small">Loading perp candles...</p> : (
+            <ChartCanvas
+              candles={candles}
+              chartType="candles"
+              ind={ind}
+              theme={theme}
+              interval={interval}
+              symbol={`${coin}USDT`}
+              compare={null}
+              compareSymbol={null}
+              reachedStart={reachedStart}
+              loadingOlder={loadingOlder}
+              onNeedOlder={loadOlder}
+              trades={trades}
+              compact
+            />
+          )}
+          {tradeNote && <div className="dim small">{tradeNote}. The measured footprint and delta need the tape; without it the chart falls back to the model.</div>}
+        </div>
+
+        <div className="small" style={{ display: "grid", gap: 6 }}>
+          <div>
+            <b>Futures watchlist</b>
+            <div className="dim" style={{ fontSize: 11 }}>perp last and 24h change, OKX or Bitget</div>
+          </div>
+          {tickers.map((t) => (
+            <button key={t.coin} onClick={() => onCoin(t.coin)} className={t.coin === coin ? "active" : ""} style={{ display: "flex", justifyContent: "space-between", gap: 6, textAlign: "left" }}>
+              <span>{t.coin}</span>
+              <span className="dim">{fmt(t.last)}</span>
+              <span className={t.changePct === null ? "dim" : t.changePct >= 0 ? "up" : "down"}>{t.changePct === null ? "-" : `${t.changePct >= 0 ? "+" : ""}${t.changePct.toFixed(2)}%`}</span>
+            </button>
+          ))}
+          <div className="dim" style={{ fontSize: 11 }}>{self && self.volumeUsd !== null ? `24h turnover ${usd(self.volumeUsd)} on ${self.venue}` : "24h turnover not published for this pair"}</div>
+
+          <div style={{ borderTop: "1px solid #2a2a2a", paddingTop: 6 }}>
+            <b>Perp book</b> <span className="dim" style={{ fontSize: 11 }}>{depthVenue ? `${depthVenue}, top 24 levels` : "unavailable"}</span>
+            {depthErrors.length > 0 && !depth && <div className="dim" style={{ fontSize: 11 }}>{depthErrors.join(", ")}</div>}
+            {book.mid !== null && (
+              <div className="dim" style={{ fontSize: 11 }}>
+                mid {fmt(book.mid)} · bids {sharePct(book.bids.length ? book.bids[book.bids.length - 1].cum / book.maxCum : null)} of visible depth
+              </div>
+            )}
+            {depth && (
+              <div style={{ display: "grid", gap: 1, marginTop: 4 }}>
+                {book.asks.slice().reverse().slice(-12).map((l) => (
+                  <div key={`a${l.price}`} style={{ display: "grid", gridTemplateColumns: "62px 1fr", gap: 4 }}>
+                    <span className="down">{fmt(l.price)}</span>
+                    <span style={{ background: "linear-gradient(to left, rgba(220,60,60,0.35) " + Math.min(100, (l.qty / (book.maxCum || 1)) * 100) + "%, transparent 0)", height: 11 }} />
+                  </div>
+                ))}
+                <div className="dim" style={{ textAlign: "center" }}>mid {fmt(book.mid)}</div>
+                {book.bids.slice(0, 12).map((l) => (
+                  <div key={`b${l.price}`} style={{ display: "grid", gridTemplateColumns: "62px 1fr", gap: 4 }}>
+                    <span className="up">{fmt(l.price)}</span>
+                    <span style={{ background: "linear-gradient(to left, rgba(40,190,120,0.35) " + Math.min(100, (l.qty / (book.maxCum || 1)) * 100) + "%, transparent 0)", height: 11 }} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="dim small">
+        Perp candles and the trade tape come from OKX (Bitget as the fallback venue), measured, no smoothing. Footprint, volume profile,
+        cumulative delta and big prints are built from those prints the same way the spot chart builds them, so a bar the tape does not
+        reach is drawn from the model and labelled as such. Binance futures and Bybit refuse this network, so they are not offered.
+      </div>
+    </div>
+  );
+              }
