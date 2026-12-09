@@ -13,6 +13,21 @@ const STREAM = "wss://data-stream.binance.vision";
 export const INTERVAL_OK = new Set(["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M"]);
 const ENGINE_INTERVALS = new Set(["1m", "5m", "15m", "1h", "4h", "1d"]);
 
+/** Recent public trade prints for one pair, oldest first. Used to seed the chart footprint tape on load so
+ *  the bars already on screen have real prints instead of waiting for the page to watch the stream. Public
+ *  data only: no keys, no orders. An error returns an empty list and the chart falls back to its model. */
+export async function recentPrints(symbol: string, limit = 1000): Promise<{ id: number; price: number; qty: number; time: number; isSell: boolean }[]> {
+  try {
+    const r = await fetch(`${REST}/api/v3/aggTrades?symbol=${symbol}&limit=${limit}`);
+    if (!r.ok) return [];
+    const rows = (await r.json()) as { a: number; p: string; q: string; T: number; m: boolean }[];
+    if (!Array.isArray(rows)) return [];
+    return rows.map((x) => ({ id: x.a, price: Number(x.p), qty: Number(x.q), time: x.T, isSell: x.m }));
+  } catch {
+    return [];
+  }
+}
+
 /** Same streams the engine subscribes to: miniTicker + trade + top-20 book per symbol. */
 export function streamUrl(symbols: string[] = HOSTED_SYMBOLS, extra: string | null = null): string {
   const parts: string[] = [];
