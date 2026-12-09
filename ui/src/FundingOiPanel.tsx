@@ -1,13 +1,17 @@
 // Funding rate and open interest panel. Every number here is reported by an exchange; nothing is modelled.
 // Rows marked "live" are fetched from that exchange in your browser right now.
 // Rows marked "agg" come from CoinGecko's public derivatives list, which republishes several venues and can lag a few minutes.
+// The stored tables at the bottom are what Krypto Shesha's own collector saved every 5 minutes, which is the only reason there is a change-over-time figure here.
 
 import { useEffect, useState } from "react";
-import { annualizeFunding, countdown, fetchFundingOi, fundingSpread, type FundingVenue } from "./derivdata";
+import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
+import { HISTORY_API } from "./hosted";
 
 const pct = (x: number | null, d = 4) => (x === null || !Number.isFinite(x) ? "-" : (x * 100).toFixed(d) + "%");
 const num = (x: number | null, d = 0) => (x === null || !Number.isFinite(x) ? "-" : x.toLocaleString("en-US", { maximumFractionDigits: d }));
 const usd = (x: number | null) => (x === null || !Number.isFinite(x) ? "-" : x >= 1e9 ? `$${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `$${(x / 1e6).toFixed(1)}M` : `$${num(x)}`);
+const signedPct = (c: Change | null) => (c === null ? "-" : (c.pct >= 0 ? "+" : "") + c.pct.toFixed(2) + "%");
+const signedBp = (c: Change | null) => (c === null ? "-" : ((c.to - c.from) * 10000 >= 0 ? "+" : "") + ((c.to - c.from) * 10000).toFixed(2) + "bp");
 
 function Spark({ data }: { data: number[] }) {
   if (data.length < 2) return <span className="dim small">no history</span>;
@@ -22,15 +26,26 @@ function Spark({ data }: { data: number[] }) {
   );
 }
 
+const WINDOWS: Array<keyof { h1: 0; h4: 0; h24: 0 }> = ["h1", "h4", "h24"];
+const WINDOW_LABEL = { h1: "1h", h4: "4h", h24: "24h" };
+
 export function FundingOiPanel({ symbol }: { symbol: string }) {
   const base = symbol.replace(/(USDT|USDC|USD)$/i, "");
   const [rows, setRows] = useState<FundingVenue[]>([]);
   const [when, setWhen] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
+  const [stored, setStored] = useState<StoredDeriv | null>(null);
+  const [storedErr, setStoredErr] = useState<string | null>(null);
 
   useEffect(() => {
     let dead = false;
-    const load = () => fetchFundingOi(base).then((r) => { if (!dead) { setRows(r); setWhen(Date.now()); setBusy(false); } }).catch(() => { if (!dead) setBusy(false); });
+    const loadStored = () => fetchStoredDeriv(HISTORY_API, base)
+      .then((d) => { if (!dead) { setStored(d); setStoredErr(d.error); } })
+      .catch((e) => { if (!dead) setStoredErr(String((e as Error)?.message ?? e).slice(0, 80)); });
+    const load = () => {
+      fetchFundingOi(base).then((r) => { if (!dead) { setRows(r); setWhen(Date.now()); setBusy(false); } }).catch(() => { if (!dead) setBusy(false); });
+      loadStored();
+    };
     load();
     const t = setInterval(load, 60000);
     return () => { dead = true; clearInterval(t); };
@@ -39,6 +54,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   const spread = fundingSpread(rows);
   const totalOi = rows.reduce((a, r) => a + (r.oiUsd ?? 0), 0);
   const missing = rows.filter((r) => r.funding === null && r.oiUsd === null && r.oiCcy === null);
+  const storedVenues = stored?.venues ?? [];
 
   return (
     <div className="panel deriv">
@@ -71,7 +87,55 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
       {spread && <p className="small dim">Funding spread {pct(spread.spread)}: {spread.high.venue} pays the most ({pct(spread.high.funding)}), {spread.low.venue} the least ({pct(spread.low.funding)}). A wide spread is a positioning difference, not a trade signal.</p>}
       {totalOi > 0 && <p className="small dim">Open interest across the {rows.filter((r) => r.oiUsd !== null).length} rows that report it: {usd(totalOi)}. Sum of the venues shown, not the whole market.</p>}
       {missing.length > 0 && <p className="small dim">No data from {missing.map((m) => m.venue).join(", ")} right now{missing.some((m) => m.error) ? ` (${missing.filter((m) => m.error).map((m) => `${m.venue}: ${m.error}`).join("; ")})` : ""}.</p>}
-      <p className="small dim">Live rows are read straight from that exchange in your browser. Agg rows are CoinGecko's republished figures and can lag. Funding is per interval as the venue reports it; annualised just repeats that rate, so it is an assumption, not a forecast. Open interest is the current snapshot only: none of these free feeds publish open interest history, so there is no change-over-time line here.</p>
+
+      <div className="small" style={{ display: "grid", gap: 4, marginTop: 8 }}>
+        <b>Stored history · change over 1h, 4h, 24h</b>
+        {storedVenues.length > 0 ? (
+          <>
+            <table className="deriv-table">
+              <thead>
+                <tr><th>Open interest</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
+              </thead>
+              <tbody>
+                {storedVenues.map((v) => (
+                  <tr key={"oi-" + v.venue}>
+                    <td>{v.venue}<span className="dim small"> ·{v.samples} sample{v.samples === 1 ? "" : "s"}</span></td>
+                    <td className="r">{usd(v.oiUsd)}</td>
+                    {WINDOWS.map((w) => {
+                      const c = v.oiUsdChange[w];
+                      return <td key={w} className={"r " + (c === null ? "dim" : c.pct >= 0 ? "up" : "down")}>{signedPct(c)}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <table className="deriv-table">
+              <thead>
+                <tr><th>Funding</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
+              </thead>
+              <tbody>
+                {storedVenues.map((v) => (
+                  <tr key={"f-" + v.venue}>
+                    <td>{v.venue}</td>
+                    <td className="r">{pct(v.funding)}</td>
+                    {WINDOWS.map((w) => {
+                      const c = v.fundingChange[w];
+                      return <td key={w} className={"r " + (c === null ? "dim" : c.to >= c.from ? "up" : "down")}>{signedBp(c)}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        ) : (
+          <span className="dim">The collector has no stored samples for {base} yet.</span>
+        )}
+        {storedErr && <span className="dim">Collector: {storedErr}. The live table above is unaffected.</span>}
+        <span className="dim">Sampled every 5 minutes by Krypto Shesha's collector into its own database. Open interest change is a percent move in USD terms. Funding change is the shift in the rate itself, in basis points of the rate (1bp = 0.01%), because a percent change of a rate near zero is mostly noise. A window shows "-" until that much history exists, so soon after the collector starts only the newest reading is real.</span>
+        <span className="dim">A venue missing here did not answer the collector on its last run. The live table above is read from your browser instead, so the two lists can differ.</span>
+      </div>
+
+      <p className="small dim">Live rows are read straight from that exchange in your browser. Agg rows are CoinGecko's republished figures and can lag. Funding is per interval as the venue reports it; annualised just repeats that rate, so it is an assumption, not a forecast. The live table carries the current snapshot only; the stored tables below are the only change-over-time figures here.</p>
       {when && <p className="small dim">Updated {new Date(when).toLocaleTimeString()}, refreshes every minute. Public market data, research only.</p>}
     </div>
   );
