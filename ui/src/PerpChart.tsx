@@ -6,6 +6,7 @@ import { ChartCanvas } from "./chart/ChartCanvas";
 import { mergeCandles } from "./chart/math";
 import { cumulativeDepth, sharePct } from "./orderflow";
 import { DEFAULT_IND } from "./workspace";
+import { CHART_TYPES, type ChartType } from "./chartTools";
 import { useTheme } from "./theme";
 import type { Candle, Depth, Trade } from "./types";
 import { PERP_COINS, PERP_INTERVALS, fetchOlderPerpCandles, fetchPerpCandles, fetchPerpDepth, fetchPerpTickers, fetchPerpTrades, type PerpTicker } from "./perp";
@@ -16,6 +17,7 @@ const usd = (v: number | null) => (v === null ? "-" : v >= 1e9 ? `$${(v / 1e9).t
 export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) => void }) {
   const theme = useTheme();
   const [interval, setInterval] = useState("15m");
+  const [chartType, setChartType] = useState<ChartType>("candles");
   const [candles, setCandles] = useState<Candle[]>([]);
   const [candleVenue, setCandleVenue] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
@@ -114,6 +116,11 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       </div>
 
       <div className="toolbar" style={{ flexWrap: "wrap" }}>
+        <span className="dim small">Type:</span>
+        {CHART_TYPES.map((t) => <button key={t.id} className={t.id === chartType ? "active" : ""} onClick={() => setChartType(t.id)}>{t.label}</button>)}
+      </div>
+
+      <div className="toolbar" style={{ flexWrap: "wrap" }}>
         <span className="dim small">On chart:</span>
         <button className={ind.vprofile ? "active" : ""} onClick={() => toggle("vprofile")}>volume profile</button>
         <button className={ind.delta ? "active" : ""} onClick={() => toggle("delta")}>cumulative delta</button>
@@ -128,7 +135,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
           {candles.length === 0 && !errors.length ? <p className="dim small">Loading perp candles...</p> : (
             <ChartCanvas
               candles={candles}
-              chartType="candles"
+              chartType={chartType}
               ind={ind}
               theme={theme}
               interval={interval}
