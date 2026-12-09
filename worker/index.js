@@ -86,7 +86,8 @@ async function bitgetRows(coin) {
 async function gateRows(coin) {
   const c = await jget('https://api.gateio.ws/api/v4/futures/usdt/contracts/' + coin + '_USDT');
   if (!c || c.funding_rate === undefined) return [];
-  const mark = fin(c.mark_price), mult = fin(c.quanto_multiplier), lots = fin(c.open_interest);
+  // Gate calls the contract count position_size and the contract size quanto_multiplier (in coin).
+  const mark = fin(c.mark_price), mult = fin(c.quanto_multiplier), lots = fin(c.position_size !== undefined ? c.position_size : c.open_interest);
   const oiCcy = lots !== null && mult !== null ? lots * mult : null;
   return [{ coin, venue: 'Gate', funding: fin(c.funding_rate), oi_ccy: oiCcy, oi_usd: oiCcy !== null && mark !== null ? oiCcy * mark : null, mark, src: 'gate' }];
 }
