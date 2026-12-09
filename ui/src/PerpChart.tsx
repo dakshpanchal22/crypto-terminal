@@ -32,6 +32,8 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
   const [depthVenue, setDepthVenue] = useState("");
   const [depthErrors, setDepthErrors] = useState<string[]>([]);
   const [tickers, setTickers] = useState<PerpTicker[]>([]);
+  // An empty watchlist with no reason looks like a quiet market; name the feed that failed instead.
+  const [tickErr, setTickErr] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [reachedStart, setReachedStart] = useState(false);
   const [ind, setInd] = useState({ ...DEFAULT_IND, vprofile: true, delta: true, bigprints: true });
@@ -118,7 +120,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
 
   useEffect(() => {
     let dead = false;
-    const load = () => fetchPerpTickers(PERP_COINS).then((r) => { if (!dead) setTickers(r); }).catch(() => {});
+    const load = () => fetchPerpTickers(PERP_COINS).then((r) => { if (!dead) { setTickers(r); setTickErr(null); } }).catch((e) => { if (!dead) setTickErr(String(e?.message ?? e)); });
     load();
     const t = window.setInterval(load, 30_000);
     return () => { dead = true; window.clearInterval(t); };
@@ -193,6 +195,9 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
             <b>Futures watchlist</b>
             <div className="dim" style={{ fontSize: 11 }}>perp last and 24h change, OKX or Bitget</div>
           </div>
+          {tickers.length === 0 && (
+            <div className="small dim">{tickErr ? `The perp tickers did not answer (${tickErr}), so this watchlist is empty rather than filled in.` : "Reading perp tickers..."}</div>
+          )}
           {tickers.map((t) => (
             <button key={t.coin} onClick={() => onCoin(t.coin)} className={t.coin === coin ? "active" : ""} style={{ display: "flex", justifyContent: "space-between", gap: 6, textAlign: "left" }}>
               <span>{t.coin}</span>
