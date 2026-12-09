@@ -25,10 +25,16 @@ function Cell(p: CellProps) {
 }
 
 const DEFAULTS = [["BTCUSDT", "1h"], ["ETHUSDT", "1h"], ["SOLUSDT", "1h"], ["BNBUSDT", "1h"]];
+const GRID_KEY = "ks.grid.v1";
+function loadCells(): { symbol: string; interval: string }[] {
+  const base = DEFAULTS.map(([symbol, interval]) => ({ symbol, interval }));
+  try { const v = JSON.parse(localStorage.getItem(GRID_KEY) || "null"); if (Array.isArray(v)) return base.map((b, i) => (v[i] && /^[A-Z0-9]{5,15}$/.test(v[i].symbol) && typeof v[i].interval === "string" ? { symbol: v[i].symbol, interval: v[i].interval } : b)); } catch { /* ignore */ }
+  return base;
+}
 
 export function ChartGrid({ count, intervals, chartType, ind, theme }: { count: 2 | 4; intervals: string[]; chartType: ChartType; ind: Indicators; theme: Theme }) {
-  const [cells, setCells] = useState(DEFAULTS.map(([symbol, interval]) => ({ symbol, interval })));
-  const set = (i: number, patch: Partial<{ symbol: string; interval: string }>) => setCells((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const [cells, setCells] = useState(loadCells);
+  const set = (i: number, patch: Partial<{ symbol: string; interval: string }>) => setCells((c) => { const n = c.map((x, j) => (j === i ? { ...x, ...patch } : x)); try { localStorage.setItem(GRID_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   return (
     <div>
       <div className="dim small" style={{ marginBottom: 4 }}>Each pane has its own pair and timeframe. The crosshair time is synced across panes. Drawings are saved per pair and timeframe.</div>
