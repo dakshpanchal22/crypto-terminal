@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absorption, deltaSeries, divergences, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, deltaSeries, divergences, icebergs, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
 import { realFootprint } from "./chart/realfootprint";
 import type { Candle, Trade } from "./types";
 
@@ -95,5 +95,34 @@ describe("sessions", () => {
     expect(p!.prints).toBe(60);
     expect(p!.poc).toBeGreaterThan(0);
     expect(p!.vah!).toBeGreaterThanOrEqual(p!.poc!);
+  });
+});
+
+describe("icebergs", () => {
+  const t = (time: number, price: number, qty: number, isSell = false) => ({ id: time + price, time, price, qty, isSell });
+
+  it("finds a level that keeps filling while the price does not move", () => {
+    const trades = [
+      t(1000, 100, 1), t(2000, 100.005, 1), t(3000, 100, 1), t(4000, 99.999, 1), t(5000, 100.001, 1),
+      // background noise elsewhere
+      t(1500, 101, 0.1), t(2500, 102, 0.1), t(3500, 98, 0.1),
+    ];
+    const found = icebergs(trades, { minPrints: 5, sizeMult: 4 });
+    expect(found.length).toBe(1);
+    expect(found[0].prints).toBe(5);
+    expect(found[0].size).toBeCloseTo(5, 9);
+    expect(found[0].buyShare).toBe(100);
+  });
+
+  it("ignores a level that fills outside the window", () => {
+    const trades = [t(1000, 100, 1), t(90000, 100, 1), t(180000, 100, 1), t(270000, 100, 1), t(360000, 100, 1)];
+    expect(icebergs(trades, { windowMs: 60_000, minPrints: 5 })).toEqual([]);
+  });
+
+  it("needs the total size to beat the median print by the stated multiple", () => {
+    const trades = [t(1000, 100, 1), t(2000, 100, 1), t(3000, 100, 1), t(4000, 100, 1), t(5000, 100, 1), t(6000, 200, 100)];
+    // median of [1,1,1,1,1,100] is 1, so five prints of 1 clear a 4x floor; a stricter floor does not
+    expect(icebergs(trades, { minPrints: 5, sizeMult: 4 }).length).toBe(1);
+    expect(icebergs(trades, { minPrints: 5, sizeMult: 6 })).toEqual([]);
   });
 });
