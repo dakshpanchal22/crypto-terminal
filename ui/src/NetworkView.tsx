@@ -4,6 +4,7 @@
 // and OKX tickers for the prices used to put costs in dollars.
 import { useEffect, useMemo, useState } from "react";
 import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
+import { lendingProtocols, loadDefi as loadDefiSnapshot, type DefiSnapshot } from "./defi";
 import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainDex, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
 import { parseOkxSpot } from "./spotVenues";
 
@@ -88,6 +89,8 @@ export function NetworkView() {
   const [chainDex, setChainDex] = useState<ChainDex[] | null>(null);
   const [chainDexBusy, setChainDexBusy] = useState(false);
   const [chainDexErr, setChainDexErr] = useState<string | null>(null);
+  const [snap, setSnap] = useState<DefiSnapshot | null>(null);
+  const [snapErr, setSnapErr] = useState<string | null>(null);
 
   useEffect(() => {
     let dead = false;
@@ -144,6 +147,12 @@ export function NetworkView() {
     { name: "an hour", rate: btc.fees.hour },
     { name: "economy", rate: btc.fees.economy },
   ] : [];
+
+  useEffect(() => {
+    let dead = false;
+    loadDefiSnapshot().then((d) => { if (!dead) setSnap(d); }).catch((e) => { if (!dead) setSnapErr(String(e?.message ?? e)); });
+    return () => { dead = true; };
+  }, []);
 
   // Per-chain DEX volume costs about 1.5 MB across five chains, so it is a button rather than part of the first paint.
   const loadChainDex = async () => {
@@ -276,6 +285,54 @@ export function NetworkView() {
             <div className="small dim" style={{ marginTop: 12 }}>
               Per-chain DEX volume is not part of the first paint: DefiLlama has no small endpoint for it, and reading the five biggest chains costs about 1.5 MB in five requests. Read it on demand and it is cached for this visit only.
             </div>
+            <h4>Lending and yields <small className="dim">DefiLlama snapshot, rebuilt at each deploy</small></h4>
+            <div className="small dim">
+              Lending TVL comes from the same build-time snapshot the DeFi tab reads, filtered to protocols DefiLlama
+              classifies as lending. Yield pools are the biggest by TVL at build time; pools under $1M and anything above
+              1000% APY are left out, because a four-digit APY is almost always a short-lived reward game. APY is
+              DefiLlama's own figure and includes reward tokens, so it is not what a deposit actually pays in cash.
+            </div>
+            {snapErr && <div className="warn">DeFi snapshot unavailable: {snapErr}. Lending and yield figures are left blank.</div>}
+            {!snap && !snapErr && <div className="dim">reading the snapshot...</div>}
+            {snap && (
+              <>
+                {lendingProtocols(snap.protocols).length > 0 ? (
+                  <table className="small">
+                    <thead><tr><th>lending protocol</th><th>TVL</th><th>1d</th><th>chains</th></tr></thead>
+                    <tbody>
+                      {lendingProtocols(snap.protocols).map((p) => (
+                        <tr key={p.slug || p.name}>
+                          <td>{p.name}</td>
+                          <td>{usdCompact(p.tvl)}</td>
+                          <td className={p.d1 === null ? "dim" : moveClass(p.d1)}>{p.d1 === null ? "-" : pctText(p.d1)}</td>
+                          <td className="dim">{p.chains.slice(0, 3).join(", ") || "-"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : <div className="warn">The snapshot has no lending protocols in it.</div>}
+                {snap.yields && snap.yields.length > 0 ? (
+                  <table className="small">
+                    <thead><tr><th>yield pool</th><th>chain</th><th>TVL</th><th>APY</th><th>base / reward</th></tr></thead>
+                    <tbody>
+                      {snap.yields.slice(0, 12).map((y, i) => (
+                        <tr key={`${y.project}-${y.symbol}-${i}`}>
+                          <td>{y.symbol}{y.stablecoin ? <span className="dim"> · stable</span> : null}</td>
+                          <td className="dim">{y.chain}</td>
+                          <td>{usdCompact(y.tvlUsd)}</td>
+                          <td><b>{y.apy.toFixed(2)}%</b></td>
+                          <td className="dim">{y.apyBase === null ? "-" : `${y.apyBase.toFixed(2)}%`} / {y.apyReward === null ? "-" : `${y.apyReward.toFixed(2)}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : <div className="dim">This snapshot carries no yield pools yet: it was built before the yields job was added, and the next deploy fills it.</div>}
+                <div className="small dim" style={{ marginTop: 4 }}>
+                  Snapshot built {new Date(snap.generatedAt).toLocaleString("en-GB")}{snap.sources.some((x) => !x.ok) ? `; sources that failed at build time: ${snap.sources.filter((x) => !x.ok).map((x) => x.id).join(", ")}` : ""}. A build-time figure, not a live read.
+                </div>
+              </>
+            )}
+
             {!chainDex && (
               <button onClick={loadChainDex} disabled={chainDexBusy}>{chainDexBusy ? "reading five chains, about 1.5 MB..." : "read per-chain DEX volume"}</button>
             )}
