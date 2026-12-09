@@ -28,13 +28,18 @@ const empty = (n: number): RealFootprint => ({ bins: n, cells: new Map(), bars: 
 export function realFootprint(trades: Trade[] | null | undefined, candles: Candle[], intervalSec: number, bins = 8): RealFootprint {
   const n = Math.max(1, Math.round(bins));
   if (!trades?.length || !candles.length || !(intervalSec > 0)) return empty(n);
-  const t0 = candles[0].time, span = intervalSec * 1000, lastTime = candles[candles.length - 1].time;
+  // Candle times are seconds in this codebase, trade times are milliseconds. Detect from the data rather
+  // than assume, so either unit works and a unit slip cannot silently produce an empty footprint.
+  const candlesInMs = Math.abs(candles[0].time) > 1e11;
+  const span = candlesInMs ? intervalSec * 1000 : intervalSec;
+  const toCandleTime = (t: number) => (candlesInMs ? t : Math.floor(t / 1000));
+  const t0 = candles[0].time, lastTime = candles[candles.length - 1].time;
   const byTime = new Map<number, Candle>();
   for (const k of candles) byTime.set(k.time, k);
   const cells = new Map<number, RealCell>();
   for (const tr of trades) {
     if (!(tr.qty > 0) || !Number.isFinite(tr.price) || !Number.isFinite(tr.time)) continue;
-    const ct = t0 + Math.floor((tr.time - t0) / span) * span;
+    const ct = t0 + Math.floor((toCandleTime(tr.time) - t0) / span) * span;
     if (ct < t0 || ct > lastTime) continue;
     const k = byTime.get(ct);
     if (!k) continue;
