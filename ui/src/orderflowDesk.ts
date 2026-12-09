@@ -12,7 +12,7 @@ export type ImbSide = "bid" | "ask";
  *  diagonal must have traded, and the heavier side must be at least `minShare` of that bar's busiest cell, so a
  *  band that is merely one-sided, or full of rounding dust, is not flagged. Rows are price-ascending, so row r-1
  *  is the band one tick below row r. */
-export function diagonalFlags(cells: { buy: number; sell: number }[][], ratio = 3, minShare = 0.01): (ImbSide | null)[][] {
+export function diagonalFlags(cells: { buy: number; sell: number }[][], ratio = 3, minShare = 0.01, dustShare = 0.02): (ImbSide | null)[][] {
   const rows = cells.length;
   const out: (ImbSide | null)[][] = cells.map((row) => row.map(() => null));
   const bars = rows ? cells[0].length : 0;
@@ -20,13 +20,17 @@ export function diagonalFlags(cells: { buy: number; sell: number }[][], ratio = 
     let barMax = 0;
     for (let r = 0; r < rows; r++) barMax = Math.max(barMax, cells[r][b].buy, cells[r][b].sell);
     const floor = barMax * minShare;
+    // The lighter side of the diagonal has to be real size too, otherwise a
+    // rounding-dust cell satisfies the ratio against a heavy band (0.00040 next
+    // to 11) and the highlight reads as noise rather than a print.
+    const dust = barMax * dustShare;
     for (let r = 0; r < rows; r++) {
       const buy = cells[r][b].buy;
       const sell = cells[r][b].sell;
       const below = r > 0 ? cells[r - 1][b].sell : 0;
       const above = r + 1 < rows ? cells[r + 1][b].buy : 0;
-      if (buy > 0 && below > 0 && buy >= below * ratio && buy >= floor) out[r][b] = "ask";
-      else if (sell > 0 && above > 0 && sell >= above * ratio && sell >= floor) out[r][b] = "bid";
+      if (buy > 0 && below > 0 && buy >= below * ratio && buy >= floor && Math.min(buy, below) >= dust) out[r][b] = "ask";
+      else if (sell > 0 && above > 0 && sell >= above * ratio && sell >= floor && Math.min(sell, above) >= dust) out[r][b] = "bid";
     }
   }
   return out;
