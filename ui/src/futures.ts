@@ -196,18 +196,26 @@ async function viaWorker(coins: string[]): Promise<FutRow[] | null> {
 export async function fetchFutures(coins: string[] = FUT_MAJORS): Promise<{ rows: FutRow[]; spotSource: string | null; proxied: boolean }> {
   const proxied = await viaWorker(coins);
   if (proxied) {
-    // A venue the proxy could not reach may still answer the browser directly, so fill those gaps rather than
-    // showing "unavailable" for a venue that is in fact publishing.
+    // The proxy can miss a venue, or a field inside one (no mark price, no spot). Fill each gap from the
+    // browser, which can reach OKX and Bitget directly, and only report unavailable if both routes fail.
     const direct: Record<string, (c: string) => Promise<FutVenue>> = { OKX: okx, Bitget: bitget };
+    const spots = await fetchSpot(coins);
     await Promise.all(proxied.map(async (row) => {
+      if (row.spot === null && spots[row.coin]) { row.spot = spots[row.coin]; row.spotSource = "OKX spot"; }
       await Promise.all(row.venues.map(async (v, i) => {
-        if (v.funding !== null || v.oi !== null) return;
+        const missingMark = v.mark === null && (v.funding !== null || v.oi !== null);
+        const missingAll = v.funding === null && v.oi === null;
+        if (!missingMark && !missingAll) return;
         const fn = direct[v.venue];
         if (!fn) return;
         try {
           const fresh = await fn(row.coin);
-          if (fresh.funding !== null || fresh.oi !== null) row.venues[i] = { ...fresh, oiShiftPct: v.oiShiftPct ?? null, longShort: v.longShort ?? null };
-        } catch { /* stays unavailable, with the proxy's error */ }
+          if (missingAll && (fresh.funding !== null || fresh.oi !== null)) {
+            row.venues[i] = { ...fresh, oiShiftPct: v.oiShiftPct ?? null, longShort: v.longShort ?? null };
+          } else if (fresh.mark !== null) {
+            row.venues[i] = { ...v, mark: fresh.mark, error: null };
+          }
+        } catch { /* stays as the proxy reported it */ }
       }));
     }));
     return { rows: proxied, spotSource: "OKX spot", proxied: true };
