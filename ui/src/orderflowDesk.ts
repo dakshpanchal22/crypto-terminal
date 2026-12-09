@@ -121,3 +121,59 @@ export function sessions(now = Date.now(), days = 3): { fromMs: number; toMs: nu
   }
   return out;
 }
+
+export interface Iceberg {
+  price: number;
+  from: number;
+  to: number;
+  prints: number;
+  size: number;
+  buyShare: number; // 0-100
+}
+
+/**
+ * Iceberg signature: a price that keeps getting hit (or lifted) inside a short window
+ * while it stays put, which is what a resting order being refilled looks like from the
+ * tape alone. It is an inference from prints, not an identification of an order: a
+ * sweep that happens to fill at one level produces the same shape.
+ */
+export function icebergs(
+  trades: Trade[] | null | undefined,
+  opts: { windowMs?: number; minPrints?: number; sizeMult?: number; tickPct?: number; top?: number } = {},
+): Iceberg[] {
+  const windowMs = opts.windowMs ?? 60_000;
+  const minPrints = opts.minPrints ?? 5;
+  const sizeMult = opts.sizeMult ?? 4;
+  const tickPct = opts.tickPct ?? 0.02; // prints within this % of each other count as one level
+  const top = opts.top ?? 5;
+  const list = (trades ?? []).filter((t) => Number.isFinite(t.qty) && t.qty > 0 && Number.isFinite(t.price) && t.price > 0);
+  if (list.length < minPrints) return [];
+  const sizes = list.map((t) => t.qty).sort((a, b) => a - b);
+  const median = sizes[Math.floor(sizes.length / 2)];
+  if (!(median > 0)) return [];
+  const floor = median * sizeMult;
+  const sorted = [...list].sort((a, b) => a.time - b.time);
+  const out: Iceberg[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const head = sorted[i];
+    let size = 0;
+    let prints = 0;
+    let buys = 0;
+    let j = i;
+    let last = head.time;
+    for (; j < sorted.length; j++) {
+      const t = sorted[j];
+      if (t.time - head.time > windowMs) break;
+      if (Math.abs(t.price - head.price) / head.price * 100 > tickPct) continue;
+      size += t.qty;
+      prints++;
+      if (!t.isSell) buys++;
+      last = t.time;
+    }
+    if (prints >= minPrints && size >= floor) {
+      out.push({ price: head.price, from: head.time, to: last, prints, size, buyShare: (buys / prints) * 100 });
+      i = j - 1; // do not count the same burst twice
+    }
+  }
+  return out.sort((a, b) => b.size - a.size).slice(0, top);
+}
