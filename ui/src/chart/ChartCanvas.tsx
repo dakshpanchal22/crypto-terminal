@@ -8,6 +8,8 @@ import { bollinger, ema, macd, rsi, sma } from "../indicators";
 import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
+import { VpPanel, type VpData } from "./VpPanel";
+import { backtest, dayOf, priorDayLevels } from "./vpstrategy";
 import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, profileStats, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { htfEma } from "./indicators2";
@@ -102,6 +104,13 @@ export function ChartCanvas(p: Props) {
   const showRsi = ind.rsi && !comparing, showMacd = ind.macd && !comparing;
   const nPanes = comparing ? 0 : [ind.rsi, ind.macd, ind.atr, ind.stoch, ind.obv, ind.adx, ind.cci, ind.willr, ind.mfi, ind.roc, ind.srsi, ind.cmf].filter(Boolean).length;
   const height = MAIN_H + TIME_H + nPanes * SUB_H;
+  const intraday = (INTERVAL_SECONDS[interval] ?? 0) > 0 && (INTERVAL_SECONDS[interval] ?? 0) < 86400;
+  const vpData = useMemo<VpData | null>(() => {
+    if (!ind.vpsetups || !intraday || candles.length < 10) return null;
+    const ranges = new Map<number, [number, number]>(); candles.forEach((k, i) => { const d = dayOf(k.time), r = ranges.get(d); if (r) r[1] = i; else ranges.set(d, [i, i]); });
+    const levels = priorDayLevels(candles), bt = backtest(candles);
+    return { levels, ranges, trades: bt.trades, all: bt.all, byKind: bt.byKind, days: levels.size };
+  }, [candles, ind.vpsetups, intraday]);
   const col = CHART_COLORS[theme];
 
   // What we draw: transformed price series, indicators computed on it.
@@ -144,7 +153,7 @@ export function ChartCanvas(p: Props) {
   useEffect(() => { if (!p.syncId) return; const f = (e: Event) => { const d = (e as CustomEvent<SyncMsg>).detail; if (d.group !== p.syncId || d.src === me.current) return; ext.current = d.t; request(); }; syncBus.addEventListener("sync", f); return () => syncBus.removeEventListener("sync", f); }, [p.syncId, request]);
   useEffect(() => { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); view.current.init = false; view.current.firstTime = 0; pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); undoSt.current = []; redoSt.current = []; setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
   useEffect(() => { try { localStorage.setItem(LOG_KEY, log ? "1" : "0"); } catch { /* ignore */ } request(); }, [log, request]);
-  useEffect(() => { request(); }, [theme, chartType, ind, drawings, selected, tool, compare, request]);
+  useEffect(() => { request(); }, [theme, chartType, ind, drawings, selected, tool, compare, vpData, request]);
   useEffect(() => { const el = wrap.current; if (!el) return; const ro = new ResizeObserver(() => setSize({ w: el.clientWidth })); ro.observe(el); setSize({ w: el.clientWidth }); return () => ro.disconnect(); }, []);
 
   const applyPz = (r: { min: number; max: number }) => { const { zoom, shift } = pz.current; if (zoom === 1 && shift === 0) return r; const c = (r.min + r.max) / 2 + shift * (r.max - r.min), h = ((r.max - r.min) / 2) * zoom; return { min: log ? Math.max(c - h, r.min * 0.01) : c - h, max: c + h }; };
@@ -285,6 +294,31 @@ export function ChartCanvas(p: Props) {
       if (model.st) { for (let i = Math.max(1, lo); i <= hi; i++) { const a = model.st.line[i - 1], b = model.st.line[i]; if (!Number.isFinite(a) || !Number.isFinite(b) || model.st.dir[i] !== model.st.dir[i - 1]) continue; g.strokeStyle = model.st.dir[i] === 1 ? col.up : col.down; g.lineWidth = 2; g.beginPath(); g.moveTo(xOf(i - 1), sc.y(a)); g.lineTo(xOf(i), sc.y(b)); g.stroke(); } }
       if (ind.sessions && !model.cmp) { for (const lv of sessionLevels(candles)) { const y = sc.y(lv.price); if (y < mainTop - 2 || y > mainBot + 2) continue; g.strokeStyle = lv.label === "DO" ? col.a : lv.label.startsWith("PW") ? "#b46bff" : lv.label === "PDC" ? col.mute : lv.label === "PDH" ? col.up : col.down; g.setLineDash([8, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]); g.fillStyle = g.strokeStyle; g.font = "10px monospace"; g.textAlign = "left"; g.fillText(`${lv.label} ${fmtPrice(lv.price)}`, 4, y - 3); } }
       if (ind.patterns && !model.cmp && (chartType === "candles" || chartType === "bars" || chartType === "hollow")) { g.font = "10px monospace"; g.textAlign = "center"; for (const q of candlePatterns(S, Math.max(0, lo), hi)) { const k = S[q.i], x = xOf(q.i); g.fillStyle = q.bias === "bull" ? col.up : q.bias === "bear" ? col.down : col.mute; if (q.bias === "bull") g.fillText("\u25B2 " + q.label, x, sc.y(k.low) + 14); else g.fillText(q.label + (q.bias === "bear" ? " \u25BC" : ""), x, sc.y(k.high) - 6); } }
+      if (vpData && (chartType === "candles" || chartType === "bars" || chartType === "hollow")) {
+        const mk = chartType, code: Record<string, string> = { "va-reject": "VR", "va-retest": "RT", "lvn-reject": "LV" }; void mk;
+        const lastDay = Math.max(...vpData.levels.keys());
+        for (const [day, L] of vpData.levels) {
+          const r = vpData.ranges.get(day); if (!r) continue; const x0 = xOf(r[0] - 0.5), x1 = xOf(r[1] + 0.5); if (x1 < 0 || x0 > plotW) continue;
+          const xa = Math.max(0, x0), xb = Math.min(plotW, x1);
+          for (const z of L.lvn) { const yT = sc.y(z.hi), yB = sc.y(z.lo); g.fillStyle = col.down + "18"; g.fillRect(xa, yT, xb - xa, yB - yT); }
+          g.lineWidth = 1.5; g.strokeStyle = col.a; g.setLineDash([]); g.beginPath(); g.moveTo(xa, sc.y(L.poc)); g.lineTo(xb, sc.y(L.poc)); g.stroke();
+          g.lineWidth = 1; g.strokeStyle = "#5aa9ff"; g.setLineDash([5, 3]); for (const v of [L.vah, L.val]) { g.beginPath(); g.moveTo(xa, sc.y(v)); g.lineTo(xb, sc.y(v)); g.stroke(); } g.setLineDash([]);
+          for (const v of L.hvn) { g.strokeStyle = col.a + "66"; g.setLineDash([1, 4]); g.beginPath(); g.moveTo(xa, sc.y(v)); g.lineTo(xb, sc.y(v)); g.stroke(); g.setLineDash([]); }
+          if (day === lastDay) { g.font = "10px monospace"; g.textAlign = "left"; g.fillStyle = col.a; g.fillText(`POC ${fmtPrice(L.poc)}`, xa + 3, sc.y(L.poc) - 3); g.fillStyle = "#5aa9ff"; g.fillText(`VAH ${fmtPrice(L.vah)}`, xa + 3, sc.y(L.vah) - 3); g.fillText(`VAL ${fmtPrice(L.val)}`, xa + 3, sc.y(L.val) + 11); }
+        }
+        const vis = vpData.trades.filter((t) => t.i >= lo && t.i <= hi), recent = new Set(vpData.trades.slice(-3));
+        g.font = "10px monospace"; g.textAlign = "center";
+        for (const t of vis) {
+          const x = xOf(t.i), long = t.side === "long", c0 = long ? col.up : col.down;
+          g.fillStyle = c0; g.fillText((long ? "\u25B2 " : "\u25BC ") + code[t.kind], x, long ? sc.y(S[t.i].low) + 24 : sc.y(S[t.i].high) - 16);
+          if (!recent.has(t)) continue;
+          const xe = Math.min(plotW, xOf(Math.min(t.exitI + 1, candles.length + 3))), yE = sc.y(t.entry), yS = sc.y(t.stop), y1 = sc.y(t.t1), y2 = sc.y(t.t2);
+          g.fillStyle = col.down + "22"; g.fillRect(x, Math.min(yE, yS), xe - x, Math.abs(yS - yE)); g.fillStyle = col.up + "22"; g.fillRect(x, Math.min(yE, y1), xe - x, Math.abs(y1 - yE));
+          g.setLineDash([4, 3]); g.lineWidth = 1; g.strokeStyle = col.down; g.beginPath(); g.moveTo(x, yS); g.lineTo(xe, yS); g.stroke(); g.strokeStyle = col.up; for (const y of [y1, y2]) { g.beginPath(); g.moveTo(x, y); g.lineTo(xe, y); g.stroke(); } g.setLineDash([]); g.strokeStyle = col.a; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, yE); g.lineTo(xe, yE); g.stroke();
+          g.textAlign = "left"; g.fillStyle = col.a; g.fillText(`E ${fmtPrice(t.entry)}`, xe + 2, yE + 3); g.fillStyle = col.down; g.fillText(`SL ${fmtPrice(t.stop)}`, xe + 2, yS + 3); g.fillStyle = col.up; g.fillText(`T1 ${fmtPrice(t.t1)} (${t.rr1.toFixed(1)}R)`, xe + 2, y1 + 3); g.fillText(`T2 ${fmtPrice(t.t2)}`, xe + 2, y2 + 3); g.textAlign = "center";
+        }
+        g.textAlign = "left";
+      }
       if (ind.pivots) { const pv = pivotsFn(S, lo, hi); if (pv) for (const [k, val] of Object.entries(pv)) { const y = sc.y(val); g.strokeStyle = k === "p" ? col.a : k.startsWith("r") ? col.up + "99" : col.down + "99"; g.setLineDash([2, 4]); g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]); g.fillStyle = col.text; g.textAlign = "left"; g.fillText(k.toUpperCase(), 4, y - 6); } }
     }
 
@@ -648,6 +682,7 @@ export function ChartCanvas(p: Props) {
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={(e) => { if (pos(e).x > geom().plotW) { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); request(); } }}
         onPointerLeave={() => { mouse.current = null; if (p.syncId) syncBus.dispatchEvent(new CustomEvent<SyncMsg>("sync", { detail: { src: me.current, group: p.syncId, t: null } })); request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
       <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, Y ray, A arrow, H h-line, C channel, P pitchfork, F fib, E fib ext, B box, R range, X text, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Esc cancel. Drawings are saved in this browser only.</div>
+      {ind.vpsetups && <VpPanel data={vpData ?? { levels: new Map(), ranges: new Map(), trades: [], all: { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, byKind: { "va-reject": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, "va-retest": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 }, "lvn-reject": { n: 0, wins: 0, winRate: 0, avgR: 0, profitFactor: 0, maxDD: 0, totalR: 0 } }, days: 0 }} candlesN={candles.length} lastClose={candles.length ? candles[candles.length - 1].close : 0} lastTime={candles.length ? candles[candles.length - 1].time : 0} intraday={intraday} interval={interval} />}
     </div>
   );
 }
@@ -671,4 +706,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                       }
+                                                            }
