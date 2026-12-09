@@ -248,3 +248,20 @@ export function profileStats(vp: { lo: number; hi: number; total: number[] }): {
   }
   return { poc: vp.lo + bh * (p + 0.5), vah: vp.lo + bh * (hi + 1), val: vp.lo + bh * lo };
 }
+
+/** Footprint-style split of one candle's volume across price bins. Not real bid/ask data: the buy/sell split comes
+ *  from where the candle closed inside its range, and each side is weighted towards the end of the range it pushes
+ *  towards. Returns per-bin buy and sell volume, low bin first. */
+export function footprintBins(k: Candle, bins = 8): { buy: number[]; sell: number[] } {
+  const n = Math.max(1, Math.round(bins)), buy = new Array<number>(n).fill(0), sell = new Array<number>(n).fill(0);
+  if (!(k.high > k.low) || !(k.volume > 0)) { buy[n - 1] = k.volume; return { buy, sell }; }
+  const buyShare = Math.min(1, Math.max(0, (k.close - k.low) / (k.high - k.low)));
+  let wb = 0, ws = 0;
+  for (let j = 0; j < n; j++) { const t = (j + 0.5) / n; wb += t; ws += 1 - t; }
+  for (let j = 0; j < n; j++) {
+    const t = (j + 0.5) / n;
+    buy[j] = (k.volume * buyShare * t) / wb;
+    sell[j] = (k.volume * (1 - buyShare) * (1 - t)) / ws;
+  }
+  return { buy, sell };
+}
