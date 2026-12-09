@@ -9,6 +9,7 @@ import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
 import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
+import { DEFAULT_PARAMS, resetParams, setParams, useParams } from "./params";
 import { adx as adxFn, cci as cciFn, cmf as cmfFn, hma as hmaFn, mfi as mfiFn, psar as psarFn, roc as rocFn, stochRsi, williamsR, anchoredVwap, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
 import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, positionStats, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
@@ -58,6 +59,7 @@ export function ChartCanvas(p: Props) {
   const [tool, setTool] = useState<Tool>(null);
   const [log, setLog] = useState(() => { try { return localStorage.getItem(LOG_KEY) === "1"; } catch { return false; } });
   const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(symbol));
+  const prm = useParams();
   const [selected, setSelected] = useState<string | null>(null);
   const pending = useRef<Pt | null>(null);
   const mid = useRef<Pt | null>(null);
@@ -82,17 +84,17 @@ export function ChartCanvas(p: Props) {
     const base = chartType === "heikin" ? candles : series;
     const closes = base.map((k) => k.close);
     const cmp = comparing ? rebasePct(candles, compare ?? []) : null;
-    const bb = ind.bb ? bollinger(closes) : null;
+    const bb = ind.bb ? bollinger(closes, prm.bbN, prm.bbK) : null;
     return {
       series, closes,
-      e20: ind.ema20 ? ema(closes, 20) : null, e50: ind.ema50 ? ema(closes, 50) : null, s200: ind.sma200 ? sma(closes, 200) : null,
+      e20: ind.ema20 ? ema(closes, prm.emaA) : null, e50: ind.ema50 ? ema(closes, prm.emaB) : null, s200: ind.sma200 ? sma(closes, prm.sma) : null,
       bbU: bb?.upper ?? null, bbL: bb?.lower ?? null, vw: ind.vwap ? vwap(base) : null,
-      rsi: showRsi ? rsi(closes) : null, macd: showMacd ? macd(closes) : null, cmp,
-      st: ind.supertrend ? supertrend(base) : null, dc: ind.donchian ? donchian(base) : null, kc: ind.keltner ? keltner(base) : null, ichi: ind.ichimoku ? ichimoku(base) : null,
+      rsi: showRsi ? rsi(closes, prm.rsi) : null, macd: showMacd ? macd(closes) : null, cmp,
+      st: ind.supertrend ? supertrend(base, prm.stN, prm.stK) : null, dc: ind.donchian ? donchian(base) : null, kc: ind.keltner ? keltner(base) : null, ichi: ind.ichimoku ? ichimoku(base) : null,
       atr: ind.atr ? atrSeries(base) : null, stoch: ind.stoch ? stochastic(base) : null, obv: ind.obv ? obvFn(base) : null, adx: ind.adx ? adxFn(base) : null,
       cci: ind.cci ? cciFn(base) : null, willr: ind.willr ? williamsR(base) : null, mfi: ind.mfi ? mfiFn(base) : null, roc: ind.roc ? rocFn(base) : null, srsi: ind.srsi ? stochRsi(base) : null, cmf: ind.cmf ? cmfFn(base) : null, ps: ind.psar ? psarFn(base) : null, hm: ind.hma ? hmaFn(base) : null,
     };
-  }, [candles, chartType, ind, comparing, compare, showRsi, showMacd]);
+  }, [candles, chartType, ind, comparing, compare, showRsi, showMacd, prm]);
   const times = useMemo(() => model.series.map((k) => k.time), [model.series]);
 
   const request = useCallback(() => {
@@ -330,7 +332,7 @@ export function ChartCanvas(p: Props) {
     let top = MAIN_H;
     type Pane = { label: string; lines: { a: ArrayLike<number>; color: string; w?: number }[]; hist?: { a: ArrayLike<number>; signed: boolean }; levels?: number[]; fixed?: [number, number] };
     const panes: Pane[] = [];
-    if (model.rsi) panes.push({ label: "RSI 14", lines: [{ a: model.rsi, color: col.a, w: 1.5 }], levels: [30, 70], fixed: [0, 100] });
+    if (model.rsi) panes.push({ label: `RSI ${prm.rsi}`, lines: [{ a: model.rsi, color: col.a, w: 1.5 }], levels: [30, 70], fixed: [0, 100] });
     if (model.macd) panes.push({ label: "MACD 12/26/9", lines: [{ a: model.macd.line, color: col.a, w: 1.3 }, { a: model.macd.signal, color: col.b }], hist: { a: model.macd.hist, signed: true }, levels: [0] });
     if (model.atr) panes.push({ label: "ATR 14", lines: [{ a: model.atr, color: col.a, w: 1.5 }] });
     if (model.stoch) panes.push({ label: "Stochastic 14,3,3", lines: [{ a: model.stoch.k, color: col.a, w: 1.3 }, { a: model.stoch.d, color: col.b }], levels: [20, 80], fixed: [0, 100] });
@@ -544,6 +546,9 @@ export function ChartCanvas(p: Props) {
           return (<span className="drawstyle">{DRAW_COLORS.map((c) => <button key={c} title={`Colour ${c}`} aria-label={`Colour ${c}`} onClick={() => upd({ color: c })} style={{ width: 18, height: 18, padding: 0, background: c, border: sd.color === c ? "2px solid #fff" : "1px solid #555" }} />)}
             <select aria-label="Line width" value={sd.w ?? 1.5} onChange={(e) => upd({ w: Number(e.target.value) })}>{[1, 1.5, 2, 3, 4].map((w) => <option key={w} value={w}>{w}px</option>)}</select>
             <label className="small"><input type="checkbox" checked={!!sd.dash} onChange={(e) => upd({ dash: e.target.checked })} /> dashed</label></span>); })()}
+        <details className="params"><summary title="Indicator periods">Periods</summary><span className="paramrow">
+          {([["emaA", "EMA A"], ["emaB", "EMA B"], ["sma", "SMA"], ["rsi", "RSI"], ["bbN", "BB n"], ["bbK", "BB k"], ["stN", "ST n"], ["stK", "ST k"]] as const).map(([k, lab]) => <label key={k} className="small">{lab} <input type="number" aria-label={lab} value={prm[k]} step={k === "bbK" || k === "stK" ? 0.5 : 1} style={{ width: 54 }} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setParams({ [k]: v }); }} /></label>)}
+          <button onClick={resetParams} disabled={JSON.stringify(prm) === JSON.stringify(DEFAULT_PARAMS)}>Reset</button></span></details>
         <button className={magnet ? "active" : ""} onClick={() => { const n = !magnet; setMagnet(n); try { localStorage.setItem("ks.magnet", n ? "1" : "0"); } catch { /* blocked */ } }} title="Snap new drawing points to the nearest candle open, high, low or close">Magnet</button>
         <button onClick={undo} title="Undo drawing change (Ctrl+Z)">Undo</button><button onClick={redo} title="Redo (Ctrl+Shift+Z)">Redo</button>
         <button disabled={!selected} onClick={duplicate} title="Duplicate selected drawing (Ctrl+D)">Duplicate</button>
@@ -587,4 +592,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                            }
+}
