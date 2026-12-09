@@ -106,3 +106,11 @@ describe("position drawings", () => {
     expect(sanDraw([{ id: "a", kind: "long", a: pt, b: pt, c: pt }, { id: "b", kind: "vline", a: pt, b: pt }, { id: "c", kind: "ellipse", a: pt, b: pt }, { id: "d", kind: "nope", a: pt, b: pt }]).map((d) => d.kind)).toEqual(["long", "vline", "ellipse"]);
   });
 });
+
+describe("drawing style", () => {
+  it("keeps valid width and dash, drops junk", () => {
+    const pt = { t: 1, p: 2 };
+    const [a, b] = sanDraw([{ id: "a", kind: "trend", a: pt, b: pt, w: 3, dash: true, color: "#ffffff" }, { id: "b", kind: "trend", a: pt, b: pt, w: 99, dash: "yes", color: "red" }]);
+    expect(a.w).toBe(3); expect(a.dash).toBe(true); expect(b.w).toBeUndefined(); expect(b.dash).toBeUndefined(); expect(b.color).toBe("#ffa21f");
+  });
+});
