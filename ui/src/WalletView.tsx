@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { BS, MP, classifyQuery, fromUnits, parseBtcAddress, parseBtcBlocks, parseBtcTx, parseBtcTxList, parseEthBlocks, parseEvmAddress, parseEvmTx, parseEvmTxList, topTokens, type BtcAddress, type BtcBlock, type BtcTx, type EthBlock, type EvmAddress, type EvmTx, type Query } from "./wallet";
 import { ago } from "./news";
-import { num0 } from "./format";
+import { num0, pctOf } from "./format";
 
 async function get(url: string, ms = 30000): Promise<any> {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
@@ -88,7 +88,7 @@ export function WalletView() {
             <b>Latest blocks</b> <span className="dim">read from mempool.space and Blockscout{heads.at ? `, ${ago(heads.at)}` : ""}. Paste an address or transaction below to look one up.</span>
             <table className="small" style={{ marginTop: 4 }}><thead><tr><th>chain</th><th>height</th><th>mined</th><th>transactions</th><th>detail</th></tr></thead><tbody>
               {heads.btc && <tr><td>Bitcoin</td><td>{num0(heads.btc.height)}</td><td className="dim">{ago(heads.btc.timestamp * 1000)}</td><td>{num0(heads.btc.txs)}</td><td className="dim">{heads.btc.sizeMb.toFixed(2)} MB block</td></tr>}
-              {heads.eth && <tr><td>Ethereum</td><td>{num0(heads.eth.height)}</td><td className="dim">{ago(heads.eth.timestamp * 1000)}</td><td>{num0(heads.eth.txs)}</td><td className="dim">{heads.eth.gasUsedPct === null ? "gas used n/a" : `${heads.eth.gasUsedPct.toFixed(1)}% of the gas limit used`}</td></tr>}
+              {heads.eth && <tr><td>Ethereum</td><td>{num0(heads.eth.height)}</td><td className="dim">{ago(heads.eth.timestamp * 1000)}</td><td>{num0(heads.eth.txs)}</td><td className="dim">{heads.eth.gasUsedPct === null ? "gas used n/a" : `${pctOf(heads.eth.gasUsedPct, 1)} of the gas limit used`}</td></tr>}
             </tbody></table>
           </div>
         )}
@@ -147,4 +147,4 @@ export function WalletView() {
       </div>
     </div>
   );
-}
+            }
