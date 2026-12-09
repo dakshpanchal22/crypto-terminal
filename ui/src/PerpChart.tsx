@@ -12,7 +12,7 @@ import type { Candle, Depth, Trade } from "./types";
 import { PERP_COINS, PERP_INTERVALS, fetchOlderPerpCandles, fetchPerpCandles, fetchPerpDepth, fetchPerpTickers, fetchPerpTrades, type PerpTicker } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
-import { num0 } from "./format";
+import { num0, pct } from "./format";
 
 const fmt = (v: number | null, d = 2) => (v === null || !Number.isFinite(v) ? "-" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const usd = (v: number | null) => (v === null ? "-" : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}K`);
@@ -197,7 +197,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
             <button key={t.coin} onClick={() => onCoin(t.coin)} className={t.coin === coin ? "active" : ""} style={{ display: "flex", justifyContent: "space-between", gap: 6, textAlign: "left" }}>
               <span>{t.coin}</span>
               <span className="dim">{fmt(t.last)}</span>
-              <span className={t.changePct === null ? "dim" : t.changePct >= 0 ? "up" : "down"}>{t.changePct === null ? "-" : `${t.changePct >= 0 ? "+" : ""}${t.changePct.toFixed(2)}%`}</span>
+              <span className={t.changePct === null ? "dim" : t.changePct >= 0 ? "up" : "down"}>{t.changePct === null ? "-" : pct(t.changePct)}</span>
             </button>
           ))}
           <div className="dim" style={{ fontSize: 11 }}>
