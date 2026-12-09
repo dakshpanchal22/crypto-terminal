@@ -48,6 +48,18 @@ describe("compare", () => {
     expect(c.crossPct).toBeGreaterThan(0);
     expect(verdict(c)).toContain("crossed");
   });
+  it("names the currencies when a crossed book compares USD with USDT", () => {
+    const usdt: Quote = { venue: "Gate", quote: "USDT", bid: 99, ask: 100, last: 100 };
+    const usd: Quote = { venue: "Coinbase", quote: "USD", bid: 105, ask: 106, last: 105 };
+    const mixed = verdict(compare([usdt, usd]));
+    expect(mixed).toContain("crossed");
+    expect(mixed).toContain("USD");
+    expect(mixed).toContain("USDT");
+    expect(mixed).toContain("peg");
+    // Same currency on both sides: no peg caveat.
+    const same = verdict(compare([q("A", 105, 106, 105), q("B", 99, 100, 100)]));
+    expect(same).not.toContain("peg");
+  });
   it("says agree when close", () => {
     const c = compare([q("A", 99.99, 100.01, 100), q("B", 100, 100.02, 100.01)]);
     expect(verdict(c)).toContain("agree");
