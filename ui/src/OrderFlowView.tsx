@@ -264,11 +264,12 @@ export function OrderFlowView() {
         <table><thead><tr><th>time</th><th>price</th><th>size</th><th>side</th></tr></thead>
           <tbody>{big.map((t) => <tr key={t.time + "-" + t.price} className="tape-row"><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>)}</tbody>
         </table>
-        <h5 className="dim small">Iceberg candidates</h5>
+        <h5 className="dim small">Level refill activity</h5>
         <p className="dim small">
-          A price that kept getting hit inside 60 seconds while it did not move: at least 5 prints within 0.02% of the same price, totalling 4x the median print and at least 5% of
-          everything that traded in that minute, and at least 0.05% away from the last price, because refilling at the touch is ordinary market making rather than a hidden order.
-          An inference from the tape, not an identification: a sweep filling at one level makes the same shape.
+          Prices that kept getting hit inside 60 seconds while they did not move: at least 5 prints within 0.02% of the same price, totalling 4x the median print and at least 5% of
+          everything that traded in that minute, and at least 0.05% away from the last price, because refilling at the touch is ordinary market making.
+          This measures refilling, not a hidden order: a sweep filling at one level, a market maker topping up, and an iceberg all leave the same shape on the tape, so the panel does
+          not claim to tell them apart.
         </p>
         {ice.length === 0 ? <p className="dim small">None in the buffer this tape holds.</p> : (
           <table><thead><tr><th>level</th><th>window</th><th>prints</th><th>total size</th><th>buy share</th></tr></thead>
