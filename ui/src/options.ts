@@ -221,3 +221,11 @@ export function dvolStats(series: { t: number; v: number }[]): DvolStats {
   const below = vs.filter((v) => v < last).length;
   return { last, percentile: Math.round((below / vs.length) * 100), low: Math.min(...vs), high: Math.max(...vs), points: vs.length };
 }
+
+/** Which side of the chain is in the money at this strike. Deribit reports a mark IV for both sides, but an
+ *  in-the-money option's IV is a model output rather than a market quote, so panels dim it instead of showing
+ *  it as a peer of the out-of-the-money smile. */
+export function itmSide(strike: number, spot: number | null): "call" | "put" | null {
+  if (spot === null || !(strike > 0) || !(spot > 0) || strike === spot) return null;
+  return strike < spot ? "call" : "put";
+}
