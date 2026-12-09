@@ -69,18 +69,21 @@ async function getJson(url, ms = 8000) {
 async function okx(coin) {
     const inst = `${coin}-USDT-SWAP`;
     const v = { venue: "OKX", funding: null, intervalHours: 8, nextFunding: null, oi: null, oiUnit: null, mark: null, error: null };
-    const [f, oi] = await Promise.allSettled([
+    const [f, oi, mk] = await Promise.allSettled([
         getJson(`https://www.okx.com/api/v5/public/funding-rate?instId=${inst}`),
         getJson(`https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=${inst}`),
+        getJson(`https://www.okx.com/api/v5/public/mark-price?instType=SWAP&instId=${inst}`),
     ]);
     if (f.status === "fulfilled") {
         const d = f.value?.data?.[0];
         if (d) {
             v.funding = num(d.fundingRate);
             v.nextFunding = num(d.fundingTime);
-            v.mark = num(d.markPx);
         }
     }
+    // The funding response carries no mark price, so the mark comes from the mark-price endpoint.
+    if (mk.status === "fulfilled")
+        v.mark = num(mk.value?.data?.[0]?.markPx);
     if (oi.status === "fulfilled") {
         const d = oi.value?.data?.[0];
         if (d) {
@@ -95,18 +98,22 @@ async function okx(coin) {
 async function bitget(coin) {
     const sym = `${coin}USDT`;
     const v = { venue: "Bitget", funding: null, intervalHours: 8, nextFunding: null, oi: null, oiUnit: null, mark: null, error: null };
-    const [f, oi] = await Promise.allSettled([
+    const [f, oi, tk] = await Promise.allSettled([
         getJson(`https://api.bitget.com/api/v2/mix/market/current-fund-rate?symbol=${sym}&productType=usdt-futures`),
         getJson(`https://api.bitget.com/api/v2/mix/market/open-interest?symbol=${sym}&productType=usdt-futures`),
+        getJson(`https://api.bitget.com/api/v2/mix/market/ticker?symbol=${sym}&productType=usdt-futures`),
     ]);
     if (f.status === "fulfilled") {
         const d = f.value?.data?.[0];
+        // Bitget names the next settlement "nextUpdate"; the funding endpoint publishes no mark price.
         if (d) {
             v.funding = num(d.fundingRate);
-            v.nextFunding = num(d.nextFundingTime);
+            v.nextFunding = num(d.nextUpdate);
             v.intervalHours = Number(d.fundingRateInterval) || 8;
         }
     }
+    if (tk.status === "fulfilled")
+        v.mark = num(tk.value?.data?.[0]?.markPrice);
     if (oi.status === "fulfilled") {
         const d = oi.value?.data?.openInterestList?.[0];
         if (d) {
