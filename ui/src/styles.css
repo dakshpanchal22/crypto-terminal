@@ -261,3 +261,17 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .story-read h5 { margin: 12px 0 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber, #f0a030); }
 .story-read ul { margin: 4px 0 4px 16px; padding: 0; }
 .story-read li { margin: 2px 0; }
+/* Order Flow desk: footprint ladder, delta chart, tape tables. */
+.of-wrap { overflow-x: auto; overflow-y: auto; max-height: 520px; border: 1px solid var(--line); border-radius: 4px; }
+.of-grid { border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; width: 100%; }
+.of-grid th, .of-grid td { padding: 1px 6px; white-space: nowrap; text-align: right; border-bottom: 1px solid var(--line); }
+.of-grid thead th { position: sticky; top: 0; background: var(--panel-2); color: var(--dim); font-weight: 600; z-index: 1; }
+.of-grid .of-px { position: sticky; left: 0; background: var(--panel-2); color: var(--dim); text-align: left; }
+.of-cell .of-sell { color: var(--down); }
+.of-cell .of-buy { color: var(--up); }
+.of-cell .of-x { color: var(--dim); margin: 0 2px; font-size: 9px; }
+.of-cell.of-imb { background: rgba(255, 162, 31, 0.14); font-weight: 700; }
+.of-cell.of-imb.of-ask { box-shadow: inset 0 0 0 1px rgba(61, 220, 132, 0.55); }
+.of-cell.of-imb.of-bid { box-shadow: inset 0 0 0 1px rgba(255, 75, 75, 0.55); }
+.of-grid .of-foot td { border-top: 1px solid var(--line-2); font-weight: 700; }
+.of-svg { width: 100%; height: 180px; display: block; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; }
