@@ -146,7 +146,7 @@ export default function App() {
 
   const [statusEl, setStatusEl] = useState<HTMLElement | null>(null);
   useEffect(() => setStatusEl(document.getElementById("nav-status")), []);
-  const statusNode = <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? (HOSTED ? "live: Binance public data" : "engine connected") : HOSTED ? "connecting to Binance public data..." : "engine offline: start it with cargo run"}</span>;
+  const statusNode = <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? (HOSTED ? "live: Binance spot stream" : "engine connected") : HOSTED ? "connecting to Binance spot..." : "engine offline: start it with cargo run"}</span>;
   return (
     <div className="app">
       {statusEl && createPortal(statusNode, statusEl)}
