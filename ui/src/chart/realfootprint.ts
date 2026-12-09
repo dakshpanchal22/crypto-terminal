@@ -112,13 +112,13 @@ export function cumulativeDelta(fp: RealFootprint): { time: number; value: numbe
   return out;
 }
 
-/** Prints far above the usual size in the window: the 99th percentile of print size, at least 10 prints and
- *  at most 80 of them, biggest first. These are the aggressive fills worth seeing on the chart. */
-export function bigPrints(trades: Trade[] | null | undefined, fromMs: number, toMs: number, max = 80): { time: number; price: number; qty: number; isSell: boolean }[] {
+/** Prints far above the usual size in the window: the 99.5th percentile of print size, and at most 40 of them,
+ *  biggest first. These are the aggressive fills worth seeing; the cap keeps the chart readable. */
+export function bigPrints(trades: Trade[] | null | undefined, fromMs: number, toMs: number, max = 40): { time: number; price: number; qty: number; isSell: boolean }[] {
   const rows = (trades ?? []).filter((t) => t.qty > 0 && Number.isFinite(t.price) && t.time >= fromMs && t.time <= toMs);
   if (rows.length < 40) return [];
   const qs = rows.map((t) => t.qty).sort((a, b) => a - b);
-  const cut = qs[Math.floor(qs.length * 0.99)];
+  const cut = qs[Math.floor(qs.length * 0.995)];
   const big = rows.filter((t) => t.qty >= cut).sort((a, b) => b.qty - a.qty).slice(0, max);
   return big.map((t) => ({ time: t.time, price: t.price, qty: t.qty, isSell: t.isSell }));
 }
