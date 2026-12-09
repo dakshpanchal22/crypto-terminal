@@ -58,7 +58,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
       <div className="toolbar">
         {WINDOWS.map(([n], i) => <button key={n} className={i === win ? "active" : ""} onClick={() => setWin(i)}>{n}</button>)}
       </div>
-      {!s && <p className="dim">Loading...</p>}
+      {!s && <p className="dim">reading liquidations from the venues...</p>}
       {s && (
         <>
           <div className="liq-bar" title="long vs short liquidated">
