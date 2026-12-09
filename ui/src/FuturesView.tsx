@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { annualise, basis, fetchFutures, fetchFuturesDirect, untilFunding, ladder, FUT_MAJORS, type FutRow } from "./futures";
 import { cascade, cascadeTone, fetchLiquidationsMany, formatUsd, type Liq } from "./liquidations";
 import { PerpChart } from "./PerpChart";
+import { pctOf } from "./format";
 
 const REFRESH_MS = 60_000;
 
@@ -101,7 +102,7 @@ export function FuturesView() {
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.error ? "-" : untilFunding(v.nextFunding, seen || Date.now())}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }}>{fmtOi(v.oi, v.oiUnit)}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">{partial ? "reading proxy..." : "no free history"}</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
-                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? (partial ? "reading proxy..." : "-") : `${(v.longShort * 100).toFixed(1)}%`}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? (partial ? "reading proxy..." : "-") : pctOf(v.longShort * 100, 1)}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className={b === null ? "dim" : b >= 0 ? "up" : "down"}>{pct(b, 3)}</td>
                   </tr>
                 );
