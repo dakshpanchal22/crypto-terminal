@@ -167,7 +167,7 @@ export default function App() {
             {([1, 2, 3, 4, 6] as const).map((n) => <button key={n} className={layout === n ? "active" : ""} onClick={() => { setLayout(n); setTab("chart"); }} title={n === 1 ? "Single chart" : `${n} synced charts`}>{n === 1 ? "1 chart" : `${n} charts`}</button>)}
           </div>
           {tab === "chart" && layout !== 1 && <ChartGrid count={layout} intervals={INTERVALS} chartType={chartType} ind={ind} theme={theme} />}
-          {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpList[0]?.candles ?? null} symbol={symbol} compareSymbol={cmpList[0]?.symbol ?? null} extraCompare={cmpList.slice(1)} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} />)}
+          {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas trades={live.trades} candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpList[0]?.candles ?? null} symbol={symbol} compareSymbol={cmpList[0]?.symbol ?? null} extraCompare={cmpList.slice(1)} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} />)}
           {tab === "cloud" && <CloudPanel />}
           {tab === "ai" && <AssistantPanel symbol={symbol} context={buildContext({ symbol, interval, candles, signal, lastPrice: live.lastPrice ?? null })} />}
           {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
