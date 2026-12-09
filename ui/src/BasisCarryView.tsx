@@ -78,7 +78,10 @@ export function BasisCarryView() {
 
   const rows = useMemo(() => rankCarry(carryRows(perp, spot)), [perp, spot]);
   const usable = rows.filter((r) => r.carryApr !== null);
-  const perpAnswering = perp.filter((p) => p.mark !== null).length;
+  // A venue that returned funding but no mark price did answer, so the warning
+  // above the table must not claim otherwise; the per-row note carries the gap.
+  const perpAnswering = perp.filter((p) => p.mark !== null || p.fundingRate !== null).length;
+  const noMarks = perp.length > 0 && perp.every((p) => p.mark === null);
 
   return (
     <div className="page">
@@ -104,6 +107,7 @@ export function BasisCarryView() {
         </p>
         {busy && perp.length === 0 && <div className="dim">Reading funding and spot quotes...</div>}
         {!busy && perpAnswering === 0 && <div className="warn">No perp venue answered. That is a network result, not a market result.</div>}
+        {!busy && noMarks && perpAnswering > 0 && <div className="warn">These venues returned funding but no mark price, so no basis can be computed from this read. That is a data gap here, not a zero basis.</div>}
         {rows.length > 0 && (
           <table className="basis">
             <thead>
