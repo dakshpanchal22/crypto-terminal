@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseExpiry, parseOptions, expiries, chainFor, putCallRatio, maxPain, atmIv, termStructure, skew10, parseFutures, parseDvol, parseFundingHist } from "./options";
+import { parseExpiry, parseOptions, expiries, chainFor, putCallRatio, maxPain, atmIv, termStructure, skew10, skew25, dvolStats, parseFutures, parseDvol, parseFundingHist } from "./options";
 import { parseRoute } from "./router";
 
 const row = (name: string, o: Record<string, unknown> = {}) => ({ instrument_name: name, mark_iv: 50, bid_price: 0.01, ask_price: 0.02, mark_price: 0.015, open_interest: 10, volume: 1, underlying_price: 100000, ...o });
@@ -72,6 +72,37 @@ describe("greeks and smile", () => {
   });
   it("refuses meaningless inputs", () => {
     expect(bsGreeks(100, 100, 0.1, 20, "C")).toBeNull(); expect(bsGreeks(100, 100, 30, 0, "C")).toBeNull(); expect(bsGreeks(0, 100, 30, 20, "C")).toBeNull();
+  });
+  it("smile skips strikes with a one-sided quote", () => {
+    const o = parseOptions({ result: [
+      row("BTC-9DEC26-95000-P", { mark_iv: 70, bid_price: 0 }),
+      row("BTC-9DEC26-90000-P", { mark_iv: 60, bid_price: null }),
+      row("BTC-9DEC26-105000-C", { mark_iv: 55 }),
+    ] });
+    expect(smilePoints(chainFor(o, "9DEC26"), 100000)).toEqual([{ strike: 105000, iv: 55 }]);
+  });
+  it("25-delta risk reversal picks the nearest 25-delta wings", () => {
+    const o = parseOptions({ result: [
+      row("BTC-9DEC26-90000-P", { mark_iv: 65 }), row("BTC-9DEC26-90000-C", { mark_iv: 65 }),
+      row("BTC-9DEC26-100000-P", { mark_iv: 50 }), row("BTC-9DEC26-100000-C", { mark_iv: 50 }),
+      row("BTC-9DEC26-110000-C", { mark_iv: 55 }), row("BTC-9DEC26-110000-P", { mark_iv: 55 }),
+    ] });
+    const ch = chainFor(o, "9DEC26");
+    const s = skew25(ch, 100000, 30);
+    expect(s.putStrike).toBe(90000); expect(s.callStrike).toBe(110000);
+    expect(s.rr).toBeCloseTo(-10, 6);
+    expect(s.butterfly).toBeCloseTo((65 + 55) / 2 - 50, 6);
+    expect(skew25(ch, null, 30).rr).toBeNull();
+    expect(skew25(ch, 100000, 0).rr).toBeNull();
+  });
+  it("volatility index percentile needs a real year of closes", () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ t: i, v: i + 1 }));
+    const s = dvolStats(many);
+    expect(s.last).toBe(100); expect(s.points).toBe(100); expect(s.percentile).toBe(99);
+    expect(s.low).toBe(1); expect(s.high).toBe(100);
+    const few = dvolStats([{ t: 0, v: 40 }, { t: 1, v: 44 }]);
+    expect(few.last).toBe(44); expect(few.percentile).toBeNull(); expect(few.low).toBeNull();
+    expect(dvolStats([])).toEqual({ last: null, percentile: null, low: null, high: null, points: 0 });
   });
   it("smile uses OTM options inside the band", () => {
     const o = parseOptions({ result: [row("BTC-9DEC26-90000-C", { mark_iv: 99 }), row("BTC-9DEC26-90000-P", { mark_iv: 60 }), row("BTC-9DEC26-110000-C", { mark_iv: 55 }), row("BTC-9DEC26-110000-P", { mark_iv: 99 }), row("BTC-9DEC26-200000-C", { mark_iv: 70 })] });
