@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { equity, newAccount, placeOrder, unrealizedPnl } from "./paper";
+import { equity, markPrice, newAccount, placeOrder, unrealizedPnl } from "./paper";
 
 const free = { feeBps: 0, slippageBps: 0 };
 const ok = (r: any) => {
@@ -45,5 +45,15 @@ describe("paper trading", () => {
     expect(a.realizedPnl).toBe(10);
     expect(a.positions[0].qty).toBe(-1);
     expect(a.positions[0].avgPrice).toBe(110);
+  });
+});
+
+describe("markPrice", () => {
+  it("prefers the live price, falls back to the last close, then zero", () => {
+    expect(markPrice({ BTCUSDT: 49000 }, "BTCUSDT", 48000)).toBe(49000);
+    expect(markPrice({ BTCUSDT: 0 }, "BTCUSDT", 48000)).toBe(48000);
+    expect(markPrice(undefined, "BTCUSDT", 48000)).toBe(48000);
+    expect(markPrice({}, "BTCUSDT", null)).toBe(0);
+    expect(markPrice({ BTCUSDT: NaN }, "BTCUSDT", 48000)).toBe(48000);
   });
 });
