@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { ago, fetchBrief, type BriefPayload } from "./news";
+import { downloadPdf, downloadXlsx } from "./exporters";
 import { HISTORY_API } from "./hosted";
 
 const biasClass = (b: string) => (b === "bullish" ? "up" : b === "bearish" ? "down" : "dim");
@@ -11,6 +12,7 @@ const biasClass = (b: string) => (b === "bullish" ? "up" : b === "bearish" ? "do
 export function NewsBrief({ onClose }: { onClose: () => void }) {
   const [data, setData] = useState<BriefPayload | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [ex, setEx] = useState<{ kind: "pdf" | "xlsx"; busy: boolean; name?: string; bytes?: number; err?: string } | null>(null);
 
   useEffect(() => {
     let dead = false;
@@ -19,6 +21,17 @@ export function NewsBrief({ onClose }: { onClose: () => void }) {
       .catch((e) => { if (!dead) setErr(String((e as Error)?.message ?? e).slice(0, 120)); });
     return () => { dead = true; };
   }, []);
+
+  const runExport = async (kind: "pdf" | "xlsx") => {
+    if (!data) return;
+    setEx({ kind, busy: true });
+    try {
+      const res = kind === "pdf" ? await downloadPdf(data) : await downloadXlsx(data);
+      setEx({ kind, busy: false, name: res.name, bytes: res.bytes });
+    } catch (e) {
+      setEx({ kind, busy: false, err: String((e as Error)?.message ?? e).slice(0, 90) });
+    }
+  };
 
   const r = data?.report ?? null;
   const byId = new Map((data?.items ?? []).map((i) => [i.id, i]));
@@ -30,6 +43,12 @@ export function NewsBrief({ onClose }: { onClose: () => void }) {
           <span className="news-src">AI news brief</span>
           {data?.model && <span className="dim small">model: {data.model}</span>}
           {data?.generated && <span className="dim small">· {ago(data.generated)}</span>}
+          {data && (r || data.raw) && (
+            <>
+              <button className="news-export" disabled={!!ex?.busy} onClick={() => runExport("pdf")}>{ex?.busy && ex.kind === "pdf" ? "building..." : "Export PDF"}</button>
+              <button className="news-export" disabled={!!ex?.busy} onClick={() => runExport("xlsx")}>{ex?.busy && ex.kind === "xlsx" ? "building..." : "Export XLSX"}</button>
+            </>
+          )}
           <button className="news-close" onClick={onClose}>close</button>
         </div>
 
@@ -98,6 +117,13 @@ export function NewsBrief({ onClose }: { onClose: () => void }) {
 
             {r.limits && <p className="small dim">What the model said it could not support: {r.limits}</p>}
           </>
+        )}
+
+        {ex && !ex.busy && (
+          <p className="small">
+            {ex.err ? <span className="down">Export failed: {ex.err}</span> : <span className="up">Exported {ex.name} ({(Number(ex.bytes) / 1024).toFixed(0)} KB)</span>}
+            <span className="dim"> Contains the same text as this panel, including the model label and its limits line.</span>
+          </p>
         )}
 
         {data && (
