@@ -147,3 +147,19 @@ describe("point and figure", () => {
   });
   it("keeps total volume", () => { const p = pointFigure(mk([10, 11, 12, 13, 12, 11, 10, 9]), 1, 3); expect(p.reduce((a, k) => a + k.volume, 0)).toBe(8); });
 });
+
+import { kagi, kagiThick } from "./math";
+describe("kagi", () => {
+  const mk = (cl: number[]) => cl.map((c, i) => ({ time: i * 60, open: c, high: c, low: c, close: c, volume: 1 }));
+  it("extends a line and reverses only after the reversal amount", () => {
+    const k = kagi(mk([10, 12, 14, 13, 11, 9]), 3);
+    expect(k.length).toBe(2); expect(k[0].open).toBe(10); expect(k[0].close).toBe(14); expect(k[1].open).toBe(14); expect(k[1].close).toBe(9);
+  });
+  it("ignores small pullbacks", () => { expect(kagi(mk([10, 12, 11, 13, 12]), 3).length).toBe(1); });
+  it("is empty for tiny input or bad reversal", () => { expect(kagi(mk([5]), 1)).toEqual([]); expect(kagi(mk([5, 6]), 0)).toEqual([]); expect(kagi(mk([5, 5, 5]), 1)).toEqual([]); });
+  it("conserves volume", () => { expect(kagi(mk([10, 12, 14, 13, 11, 9]), 3).reduce((a, k) => a + k.volume, 0)).toBe(6); });
+  it("flags thick after breaking the prior high and thin after breaking the prior low", () => {
+    const k = kagi(mk([10, 14, 11, 16, 12, 8]), 3);
+    expect(kagiThick(k)).toEqual([true, true, true, false].slice(0, k.length));
+  });
+});
