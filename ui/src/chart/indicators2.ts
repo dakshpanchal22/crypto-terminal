@@ -217,3 +217,19 @@ export function htfEma(c: Candle[], htfSec: number, n = 20): number[] {
   }
   return out;
 }
+
+/** Session levels from candles, in UTC: previous day high, low, close, today's open, previous week high and low (weeks start Monday UTC). A level is missing when the loaded history does not cover that period. Not exchange session times. */
+export function sessionLevels(c: { time: number; open: number; high: number; low: number; close: number }[]): { label: string; price: number }[] {
+  if (c.length === 0) return [];
+  const DAY = 86400, day = (t: number) => Math.floor(t / DAY), week = (t: number) => Math.floor((day(t) + 3) / 7);
+  const last = c[c.length - 1], dToday = day(last.time), wToday = week(last.time);
+  const agg = (f: (k: (typeof c)[number]) => boolean) => { let hi = -Infinity, lo = Infinity, cl = NaN, n = 0; for (const k of c) if (f(k)) { hi = Math.max(hi, k.high); lo = Math.min(lo, k.low); cl = k.close; n++; } return n ? { hi, lo, cl } : null; };
+  const out: { label: string; price: number }[] = [];
+  const dPrev = dToday - 1;
+  const pd = agg((k) => day(k.time) === dPrev), today = c.find((k) => day(k.time) === dToday);
+  const pw = agg((k) => week(k.time) === wToday - 1);
+  if (today) out.push({ label: "DO", price: today.open });
+  if (pd) out.push({ label: "PDH", price: pd.hi }, { label: "PDL", price: pd.lo }, { label: "PDC", price: pd.cl });
+  if (pw) out.push({ label: "PWH", price: pw.hi }, { label: "PWL", price: pw.lo });
+  return out;
+}
