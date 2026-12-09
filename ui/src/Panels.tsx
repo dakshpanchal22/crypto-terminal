@@ -2,6 +2,7 @@
 
 import { Depth, Ticker, Trade } from "./types";
 import { SignalResult } from "./signals";
+import { baseOf } from "./format";
 import { bigPrintThreshold, cumulativeDepth, pressure, sharePct, type DepthCurve } from "./orderflow";
 
 const fmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -62,7 +63,9 @@ function DepthChart({ curve, digits }: { curve: DepthCurve; digits: number }) {
   );
 }
 
-export function OrderBook({ depth }: { depth: Depth | null }) {
+export function OrderBook({ depth, symbol }: { depth: Depth | null; symbol: string }) {
+  const base = baseOf(symbol);
+  const quote = symbol.endsWith("USDT") ? "USDT" : "quote";
   if (!depth) return <div className="panel"><h3>Order book</h3><p className="dim">Waiting for data...</p></div>;
   const bids = depth.bids.slice(0, 12).map(([p, q]) => ({ p: Number(p), q: Number(q) }));
   const asks = depth.asks.slice(0, 12).map(([p, q]) => ({ p: Number(p), q: Number(q) }));
@@ -80,9 +83,9 @@ export function OrderBook({ depth }: { depth: Depth | null }) {
   );
   return (
     <div className="panel">
-      <h3>Order book <span className="dim">(top 12 each side)</span></h3>
+      <h3>Order book <span className="dim">(top 12 each side, price in {quote}, size in {base})</span></h3>
       <div className="ob">{[...asks].reverse().map((a) => row(a, "ask"))}</div>
-      <div className="spread">spread {fmt(asks[0].p - bids[0].p, d)}</div>
+      <div className="spread">spread {fmt(asks[0].p - bids[0].p, d)} {quote}</div>
       <div className="ob">{bids.map((b) => row(b, "bid"))}</div>
       <DepthChart curve={cumulativeDepth(depth)} digits={d} />
       <p className="dim small">Buy-side share of visible size: {sharePct(imbalance)} (above 50% = more buy orders waiting)</p>
@@ -91,13 +94,14 @@ export function OrderBook({ depth }: { depth: Depth | null }) {
   );
 }
 
-export function TradesTape({ trades }: { trades: Trade[] }) {
+export function TradesTape({ trades, symbol }: { trades: Trade[]; symbol: string }) {
+  const base = baseOf(symbol);
   const seen = trades.slice(0, 200);
   const p = pressure(seen);
   const big = bigPrintThreshold(seen);
   return (
     <div className="panel">
-      <h3>Trades <span className="dim">(green = buyer was aggressive)</span></h3>
+      <h3>Trades <span className="dim">(green = buyer was aggressive, size in {base})</span></h3>
       <div className="tape">
         {trades.slice(0, 20).map((t) => (
           <div key={t.id} className="tape-row">
@@ -111,7 +115,7 @@ export function TradesTape({ trades }: { trades: Trade[] }) {
       {seen.length > 0 && (
         <p className="dim small">
           Aggressive buy share of the last {seen.length} prints: {sharePct(p.buyShare)}
-          {big !== null ? ` · prints of ${big.toFixed(4)} or more are marked (top 10% of this tape, not a fixed size)` : " · too few prints yet to call any of them big"}
+          {big !== null ? ` · prints of ${big.toFixed(4)} ${base} or more are marked (top 10% of this tape, not a fixed size)` : " · too few prints yet to call any of them big"}
         </p>
       )}
     </div>
