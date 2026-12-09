@@ -26,6 +26,13 @@ describe("buildHeat", () => {
     expect(h.max).toBeCloseTo(5, 9);
   });
 
+  it("covers the whole book, not just the touch", () => {
+    const snaps = [snap(1000, [[98, 1], [99.9, 1]], [[100.1, 1], [104, 1]])];
+    const h = buildHeat(snaps, 4)!;
+    expect(h.low).toBeCloseTo(98, 9);
+    expect(h.high).toBeCloseTo(104, 9);
+  });
+
   it("puts the best bid in the top bid band and the best ask above it", () => {
     const h = buildHeat([snap(1000, [[99, 1]], [[101, 1]])], 4)!;
     expect(h.cols[0].bid[0]).toBe(1); // 99 sits in the lowest band
