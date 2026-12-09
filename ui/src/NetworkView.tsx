@@ -8,6 +8,7 @@ import { lendingProtocols, loadDefi as loadDefiSnapshot, type DefiSnapshot } fro
 import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainDex, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
 import { parseOkxSpot } from "./spotVenues";
 import { num0 } from "./format";
+import { Fresh } from "./Fresh";
 
 const ETH_RPC = "https://ethereum-rpc.publicnode.com";
 const px = (v: number | null) => (v === null ? "-" : v >= 1 ? `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${v.toFixed(4)}`);
@@ -178,8 +179,9 @@ export function NetworkView() {
         <h3>Network <small>on-chain, read from public nodes</small></h3>
         <p className="dim small">
           Bitcoin numbers come from mempool.space, Ethereum gas from a public JSON-RPC node's eth_gasPrice, prices from OKX tickers.
-          No keys, no paid provider, refreshed every 30s{when ? `, last read ${new Date(when).toLocaleTimeString()}` : ""}.
+          No keys, no paid provider.
         </p>
+        <Fresh at={when} every="30 s" />
         {busy && !btc && <div className="dim">Reading the chains...</div>}
         {btc?.error && <div className="warn">{btc.error}</div>}
         {summary.length > 0 && (
@@ -235,8 +237,9 @@ export function NetworkView() {
 
         <h4>DeFi depth <small className="dim">DefiLlama, free public API</small></h4>
         <p className="small dim">
-          Chain TVL, spot DEX volume and stablecoin supply all come from DefiLlama's own aggregates, read by this browser. They move over hours, so they refresh every ten minutes{defi ? `, last read ${new Date(defi.at).toLocaleTimeString()}` : ""}.
+          Chain TVL, spot DEX volume and stablecoin supply all come from DefiLlama's own aggregates, read by this browser. They move over hours, so the refresh is every ten minutes.
         </p>
+        <Fresh at={defi ? defi.at : null} every="10 min" staleAfterMs={1_200_000} />
         {defiBusy && !defi && <div className="dim">Reading DefiLlama...</div>}
         {defi?.errors.length ? <div className="warn">DefiLlama did not answer for {defi.errors.join("; ")}. Those figures are left blank rather than filled in.</div> : null}
         {defi && (
