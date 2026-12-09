@@ -85,7 +85,7 @@ export function OrderBook({ depth }: { depth: Depth | null }) {
       <div className="spread">spread {fmt(asks[0].p - bids[0].p, d)}</div>
       <div className="ob">{bids.map((b) => row(b, "bid"))}</div>
       <DepthChart curve={cumulativeDepth(depth)} digits={d} />
-      <p className="dim small">Buy-side share of visible size: {(imbalance * 100).toFixed(0)}% (above 50% = more buy orders waiting)</p>
+      <p className="dim small">Buy-side share of visible size: {sharePct(imbalance)} (above 50% = more buy orders waiting)</p>
       <p className="dim small">Curve height is cumulative size from the mid, so a fat right shoulder means more asks stacked above than bids below.</p>
     </div>
   );
