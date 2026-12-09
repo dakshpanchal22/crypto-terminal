@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshness, hhmmss, num0, num2, price } from "./format";
+import { freshness, hhmmss, num0, num2, price, pctOf } from "./format";
 
 describe("panel freshness", () => {
   it("says nothing was read yet rather than showing a fake time", () => {
@@ -37,5 +37,15 @@ describe("one count rule and one money rule", () => {
   it("money that is not compacted keeps two decimals", () => {
     expect(num2(1234.5)).toBe("1,234.50");
     expect(num2(null)).toBe("-");
+  });
+});
+
+describe("pctOf", () => {
+  it("formats an already-percentage value with no sign and a dash for gaps", () => {
+    expect(pctOf(12.345, 1)).toBe("12.3%");
+    expect(pctOf(0, 0)).toBe("0%");
+    expect(pctOf(-3.2, 1)).toBe("-3.2%");
+    expect(pctOf(null)).toBe("-");
+    expect(pctOf(NaN)).toBe("-");
   });
 });
