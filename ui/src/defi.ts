@@ -2,10 +2,14 @@
 export type Protocol = { name: string; slug: string; category: string; chains: string[]; tvl: number; d1: number | null; d7: number | null; url: string };
 export type Chain = { name: string; tvl: number };
 export type Stable = { name: string; symbol: string; pegType: string; circulating: number; price: number | null };
+/** One yield pool, as DefiLlama reports it at build time. apy is theirs, split into base and reward where they say. */
+export type YieldPool = { project: string; chain: string; symbol: string; tvlUsd: number; apy: number; apyBase: number | null; apyReward: number | null; stablecoin: boolean; ilRisk: string | null };
+
 export type DefiSnapshot = {
   version: 1; generatedAt: string;
   sources: { id: string; ok: boolean; count: number; error?: string }[];
   protocols: Protocol[]; chains: Chain[]; stables: Stable[];
+  yields?: YieldPool[];
 };
 
 const n = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -40,6 +44,26 @@ export function categoryTotals(p: Protocol[]): { category: string; tvl: number; 
   const m = new Map<string, { tvl: number; count: number }>();
   for (const x of p) { const e = m.get(x.category) ?? { tvl: 0, count: 0 }; e.tvl += x.tvl; e.count++; m.set(x.category, e); }
   return [...m.entries()].map(([category, v]) => ({ category, ...v })).sort((a, b) => b.tvl - a.tvl);
+}
+
+/** Top yield pools by TVL. Pools under $1M are dropped as noise, and so is anything above 1000% APY, which in
+ *  practice is a short-lived reward game rather than a rate anyone can hold. Both exclusions are stated on the page. */
+export function toYields(raw: unknown, top = 40): YieldPool[] {
+  const obj = raw as { data?: unknown } | null;
+  const rows = Array.isArray(obj?.data) ? obj.data : Array.isArray(raw) ? raw : [];
+  const out: YieldPool[] = [];
+  for (const r of rows) {
+    const tvl = n(r?.tvlUsd), apy = n(r?.apy);
+    if (tvl === null || tvl < 1_000_000 || apy === null || apy < 0 || apy > 1000) continue;
+    if (!s(r?.project) || !s(r?.symbol)) continue;
+    out.push({ project: s(r.project), chain: s(r.chain) || "unknown", symbol: s(r.symbol), tvlUsd: tvl, apy, apyBase: n(r.apyBase), apyReward: n(r.apyReward), stablecoin: r?.stablecoin === true, ilRisk: s(r.ilRisk) || null });
+  }
+  return out.sort((a, b) => b.tvlUsd - a.tvlUsd).slice(0, top);
+}
+
+/** Lending protocols from the snapshot, biggest first. Same list the DEFI tab uses, filtered to that category. */
+export function lendingProtocols(p: Protocol[], top = 6): Protocol[] {
+  return p.filter((x) => x.category === "Lending").slice(0, top);
 }
 
 let cache: Promise<DefiSnapshot> | null = null;
