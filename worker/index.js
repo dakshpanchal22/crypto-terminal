@@ -161,6 +161,96 @@ async function derivSnapshot(env) {
   return { inserted: rows.length, errors };
 }
 
+// News collector: the public RSS feeds are fetched here, server-side, because browsers cannot read them
+// (no CORS). Nothing is written or invented: an item is only ever the feed's own headline, summary and link,
+// and a feed that does not answer is reported as down for that refresh instead of being faked.
+const NEWS_FEEDS = [
+  ['CoinDesk', 'https://www.coindesk.com/arc/outboundfeeds/rss/'],
+  ['Cointelegraph', 'https://cointelegraph.com/rss'],
+  ['Decrypt', 'https://decrypt.co/feed'],
+  ['The Block', 'https://www.theblock.co/rss.xml'],
+  ['Bitcoin Magazine', 'https://bitcoinmagazine.com/.rss/full/'],
+  ['News.Bitcoin.com', 'https://news.bitcoin.com/feed/'],
+  ['CryptoSlate', 'https://cryptoslate.com/feed/'],
+];
+
+const decode = (s) => String(s || '')
+  .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+
+const stripTags = (s) => decode(String(s || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+function tagOf(block, name) {
+  const m = new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + name + '>', 'i').exec(block);
+  return m ? m[1].trim() : '';
+}
+
+/** RSS and Atom both, with the fields the panel needs. Bad items are dropped, never repaired. */
+function parseFeed(xml, source) {
+  const blocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || xml.match(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry>/gi) || [];
+  const out = [];
+  for (const b of blocks.slice(0, 40)) {
+    const title = stripTags(tagOf(b, 'title'));
+    let link = decode(tagOf(b, 'link')).trim();
+    if (!link) { const m = /<link[^>]*href="([^"]+)"/i.exec(b); link = m ? decode(m[1]).trim() : ''; }
+    const dateRaw = tagOf(b, 'pubDate') || tagOf(b, 'published') || tagOf(b, 'updated') || tagOf(b, 'dc:date');
+    const t = Date.parse(decode(dateRaw));
+    const summary = stripTags(tagOf(b, 'description') || tagOf(b, 'summary') || tagOf(b, 'content:encoded'));
+    const creator = stripTags(tagOf(b, 'dc:creator') || tagOf(b, 'author'));
+    const im = /<enclosure[^>]*url="([^"]+)"/i.exec(b) || /<media:content[^>]*url="([^"]+)"/i.exec(b);
+    if (!title || !/^https?:\/\//i.test(link) || !isFinite(t)) continue;
+    out.push({ title, link, source, published: t, summary: summary.slice(0, 400), author: creator.slice(0, 60), image: im ? decode(im[1]) : null });
+  }
+  return out;
+}
+
+async function fetchText(url, ms = 9000) {
+  let lastErr = null;
+  for (let i = 0; i < 2; i++) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow', headers: { accept: 'application/rss+xml, application/xml, text/xml, */*', 'user-agent': 'Mozilla/5.0 (compatible; krypto-shesha/1.0)' } });
+      if (r.ok) return await r.text();
+      lastErr = new Error('http ' + r.status);
+      if (r.status !== 429 && r.status < 500) throw lastErr;
+    } catch (e) {
+      lastErr = e;
+    } finally { clearTimeout(t); }
+    await sleep(400 + i * 500);
+  }
+  throw lastErr || new Error('fetch failed');
+}
+
+let NEWS_CACHE = { at: 0, body: null };
+
+async function newsFeed(env) {
+  const now = Date.now();
+  if (NEWS_CACHE.body && now - NEWS_CACHE.at < 120000) return NEWS_CACHE.body;
+  const lists = [], sources = [];
+  for (const [name, url] of NEWS_FEEDS) {
+    try {
+      const xml = await fetchText(url);
+      const items = parseFeed(xml, name);
+      lists.push(items);
+      sources.push({ name, ok: true, count: items.length });
+    } catch (e) {
+      sources.push({ name, ok: false, count: 0, error: String(e && e.message || e).slice(0, 40) });
+    }
+  }
+  const seenLink = new Set(), seenTitle = new Set(), items = [];
+  for (const it of lists.flat().sort((a, b) => b.published - a.published)) {
+    const key = it.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (seenLink.has(it.link) || (key && seenTitle.has(key))) continue;
+    seenLink.add(it.link); if (key) seenTitle.add(key);
+    items.push(it);
+  }
+  const body = { items: items.slice(0, 120), sources, fetched: now };
+  NEWS_CACHE = { at: now, body };
+  return body;
+}
+
 // Guarded: a missing table or a dead venue must never break the price snapshot.
 async function maybeDeriv(env) {
   try {
@@ -244,6 +334,14 @@ async function handle(req, env) {
     const rows = await env.DB.prepare('SELECT ts,price,vol24h,change24h FROM snapshots WHERE symbol=? AND ts>=? ORDER BY ts').bind(symbol, since).all();
     return json({ symbol, quote: 'USD', hours, source: 'Coinbase Exchange 24h stats, sampled every 5 minutes by Krypto Shesha', points: rows.results }, 200, { 'cache-control': 'public, max-age=60' });
   }
+  if (p === '/api/news') {
+    try {
+      const n = await newsFeed(env);
+      return json(n, 200, { 'cache-control': 'public, max-age=120' });
+    } catch (e) {
+      return json({ items: [], sources: [], error: 'news fetch failed: ' + String(e && e.message || e).slice(0, 60) }, 200, { 'cache-control': 'no-store' });
+    }
+  }
   if (p === '/api/deriv') {
     const coin = (url.searchParams.get('coin') || 'BTC').toUpperCase();
     const hours = Math.min(Math.max(parseInt(url.searchParams.get('hours') || '24', 10) || 24, 1), 720);
@@ -279,7 +377,7 @@ async function handle(req, env) {
       return json({ ok: true });
     }
   }
-  return json({ error: 'not found', routes: ['/api/health', '/api/history?symbol=BTC&hours=24', '/api/deriv?coin=BTC&hours=24', '/api/workspace/:code', 'POST /api/ask'] }, 404);
+  return json({ error: 'not found', routes: ['/api/health', '/api/history?symbol=BTC&hours=24', '/api/deriv?coin=BTC&hours=24', '/api/news', '/api/workspace/:code', 'POST /api/ask'] }, 404);
 }
 
 // Safety net: cron triggers can be dropped by a dashboard deploy, so a visit also refreshes the data when it is more than 5 minutes old.
