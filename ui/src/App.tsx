@@ -65,7 +65,7 @@ export default function App() {
     const t = setInterval(ping, 300000);
     return () => clearInterval(t);
   }, []);
-  const [layout, setLayout] = useState<1 | 2 | 4>(1);
+  const [layout, setLayout] = useState<1 | 2 | 3 | 4 | 6>(1);
   const [tab, setTab] = useState<"chart" | "backtest" | "cloud" | "ai">(/ws=[A-Za-z0-9_-]{16,64}/.test(location.hash) ? "cloud" : "chart");
   const [funding, setFunding] = useState<number | null>(null);
   useEffect(() => {
@@ -147,7 +147,7 @@ export default function App() {
             <button className={tab === "cloud" ? "active" : ""} onClick={() => setTab("cloud")}>Cloud</button>
             <button className={tab === "ai" ? "active" : ""} onClick={() => setTab("ai")}>Assistant</button>
             <span className="dim small">Layout</span>
-            {([1, 2, 4] as const).map((n) => <button key={n} className={layout === n ? "active" : ""} onClick={() => { setLayout(n); setTab("chart"); }} title={n === 1 ? "Single chart" : `${n} synced charts`}>{n === 1 ? "1 chart" : `${n} charts`}</button>)}
+            {([1, 2, 3, 4, 6] as const).map((n) => <button key={n} className={layout === n ? "active" : ""} onClick={() => { setLayout(n); setTab("chart"); }} title={n === 1 ? "Single chart" : `${n} synced charts`}>{n === 1 ? "1 chart" : `${n} charts`}</button>)}
           </div>
           {tab === "chart" && layout !== 1 && <ChartGrid count={layout} intervals={INTERVALS} chartType={chartType} ind={ind} theme={theme} />}
           {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpCandles} symbol={symbol} compareSymbol={compare} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} />)}
