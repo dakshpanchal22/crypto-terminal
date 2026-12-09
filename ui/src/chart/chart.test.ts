@@ -182,6 +182,7 @@ describe("profile stats", () => {
 });
 
 import { crossedLine, levelAt } from "./drawings";
+import { spreadLabels } from "./math";
 describe("drawing alerts", () => {
   const mk = (kind: "hline" | "trend" | "ray", a: { t: number; p: number }, b: { t: number; p: number }) => ({ id: "x", kind, a, b, color: "#fff" });
   it("hline fires when price crosses it, not before", () => {
@@ -387,5 +388,32 @@ describe("replay safety: the setup engine never sees the future", () => {
     const cut = 300;
     const lastDay = Math.floor(bars[cut - 1].time / 86400);
     for (const day of priorDayLevels(bars.slice(0, cut)).keys()) expect(day).toBeLessThanOrEqual(lastDay);
+  });
+});
+
+describe("label de-collision at the right edge", () => {
+  it("keeps a tight stack in order and apart", () => {
+    const ys = spreadLabels([100, 104, 108], 12, 0, 500);
+    expect(ys[0]).toBe(100);
+    expect(ys[1] - ys[0]).toBeGreaterThanOrEqual(12);
+    expect(ys[2] - ys[1]).toBeGreaterThanOrEqual(12);
+  });
+  it("does not move labels that are already apart", () => {
+    expect(spreadLabels([100, 200, 300], 12, 0, 500)).toEqual([100, 200, 300]);
+  });
+  it("stays inside the pane when the stack would run past the bottom", () => {
+    const ys = spreadLabels([480, 484, 488], 12, 10, 500);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(500);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(10);
+    expect(ys[1] - ys[0]).toBeGreaterThanOrEqual(12);
+  });
+  it("keeps the mapping back to the input order", () => {
+    const ys = spreadLabels([300, 100, 104], 12, 0, 500);
+    expect(ys[1]).toBe(100);            // lowest stays lowest
+    expect(ys[0]).toBeGreaterThan(ys[2]); // highest stays highest
+  });
+  it("handles one label and none", () => {
+    expect(spreadLabels([42], 12, 0, 100)).toEqual([42]);
+    expect(spreadLabels([], 12, 0, 100)).toEqual([]);
   });
 });
