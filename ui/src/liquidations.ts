@@ -8,6 +8,8 @@
 
 export interface Liq {
   venue: "OKX" | "Gate";
+  /** The pair this event belongs to, set when several pairs are fetched at once. */
+  symbol?: string;
   time: number; // ms
   price: number;
   usd: number; // notional value
@@ -115,4 +117,69 @@ export async function fetchLiquidations(symbol: string): Promise<{ liqs: Liq[]; 
   else errors.push("Gate");
   liqs.sort((a, b) => b.time - a.time);
   return { liqs, errors };
+}
+
+export interface Cascade {
+  /** Notional liquidated in the last minute, and the long/short split of it. */
+  lastMinUsd: number; longUsd: number; shortUsd: number; count: number;
+  /** Pace of the trailing hour, excluding the last minute, per minute. */
+  baselinePerMin: number;
+  /** Last minute against that pace. Null when there is not enough history to say. */
+  ratio: number | null;
+  side: "long" | "short" | "even" | null;
+  verdict: "forced" | "elevated" | "quiet" | "unknown";
+  /** Minutes of data behind the baseline, so a thin sample cannot pass for a quiet market. */
+  minutes: number;
+}
+
+/** Is this move being forced rather than chosen? Compares the last minute of liquidations with the
+ *  trailing hour's own pace. Measured from the events the venues returned; it never extrapolates. */
+export function cascade(liqs: Liq[], nowMs: number): Cascade {
+  const min = 60_000;
+  const inLast = liqs.filter((l) => l.time > nowMs - min && l.time <= nowMs);
+  const base = liqs.filter((l) => l.time > nowMs - 60 * min && l.time <= nowMs - min);
+  const sum = (xs: Liq[]) => xs.reduce((a, l) => a + l.usd, 0);
+  const lastMinUsd = sum(inLast);
+  const longUsd = sum(inLast.filter((l) => l.side === "long"));
+  const shortUsd = lastMinUsd - longUsd;
+  const oldest = liqs.length ? Math.min(...liqs.map((l) => l.time)) : nowMs;
+  const minutes = Math.max(0, Math.min(60, (nowMs - oldest) / min));
+  const baselinePerMin = minutes > 0 ? sum(base) / Math.min(59, minutes) : 0;
+  const ratio = minutes >= 5 && baselinePerMin > 0 ? lastMinUsd / baselinePerMin : null;
+  const total = longUsd + shortUsd;
+  const side = total <= 0 ? null : longUsd / total >= 0.6 ? "long" : longUsd / total <= 0.4 ? "short" : "even";
+  let verdict: Cascade["verdict"] = "unknown";
+  if (ratio !== null) {
+    if (ratio >= 4 && lastMinUsd >= 150_000) verdict = "forced";
+    else if (ratio >= 2 && lastMinUsd >= 50_000) verdict = "elevated";
+    else verdict = "quiet";
+  }
+  return { lastMinUsd, longUsd, shortUsd, count: inLast.length, baselinePerMin, ratio, side, verdict, minutes };
+}
+
+/** The cascade read in one plain sentence, with the number behind it. */
+export function cascadeTone(c: Cascade): string {
+  if (c.verdict === "unknown") return "Not enough liquidation history from the venues yet to judge whether a move is being forced.";
+  if (c.verdict === "quiet") return `Nothing forced: ${formatUsd(c.lastMinUsd)} in the last minute, about the usual pace.`;
+  const who = c.side === "long" ? "longs" : c.side === "short" ? "shorts" : "both sides";
+  const dir = c.side === "long" ? "a flush down" : c.side === "short" ? "a squeeze up" : "a two-way purge";
+  const pace = c.ratio === null ? "" : `, ${c.ratio.toFixed(1)}x the trailing hour's pace`;
+  return `${c.verdict === "forced" ? "Forced" : "Heating up"}: ${formatUsd(c.lastMinUsd)} of ${who} liquidated in the last minute${pace}, ${dir}.`;
+}
+
+/** Liquidations for several pairs at once, each event tagged with its pair. A failing venue is named once. */
+export async function fetchLiquidationsMany(symbols: string[]): Promise<{ liqs: Liq[]; errors: string[]; perSymbol: Record<string, number> }> {
+  const results = await Promise.allSettled(symbols.map((s) => fetchLiquidations(s)));
+  const liqs: Liq[] = [];
+  const errors = new Set<string>();
+  const perSymbol: Record<string, number> = {};
+  results.forEach((r, i) => {
+    const sym = symbols[i];
+    if (r.status === "rejected") { errors.add(sym); perSymbol[sym] = 0; return; }
+    r.value.errors.forEach((e) => errors.add(e));
+    perSymbol[sym] = r.value.liqs.length;
+    for (const l of r.value.liqs) liqs.push({ ...l, symbol: sym });
+  });
+  liqs.sort((a, b) => b.time - a.time);
+  return { liqs, errors: [...errors], perSymbol };
 }
