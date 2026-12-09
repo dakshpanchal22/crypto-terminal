@@ -10,7 +10,7 @@ import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
 import { atr, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, niceTicks, priceRange, renko, timeToIndex, volumeProfile } from "./math";
 import { adx as adxFn, atrSeries, donchian, ichimoku, keltner, obv as obvFn, pivots as pivotsFn, stochastic, supertrend } from "./indicators2";
-import { DRAW_COLORS, distToSegment, fibPrices, loadDrawings, measure, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
+import { DRAW_COLORS, POINTS, distToSegment, extendTo, fibExtPrices, fibPrices, loadDrawings, measure, saveDrawings, type Drawing, type DrawKind, type Pt } from "./drawings";
 
 type Tool = DrawKind | "measure" | null;
 type Props = {
@@ -21,12 +21,21 @@ type Props = {
 const AXIS_W = 70, TIME_H = 22, SUB_H = 100, MIN_SP = 1.2, MAX_SP = 60;
 const LOG_KEY = "ks.chart.log.v1";
 const TOOLS: { id: Tool; label: string; key: string }[] = [
-  { id: null, label: "Cursor", key: "Esc" }, { id: "trend", label: "Trend", key: "T" }, { id: "hline", label: "H-line", key: "H" },
-  { id: "fib", label: "Fib", key: "F" }, { id: "rect", label: "Box", key: "B" }, { id: "measure", label: "Measure", key: "M" },
+  { id: null, label: "Cursor", key: "Esc" }, { id: "trend", label: "Trend", key: "T" }, { id: "ray", label: "Ray", key: "Y" }, { id: "arrow", label: "Arrow", key: "A" }, { id: "hline", label: "H-line", key: "H" },
+  { id: "channel", label: "Channel", key: "C" }, { id: "pitchfork", label: "Pitchfork", key: "P" }, { id: "fib", label: "Fib", key: "F" }, { id: "fibext", label: "Fib ext", key: "E" },
+  { id: "rect", label: "Box", key: "B" }, { id: "range", label: "Range", key: "R" }, { id: "text", label: "Text", key: "X" }, { id: "measure", label: "Measure", key: "M" },
 ];
 
 export function ChartCanvas(p: Props) {
-  const { candles, chartType, ind, theme, interval, symbol, compare, reachedStart, loadingOlder, onNeedOlder } = p;
+  const { candles: allCandles, chartType, ind, theme, interval, symbol, compare, reachedStart, loadingOlder, onNeedOlder } = p;
+  const [replayT, setReplayT] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const candles = useMemo(() => {
+    if (replayT === null) return allCandles;
+    let lo = 0, hi = allCandles.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (allCandles[m].time <= replayT) lo = m + 1; else hi = m; }
+    return allCandles.slice(0, lo);
+  }, [allCandles, replayT]);
   const step = INTERVAL_SECONDS[interval] ?? 60;
   const comparing = !!(compare && compare.length > 0);
   const wrap = useRef<HTMLDivElement>(null);
@@ -40,6 +49,8 @@ export function ChartCanvas(p: Props) {
   const [drawings, setDrawings] = useState<Drawing[]>(() => loadDrawings(symbol));
   const [selected, setSelected] = useState<string | null>(null);
   const pending = useRef<Pt | null>(null);
+  const mid = useRef<Pt | null>(null);
+  const [label, setLabel] = useState("Note");
   const measureRef = useRef<{ a: Pt; b: Pt } | null>(null);
   const drag = useRef<{ x: number; right: number; moved: boolean } | null>(null);
 
@@ -87,7 +98,7 @@ export function ChartCanvas(p: Props) {
     v.firstTime = times[0];
     request();
   }, [model.series, times, size.w, request]);
-  useEffect(() => { view.current.init = false; view.current.firstTime = 0; pending.current = null; measureRef.current = null; setSelected(null); setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
+  useEffect(() => { view.current.init = false; view.current.firstTime = 0; pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
   useEffect(() => { try { localStorage.setItem(LOG_KEY, log ? "1" : "0"); } catch { /* ignore */ } request(); }, [log, request]);
   useEffect(() => { request(); }, [theme, chartType, ind, drawings, selected, tool, compare, request]);
   useEffect(() => { const el = wrap.current; if (!el) return; const ro = new ResizeObserver(() => setSize({ w: el.clientWidth })); ro.observe(el); setSize({ w: el.clientWidth }); return () => ro.disconnect(); }, []);
@@ -211,21 +222,49 @@ export function ChartCanvas(p: Props) {
     // drawings
     if (!model.cmp) {
       const toXY = (q: Pt) => ({ x: xOf(timeToIndex(times, q.t, step)), y: sc.y(q.p) });
-      const all = [...drawings];
-      for (const d of all) {
-        const A = toXY(d.a), B = toXY(d.b), sel = d.id === selected;
-        g.strokeStyle = d.color; g.fillStyle = d.color; g.lineWidth = sel ? 2.5 : 1.5; g.setLineDash([]);
-        if (d.kind === "hline") { g.beginPath(); g.moveTo(0, A.y); g.lineTo(plotW, A.y); g.stroke(); tag(g, plotW, A.y, fmtPrice(d.a.p), d.color, col.bg); }
-        else if (d.kind === "trend") { g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); if (sel) dot(g, A.x, A.y, B.x, B.y); }
-        else if (d.kind === "rect") { g.globalAlpha = 0.12; g.fillRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y)); g.globalAlpha = 1; g.strokeRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y)); if (sel) dot(g, A.x, A.y, B.x, B.y); }
-        else if (d.kind === "fib") {
-          const x0 = Math.min(A.x, B.x), x1 = Math.max(A.x, B.x, x0 + 1);
-          for (const f of fibPrices(d.a.p, d.b.p)) { const y = sc.y(f.price); g.globalAlpha = 0.9; g.beginPath(); g.moveTo(x0, y); g.lineTo(Math.max(x1, 0), y); g.lineTo(plotW, y); g.stroke(); g.globalAlpha = 1; g.textAlign = "left"; g.fillText(`${(f.level * 100).toFixed(1)}%  ${fmtPrice(f.price)}`, x0 + 4, y - 7); }
-          if (sel) dot(g, A.x, A.y, B.x, B.y);
+      const far = plotW + 40;
+      const line = (x1: number, y1: number, x2: number, y2: number) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+      const ray = (P: { x: number; y: number }, Q: { x: number; y: number }) => { const e = extendTo(P.x, P.y, Q.x, Q.y, Q.x >= P.x ? far : -40); if (e) line(P.x, P.y, e[0], e[1]); else line(P.x, P.y, Q.x, Q.y); };
+      const renderD = (d: Drawing, sel: boolean) => {
+        const A = toXY(d.a), B = toXY(d.b), C = d.c ? toXY(d.c) : B;
+        g.strokeStyle = d.color; g.fillStyle = d.color; g.lineWidth = sel ? 2.5 : 1.5; g.setLineDash([]); g.textAlign = "left";
+        if (d.kind === "hline") { line(0, A.y, plotW, A.y); tag(g, plotW, A.y, fmtPrice(d.a.p), d.color, col.bg); }
+        else if (d.kind === "trend") { line(A.x, A.y, B.x, B.y); }
+        else if (d.kind === "ray") { ray(A, B); }
+        else if (d.kind === "arrow") { line(A.x, A.y, B.x, B.y); const ang = Math.atan2(B.y - A.y, B.x - A.x); g.beginPath(); g.moveTo(B.x, B.y); g.lineTo(B.x - 11 * Math.cos(ang - 0.4), B.y - 11 * Math.sin(ang - 0.4)); g.lineTo(B.x - 11 * Math.cos(ang + 0.4), B.y - 11 * Math.sin(ang + 0.4)); g.closePath(); g.fill(); }
+        else if (d.kind === "text") { g.font = "bold 12px ui-monospace, Menlo, Consolas, monospace"; g.fillText(d.text || "Note", A.x + 6, A.y - 6); g.font = "11px ui-monospace, Menlo, Consolas, monospace"; g.beginPath(); g.arc(A.x, A.y, 3, 0, 6.3); g.fill(); }
+        else if (d.kind === "rect") { g.globalAlpha = 0.12; g.fillRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y)); g.globalAlpha = 1; g.strokeRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y)); }
+        else if (d.kind === "range") {
+          const r = measure(d.a, d.b, step), up = r.dp >= 0; g.fillStyle = (up ? col.up : col.down) + "22"; g.fillRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y));
+          g.strokeStyle = up ? col.up : col.down; g.strokeRect(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.abs(B.x - A.x), Math.abs(B.y - A.y));
+          tag(g, Math.max(A.x, B.x), Math.min(A.y, B.y) - 10, `${r.dp >= 0 ? "+" : ""}${fmtPrice(r.dp)} (${r.pct >= 0 ? "+" : ""}${r.pct.toFixed(2)}%)`, up ? col.up : col.down, col.bg, true);
         }
-      }
+        else if (d.kind === "channel") {
+          const off = C.y - (Math.abs(B.x - A.x) < 1e-6 ? A.y : A.y + ((C.x - A.x) / (B.x - A.x)) * (B.y - A.y));
+          g.globalAlpha = 0.1; g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.lineTo(B.x, B.y + off); g.lineTo(A.x, A.y + off); g.closePath(); g.fill(); g.globalAlpha = 1;
+          line(A.x, A.y, B.x, B.y); line(A.x, A.y + off, B.x, B.y + off);
+          g.setLineDash([4, 4]); line(A.x, A.y + off / 2, B.x, B.y + off / 2); g.setLineDash([]);
+        }
+        else if (d.kind === "pitchfork") {
+          const M = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 }, dx = M.x - A.x, dy = M.y - A.y;
+          const proj = (P: { x: number; y: number }) => { const t = dx > 0 ? (far - P.x) / dx : 1; return { x: P.x + dx * t, y: P.y + dy * t }; };
+          for (const P of [A, B, C]) { const E = proj(P); line(P.x, P.y, E.x, E.y); }
+          g.setLineDash([3, 4]); line(B.x, B.y, C.x, C.y); g.setLineDash([]);
+        }
+        else if (d.kind === "fib" || d.kind === "fibext") {
+          const lv = d.kind === "fib" ? fibPrices(d.a.p, d.b.p) : fibExtPrices(d.a.p, d.b.p, (d.c ?? d.b).p);
+          const x0 = d.kind === "fib" ? Math.min(A.x, B.x) : C.x;
+          for (const f of lv) { const y = sc.y(f.price); g.globalAlpha = 0.9; line(x0, y, plotW, y); g.globalAlpha = 1; g.fillText(`${(f.level * 100).toFixed(1)}%  ${fmtPrice(f.price)}`, x0 + 4, y - 7); }
+          if (d.kind === "fibext") { g.setLineDash([3, 4]); line(A.x, A.y, B.x, B.y); line(B.x, B.y, C.x, C.y); g.setLineDash([]); }
+        }
+        if (sel) { dot(g, A.x, A.y, B.x, B.y); if (d.c) dot(g, C.x, C.y, C.x, C.y); }
+      };
+      for (const d of drawings) renderD(d, d.id === selected);
       const pend = pending.current, m = mouse.current;
-      if (tool && tool !== "hline" && tool !== "measure" && pend && m) { const A = toXY(pend); g.strokeStyle = DRAW_COLORS[0]; g.setLineDash([5, 4]); g.lineWidth = 1.5; if (tool === "rect") g.strokeRect(Math.min(A.x, m.x), Math.min(A.y, m.y), Math.abs(m.x - A.x), Math.abs(m.y - A.y)); else { g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(m.x, m.y); g.stroke(); } g.setLineDash([]); }
+      if (tool && tool !== "measure" && pend && m) {
+        const mp: Pt = { t: indexToTime(times, idxAt(m.x), step), p: sc.p(m.y) }, need = POINTS[tool as DrawKind];
+        g.globalAlpha = 0.75; renderD({ id: "preview", kind: tool as DrawKind, a: pend, b: mid.current ?? mp, c: need === 3 ? (mid.current ? mp : undefined) : undefined, text: label, color: DRAW_COLORS[0] }, false); g.globalAlpha = 1;
+      }
       const ms = measureRef.current ?? (tool === "measure" && pend && m ? { a: pend, b: { t: indexToTime(times, idxAt(m.x), step), p: sc.p(m.y) } } : null);
       if (ms) {
         const A = toXY(ms.a), B = toXY(ms.b), r = measure(ms.a, ms.b, step), up = r.dp >= 0;
@@ -284,6 +323,7 @@ export function ChartCanvas(p: Props) {
       if (m.y < MAIN_H) tag(g, plotW, m.y, model.cmp ? sc.p(m.y).toFixed(2) + "%" : fmtPrice(sc.p(m.y)), col.a, "#000", false, true);
       g.fillStyle = col.a; const lab = fmtFull(S[i].time), tw = g.measureText(lab).width + 12; g.fillRect(Math.max(0, Math.min(plotW - tw, x - tw / 2)), height - TIME_H + 1, tw, TIME_H - 2); g.fillStyle = "#000"; g.textAlign = "center"; g.fillText(lab, Math.max(tw / 2, Math.min(plotW - tw / 2, x)), height - TIME_H / 2);
     }
+    if (replayT !== null) { g.fillStyle = col.a; g.fillRect(plotW - 78, 6, 72, 16); g.fillStyle = "#000"; g.textAlign = "center"; g.fillText("REPLAY", plotW - 42, 14); }
     const k = S[li];
     if (k) {
       const chg = k.open ? ((k.close / k.open - 1) * 100) : 0;
@@ -301,17 +341,25 @@ export function ChartCanvas(p: Props) {
     return rng ? makeScale(rng.min, rng.max, 8, MAIN_H - 12, log) : null;
   };
   const anchor = (x: number, y: number): Pt | null => { const sc = mainScaleNow(); if (!sc || model.series.length === 0) return null; return { t: Math.round(indexToTime(times, idxAt(x), step)), p: sc.p(y) }; };
-  const addDrawing = (kind: DrawKind, a: Pt, b: Pt) => { const d: Drawing = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), kind, a, b, color: DRAW_COLORS[0] }; const next = [...drawings, d]; setDrawings(next); saveDrawings(symbol, next); setSelected(d.id); };
+  const addDrawing = (kind: DrawKind, a: Pt, b: Pt, c?: Pt) => { const d: Drawing = { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), kind, a, b, ...(c ? { c } : {}), ...(kind === "text" ? { text: label.slice(0, 80) || "Note" } : {}), color: DRAW_COLORS[0] }; const next = [...drawings, d]; setDrawings(next); saveDrawings(symbol, next); setSelected(d.id); };
   const hit = (x: number, y: number): string | null => {
     const sc = mainScaleNow(); if (!sc) return null;
+    const { plotW } = geom(), far = plotW + 40;
     let best: [number, string] | null = null;
     for (const d of drawings) {
-      const A = { x: xOf(timeToIndex(times, d.a.t, step)), y: sc.y(d.a.p) }, B = { x: xOf(timeToIndex(times, d.b.t, step)), y: sc.y(d.b.p) };
-      let dist = 1e9;
-      if (d.kind === "hline") dist = Math.abs(y - A.y);
-      else if (d.kind === "trend") dist = distToSegment(x, y, A.x, A.y, B.x, B.y);
-      else if (d.kind === "rect") dist = Math.min(distToSegment(x, y, A.x, A.y, B.x, A.y), distToSegment(x, y, B.x, A.y, B.x, B.y), distToSegment(x, y, B.x, B.y, A.x, B.y), distToSegment(x, y, A.x, B.y, A.x, A.y));
-      else dist = Math.min(...fibPrices(d.a.p, d.b.p).map((f) => (x >= Math.min(A.x, B.x) - 6 ? Math.abs(y - sc.y(f.price)) : 1e9)));
+      const P = (q: Pt) => ({ x: xOf(timeToIndex(times, q.t, step)), y: sc.y(q.p) });
+      const A = P(d.a), B = P(d.b), C = d.c ? P(d.c) : B;
+      const segs: number[][] = [];
+      const rayTo = (p1: { x: number; y: number }, p2: { x: number; y: number }) => { const e = extendTo(p1.x, p1.y, p2.x, p2.y, p2.x >= p1.x ? far : -40); segs.push([p1.x, p1.y, e ? e[0] : p2.x, e ? e[1] : p2.y]); };
+      if (d.kind === "hline") segs.push([0, A.y, plotW, A.y]);
+      else if (d.kind === "trend" || d.kind === "arrow") segs.push([A.x, A.y, B.x, B.y]);
+      else if (d.kind === "ray") rayTo(A, B);
+      else if (d.kind === "text") segs.push([A.x - 4, A.y, A.x + 12 + 7 * (d.text?.length ?? 4), A.y]);
+      else if (d.kind === "rect" || d.kind === "range") segs.push([A.x, A.y, B.x, A.y], [B.x, A.y, B.x, B.y], [B.x, B.y, A.x, B.y], [A.x, B.y, A.x, A.y]);
+      else if (d.kind === "channel") { const off = C.y - (Math.abs(B.x - A.x) < 1e-6 ? A.y : A.y + ((C.x - A.x) / (B.x - A.x)) * (B.y - A.y)); segs.push([A.x, A.y, B.x, B.y], [A.x, A.y + off, B.x, B.y + off]); }
+      else if (d.kind === "pitchfork") { const M = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 }; for (const q of [A, B, C]) rayTo(q, { x: q.x + (M.x - A.x), y: q.y + (M.y - A.y) }); }
+      else { const lv = d.kind === "fib" ? fibPrices(d.a.p, d.b.p) : fibExtPrices(d.a.p, d.b.p, (d.c ?? d.b).p); const x0 = d.kind === "fib" ? Math.min(A.x, B.x) : C.x; for (const f of lv) segs.push([x0, sc.y(f.price), plotW, sc.y(f.price)]); }
+      const dist = Math.min(...segs.map((q) => distToSegment(x, y, q[0], q[1], q[2], q[3])));
       if (dist < 7 && (!best || dist < best[0])) best = [dist, d.id];
     }
     return best ? best[1] : null;
@@ -323,13 +371,16 @@ export function ChartCanvas(p: Props) {
     if (m.x > plotW) return;
     if (tool && !model.cmp && m.y < MAIN_H) {
       const a = anchor(m.x, m.y); if (!a) return;
-      if (tool === "hline") { addDrawing("hline", a, a); setTool(null); return; }
-      if (!pending.current) { pending.current = a; measureRef.current = null; request(); return; }
+      const need = tool === "measure" ? 2 : POINTS[tool];
+      if (need === 1) { addDrawing(tool as DrawKind, a, a); setTool(null); return; }
+      if (!pending.current) { pending.current = a; mid.current = null; measureRef.current = null; request(); return; }
       if (tool === "measure") { measureRef.current = { a: pending.current, b: a }; pending.current = null; request(); return; }
-      const A0 = pending.current, sc0 = mainScaleNow();
-      const far = sc0 ? Math.hypot(xOf(timeToIndex(times, A0.t, step)) - m.x, sc0.y(A0.p) - m.y) > 4 : false;
-      if (!far) return; // second point on top of the first: wait for a real second click
-      addDrawing(tool, A0, a); pending.current = null; setTool(null); return;
+      const sc0 = mainScaleNow(), prev = mid.current ?? pending.current;
+      const apart = sc0 ? Math.hypot(xOf(timeToIndex(times, prev.t, step)) - m.x, sc0.y(prev.p) - m.y) > 4 : false;
+      if (!apart) return; // wait for a real next click
+      if (need === 3 && !mid.current) { mid.current = a; request(); return; }
+      if (need === 3) addDrawing(tool as DrawKind, pending.current, mid.current as Pt, a); else addDrawing(tool as DrawKind, pending.current, a);
+      pending.current = null; mid.current = null; setTool(null); return;
     }
     drag.current = { x: m.x, right: view.current.right, moved: false };
   };
@@ -352,6 +403,17 @@ export function ChartCanvas(p: Props) {
   useEffect(() => { // wheel must be non-passive to prevent page scroll
     const el = cv.current; if (!el) return; const f = (e: WheelEvent) => e.preventDefault(); el.addEventListener("wheel", f, { passive: false }); return () => el.removeEventListener("wheel", f);
   }, []);
+  const stepReplay = (dir: 1 | -1) => setReplayT((t) => {
+    if (t === null) return t;
+    const i = allCandles.findIndex((c) => c.time > t);
+    if (dir === 1) { if (i === -1) { setPlaying(false); return t; } view.current.right += 1; return allCandles[i].time; }
+    const cur = i === -1 ? allCandles.length : i; return cur >= 12 ? allCandles[cur - 2].time : t;
+  });
+  const startReplay = () => { const v = view.current, n = allCandles.length; const idx = Math.max(10, Math.min(n - 2, Math.round(v.right - 30))); setReplayT(allCandles[idx].time); v.right = idx + 6; setPlaying(false); request(); };
+  const stopReplay = () => { setReplayT(null); setPlaying(false); view.current.right = allCandles.length + 5; request(); };
+  useEffect(() => { if (!playing) return; const t = setInterval(() => stepReplay(1), 500); return () => clearInterval(t); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, allCandles]);
+  const snapshot = () => { const c = cv.current; if (!c) return; const a = document.createElement("a"); a.download = `krypto-shesha-${symbol}-${interval}.png`; a.href = c.toDataURL("image/png"); a.click(); };
   const zoom = (f: number) => { const v = view.current; v.spacing = Math.max(MIN_SP, Math.min(MAX_SP, v.spacing * f)); clampView(); request(); };
   const latest = () => { const v = view.current; v.right = model.series.length - 1 + 6; request(); };
   const clearAll = () => { setDrawings([]); saveDrawings(symbol, []); setSelected(null); measureRef.current = null; pending.current = null; };
@@ -362,8 +424,8 @@ export function ChartCanvas(p: Props) {
     else if (k === "arrowleft") { v.right -= 10; clampView(); request(); } else if (k === "arrowright") { v.right += 10; clampView(); request(); }
     else if (k === "home") { v.right = 0; clampView(); request(); } else if (k === "end") latest();
     else if (k === "l") setLog((x) => !x);
-    else if (k === "t") setTool("trend"); else if (k === "h") setTool("hline"); else if (k === "f") setTool("fib"); else if (k === "b") setTool("rect"); else if (k === "m") setTool("measure");
-    else if (k === "escape") { setTool(null); pending.current = null; measureRef.current = null; setSelected(null); request(); }
+    else if (k === "t") setTool("trend"); else if (k === "h") setTool("hline"); else if (k === "f") setTool("fib"); else if (k === "b") setTool("rect"); else if (k === "y") setTool("ray"); else if (k === "a") setTool("arrow"); else if (k === "c") setTool("channel"); else if (k === "p") setTool("pitchfork"); else if (k === "e") setTool("fibext"); else if (k === "r") setTool("range"); else if (k === "x") setTool("text"); else if (k === "m") setTool("measure");
+    else if (k === "escape") { setTool(null); pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); request(); }
     else if (k === "delete" || k === "backspace") delSelected();
     else return;
     e.preventDefault();
@@ -372,19 +434,24 @@ export function ChartCanvas(p: Props) {
   return (
     <div className="chartwrap" ref={wrap}>
       <div className="toolbar chartbar">
-        {TOOLS.map((t) => <button key={t.label} className={tool === t.id ? "active" : ""} title={`${t.label} (${t.key})`} onClick={() => { setTool(t.id); pending.current = null; measureRef.current = null; request(); }}>{t.label}</button>)}
+        {TOOLS.map((t) => <button key={t.label} className={tool === t.id ? "active" : ""} title={`${t.label} (${t.key})`} onClick={() => { setTool(t.id); pending.current = null; mid.current = null; measureRef.current = null; request(); }}>{t.label}</button>)}
+        {tool === "text" && <input aria-label="Text label" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} style={{ width: 120 }} />}
         <button disabled={!selected} onClick={delSelected} title="Delete selected drawing (Del)">Delete</button>
         <button disabled={drawings.length === 0} onClick={clearAll}>Clear all</button>
         <span className="dim small">|</span>
         <button className={log ? "active" : ""} onClick={() => setLog(!log)} title="Log scale (L)">Log</button>
         <button onClick={() => zoom(1 / 1.25)} title="Zoom out (-)">-</button><button onClick={() => zoom(1.25)} title="Zoom in (+)">+</button>
         <button onClick={latest} title="Jump to latest (End)">Latest</button>
+        <span className="dim small">|</span>
+        {replayT === null ? <button onClick={startReplay} title="Replay history bar by bar">Replay</button> : (<>
+          <button onClick={() => stepReplay(-1)} title="Step back">{"<"}</button><button className={playing ? "active" : ""} onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button><button onClick={() => stepReplay(1)} title="Step forward">{">"}</button><button onClick={stopReplay}>Exit replay</button></>)}
+        <button onClick={snapshot} title="Download the chart as a PNG">Snapshot</button>
         <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
       {comparing && <div className="small dim chartnote">Comparing {symbol} (amber) with {p.compareSymbol} (teal) as % change from the first shared candle. Overlays, drawings, RSI and MACD are off while comparing.</div>}
       <canvas ref={cv} tabIndex={0} aria-label={`${symbol} ${interval} chart`} onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
         onPointerLeave={() => { mouse.current = null; request(); }} onWheel={onWheel} style={{ display: "block", width: "100%", height, cursor: tool ? "crosshair" : drag.current ? "grabbing" : "crosshair", touchAction: "none", outline: "none", border: "1px solid var(--line)" }} />
-      <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, H h-line, F fib, B box, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Esc cancel. Drawings are saved in this browser only.</div>
+      <div className="small dim chartnote">Drag to pan, wheel to zoom, shift+wheel to scroll. Keys: T trend, Y ray, A arrow, H h-line, C channel, P pitchfork, F fib, E fib ext, B box, R range, X text, M measure, L log, +/- zoom, arrows pan, End latest, Del delete, Esc cancel. Drawings are saved in this browser only.</div>
     </div>
   );
 }
@@ -408,4 +475,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-          }
+                                        }
