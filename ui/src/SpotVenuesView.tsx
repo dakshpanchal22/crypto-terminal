@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { PERP_COINS } from "./perp";
 import { VENUES, compareQuotes, parseBitgetSpot, parseCoinbaseSpot, parseGateSpot, parseKrakenSpot, parseOkxSpot, type SpotQuote } from "./spotVenues";
+import { price } from "./format";
 
 const PARSERS: Record<string, (j: any, symbol: string, at: number) => SpotQuote> = {
   okx: parseOkxSpot,
@@ -13,7 +14,7 @@ const PARSERS: Record<string, (j: any, symbol: string, at: number) => SpotQuote>
   coinbase: parseCoinbaseSpot,
 };
 
-const px = (v: number | null) => (v === null ? "-" : v >= 1000 ? v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : v.toFixed(v >= 1 ? 4 : 6));
+const px = price;
 const usd = (v: number | null) => (v === null ? "-" : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}K`);
 const age = (ms: number) => (ms < 1000 ? "now" : ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60_000)}m`);
 
