@@ -245,3 +245,10 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .news-detail a { color: var(--teal); }
 .news-detail-top { display: flex; gap: 10px; align-items: center; }
 .news-close { margin-left: auto; background: none; border: 1px solid #333; color: #aaa; font-size: 10px; padding: 1px 6px; cursor: pointer; }
+
+/* AI brief overlay */
+.news-detail.brief { max-width: 720px; }
+.news-detail h4 { color: var(--amber); font-size: 12px; margin: 12px 0 4px; letter-spacing: .3px; text-transform: uppercase; }
+.brief-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
+.brief-list li { border-left: 2px solid #2a2e35; padding-left: 8px; }
+.brief-raw { white-space: pre-wrap; font-size: 11px; color: #d0d0d0; background: #0a0c0f; border: 1px solid #222; padding: 8px; max-height: 300px; overflow: auto; }
