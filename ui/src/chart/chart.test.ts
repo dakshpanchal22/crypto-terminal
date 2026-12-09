@@ -180,3 +180,20 @@ describe("profile stats", () => {
     const vp = volumeProfile(c, 0, 9, 8)!; const st = profileStats(vp); expect(st.poc).toBeGreaterThan(vp.lo); expect(st.poc).toBeLessThan(vp.hi);
   });
 });
+
+import { crossedLine, levelAt } from "./drawings";
+describe("drawing alerts", () => {
+  const mk = (kind: "hline" | "trend" | "ray", a: { t: number; p: number }, b: { t: number; p: number }) => ({ id: "x", kind, a, b, color: "#fff" });
+  it("hline fires when price crosses it, not before", () => {
+    const h = mk("hline", { t: 0, p: 100 }, { t: 0, p: 100 });
+    expect(crossedLine(h, { t: 1, p: 99 }, { t: 2, p: 101 })).toBe(true);
+    expect(crossedLine(h, { t: 1, p: 101 }, { t: 2, p: 99 })).toBe(true);
+    expect(crossedLine(h, { t: 1, p: 99 }, { t: 2, p: 99.5 })).toBe(false);
+  });
+  it("a trend line has a price only between its points, a ray goes on", () => {
+    const tr = mk("trend", { t: 0, p: 0 }, { t: 10, p: 10 }), ry = mk("ray", { t: 0, p: 0 }, { t: 10, p: 10 });
+    expect(levelAt(tr, 5)).toBe(5); expect(levelAt(tr, 11)).toBeNull(); expect(levelAt(ry, 20)).toBe(20); expect(levelAt(ry, -1)).toBeNull();
+    expect(crossedLine(ry, { t: 4, p: 3 }, { t: 6, p: 7 })).toBe(true);
+    expect(crossedLine(tr, { t: 9, p: 8 }, { t: 12, p: 30 })).toBe(false);
+  });
+});
