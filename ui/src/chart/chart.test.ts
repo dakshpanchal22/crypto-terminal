@@ -221,39 +221,48 @@ import { realFootprint, tapeCoverage } from "./realfootprint";
 import type { Candle as C2, Trade as T2 } from "../types";
 describe("real footprint from the tape", () => {
   const bar = (time: number, o: number, h: number, l: number, c: number, v: number): C2 => ({ time, open: o, high: h, low: l, close: c, volume: v });
-  const bars = [bar(0, 100, 102, 98, 101, 10), bar(60000, 101, 103, 100, 102, 8)];
+  const T0 = 1700000000000; // candle times are ms here, so the unit detection sees milliseconds
+  const bars = [bar(T0, 100, 102, 98, 101, 10), bar(T0 + 60000, 101, 103, 100, 102, 8)];
   const tr = (price: number, qty: number, time: number, isSell = false): T2 => ({ id: time, price, qty, time, isSell });
 
   it("puts each print in the right bar and price row", () => {
-    const r = realFootprint([tr(98.1, 2, 1000), tr(101.9, 3, 2000, true), tr(102.9, 4, 61000)], bars, 60, 8);
-    const first = r.cells.get(0)!;
+    const r = realFootprint([tr(98.1, 2, T0 + 1000), tr(101.9, 3, T0 + 2000, true), tr(102.9, 4, T0 + 61000)], bars, 60, 8);
+    const first = r.cells.get(T0)!;
     expect(first.buy[0]).toBe(2);          // 98.1 sits in the lowest row of a 98-102 range
     expect(first.sell[7]).toBe(3);         // 101.9 sits in the top row, seller crossed
-    expect(r.cells.get(60000)!.buy[7]).toBe(4);
+    expect(r.cells.get(T0 + 60000)!.buy[7]).toBe(4);
     expect(r.bars).toBe(2);
     expect(r.trades).toBe(3);
   });
 
   it("ignores prints outside the loaded bars", () => {
-    const r = realFootprint([tr(99, 1, -5000), tr(99, 1, 500000)], bars, 60, 8);
+    const r = realFootprint([tr(99, 1, T0 - 5000), tr(99, 1, T0 + 500000)], bars, 60, 8);
     expect(r.bars).toBe(0);
     expect(r.trades).toBe(0);
     expect(tapeCoverage(r)).toBeNull();
   });
 
   it("reports how much of the bars' volume the tape explains, capped at the bar", () => {
-    const r = realFootprint([tr(99, 4, 1000), tr(101, 20, 1000)], bars, 60, 8);
+    const r = realFootprint([tr(99, 4, T0 + 1000), tr(101, 20, T0 + 1000)], bars, 60, 8);
     expect(r.volume).toBe(24);
     expect(r.barVolume).toBe(10);          // only the first bar is covered
     expect(r.coveredVolume).toBe(10);      // capped, the tape printed more than the candle says
     expect(tapeCoverage(r)).toBe(1);
   });
 
+  it("works when candle times are seconds and trades are milliseconds", () => {
+    const secBars = [bar(1700000000, 100, 102, 98, 101, 10)];
+    const r = realFootprint([tr(98.1, 2, 1700000000 * 1000 + 1000), tr(101.9, 3, 1700000000 * 1000 + 2000, true)], secBars, 60, 8);
+    expect(r.bars).toBe(1);
+    expect(r.cells.get(1700000000)!.buy[0]).toBe(2);
+    expect(r.cells.get(1700000000)!.sell[7]).toBe(3);
+  });
+
   it("handles a flat bar and no trades", () => {
-    const flat = realFootprint([tr(100, 1, 1000)], [bar(0, 100, 100, 100, 100, 5)], 60, 4);
-    expect(flat.cells.get(0)!.buy[3]).toBe(1);
+    const flat = realFootprint([tr(100, 1, T0 + 1000)], [bar(T0, 100, 100, 100, 100, 5)], 60, 4);
+    expect(flat.cells.get(T0)!.buy[3]).toBe(1);
     expect(realFootprint([], bars, 60, 8).bars).toBe(0);
     expect(realFootprint(null, bars, 60, 8).bars).toBe(0);
-    expect(realFootprint([tr(99, 1, 1000)], bars, 0, 8).bars).toBe(0);
+    expect(realFootprint([tr(99, 1, T0 + 1000)], bars, 0, 8).bars).toBe(0);
   });
 });
