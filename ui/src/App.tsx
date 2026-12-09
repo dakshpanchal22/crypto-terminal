@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LiquidationsPanel } from "./LiquidationsPanel";
 import { SpotPanel } from "./SpotPanel";
 import { RiskPanel } from "./RiskPanel";
@@ -17,6 +17,7 @@ import { buildContext } from "./assistant";
 import { useCandleHistory } from "./useCandleHistory";
 import { ALL_INTERVALS } from "./chart/math";
 import { FundingOiPanel } from "./FundingOiPanel";
+import { fetchOiUsd } from "./derivdata";
 import { OrderBook, SignalPanel, TradesTape } from "./Panels";
 import { evaluate } from "./signals";
 import { Candle } from "./types";
@@ -71,9 +72,18 @@ export default function App() {
   const [layout, setLayout] = useState<1 | 2 | 3 | 4 | 6>(1);
   const [tab, setTab] = useState<"chart" | "backtest" | "cloud" | "ai">(/ws=[A-Za-z0-9_-]{16,64}/.test(location.hash) ? "cloud" : "chart");
   const [funding, setFunding] = useState<number | null>(null);
+  const prevFunding = useRef<number | null>(null);
+  const [oi, setOi] = useState<{ venue: string; usd: number } | null>(null);
   useEffect(() => {
     let c = false;
-    const load = () => fetchDerivatives(symbol).then((r) => { if (!c) setFunding(r.find((x) => x.fundingRate !== null)?.fundingRate ?? null); });
+    const loadOi = () => fetchOiUsd(symbol.replace(/(USDT|USDC|USD)$/i, "")).then((r) => { if (!c) setOi(r); }).catch(() => {});
+    loadOi();
+    const to = setInterval(loadOi, 60000);
+    return () => { c = true; clearInterval(to); };
+  }, [symbol]);
+  useEffect(() => {
+    let c = false;
+    const load = () => fetchDerivatives(symbol).then((r) => { if (!c) setFunding((cur) => { prevFunding.current = cur; return r.find((x) => x.fundingRate !== null)?.fundingRate ?? null; }); });
     setFunding(null);
     load();
     const t = setInterval(load, 60000);
@@ -116,9 +126,12 @@ export default function App() {
       price: live.lastPrice ?? (t ? Number(t.c) : null),
       change24hPct: chg,
       fundingRate: funding,
+      fundingPrev: prevFunding.current,
+      openInterestUsd: oi?.usd ?? null,
+      oiVenue: oi?.venue ?? null,
       verdict: signal?.verdict ?? null,
     };
-  }, [live.tickers, live.lastPrice, signal, symbol, funding]);
+  }, [live.tickers, live.lastPrice, signal, symbol, funding, oi]);
 
   const [statusEl, setStatusEl] = useState<HTMLElement | null>(null);
   useEffect(() => setStatusEl(document.getElementById("nav-status")), []);
