@@ -3,7 +3,7 @@
 // true, and can fire again only after the condition clears.
 
 import { describe, expect, it } from "vitest";
-import { AlertContext, AlertRule, conditionMet, describeRule, evaluateRules } from "./alerts";
+import { AlertContext, AlertRule, conditionMet, describeRule, evaluateRules, feedProblem } from "./alerts";
 
 const ctx: AlertContext = { symbol: "BTCUSDT", price: 48000, change24hPct: 3.2, fundingRate: 0.0001, fundingPrev: -0.0002, openInterestUsd: 1.5e9, oiVenue: "OKX", verdict: "LEAN LONG" };
 
@@ -98,5 +98,39 @@ describe("funding flip and open interest rules", () => {
   it("describes the new rules in plain words", () => {
     expect(describeRule(rule("oi_above", 2e9))).toContain("open interest rises above");
     expect(describeRule(rule("funding_flip", 0, "negative"))).toContain("goes negative");
+  });
+});
+
+describe("rules whose feed is down are unchecked, never silently quiet", () => {
+  const noOi: AlertContext = { ...ctx, openInterestUsd: null, oiVenue: null };
+
+  it("names the missing feed per rule type", () => {
+    expect(feedProblem(rule("oi_above", 1e9), ctx)).toBeNull();
+    expect(feedProblem(rule("oi_above", 1e9), noOi)).toBe("the open interest feed did not answer");
+    expect(feedProblem(rule("price_above", 1), { ...ctx, price: null })).toBe("the price feed did not answer");
+    expect(feedProblem(rule("funding_above", 0), { ...ctx, fundingRate: null })).toBe("the funding feed did not answer");
+    expect(feedProblem(rule("funding_flip", 0, "positive"), { ...ctx, fundingPrev: null })).toBe("only one funding reading so far");
+    expect(feedProblem(rule("signal_is", 0, "LEAN LONG"), { ...ctx, verdict: null })).toBe("the signal is not available yet");
+    expect(feedProblem(rule("move_24h_above", 1), { ...ctx, change24hPct: null })).toBe("the 24h change is not available yet");
+    expect(feedProblem(rule("price_above", 1), { ...ctx, change24hPct: null })).toBeNull(); // price rules need only the price
+  });
+
+  it("does not fire and does not move a fired rule's armed state while the feed is down", () => {
+    const fired: AlertRule = { ...rule("oi_above", 1.4e9), armed: false };
+    const r = evaluateRules([fired], noOi, 2000);
+    expect(r.events).toEqual([]);
+    expect(r.rules[0].armed).toBe(false); // stays disarmed, so it cannot fire twice when the feed returns
+
+    const armed: AlertRule = { ...rule("oi_above", 1e9), armed: true };
+    expect(evaluateRules([armed], noOi, 3000).rules[0].armed).toBe(true);
+  });
+
+  it("fires once when the feed comes back and the condition holds", () => {
+    const fired: AlertRule = { ...rule("oi_above", 1.4e9), armed: false };
+    const back = evaluateRules([fired], ctx, 4000); // condition still true: quiet
+    expect(back.events).toEqual([]);
+    const cleared = evaluateRules(back.rules, { ...ctx, openInterestUsd: 1e9 }, 5000);
+    expect(cleared.rules[0].armed).toBe(true);
+    expect(evaluateRules(cleared.rules, ctx, 6000).events.length).toBe(1);
   });
 });
