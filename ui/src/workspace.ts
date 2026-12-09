@@ -5,10 +5,10 @@ export type Indicators = { ema20: boolean; ema50: boolean; sma200: boolean; bb: 
 export const DEFAULT_IND: Indicators = { ema20: true, ema50: true, sma200: false, bb: true, vwap: false, vprofile: false, supertrend: false, donchian: false, keltner: false, ichimoku: false, pivots: false, atr: false, stoch: false, obv: false, adx: false, cci: false, willr: false, mfi: false, roc: false, srsi: false, cmf: false, psar: false, sessions: false, patterns: false, vpsetups: false, hma: false, volume: true, rsi: false, macd: false };
 export const IND_LABELS: Record<keyof Indicators, string> = { ema20: "EMA20", ema50: "EMA50", sma200: "SMA200", bb: "Bollinger", vwap: "VWAP", vprofile: "Vol profile", supertrend: "Supertrend", donchian: "Donchian", keltner: "Keltner", ichimoku: "Ichimoku", pivots: "Pivots", atr: "ATR", stoch: "Stoch", obv: "OBV", adx: "ADX", cci: "CCI", willr: "Williams %R", mfi: "MFI", roc: "ROC", srsi: "Stoch RSI", cmf: "CMF", psar: "Parabolic SAR", sessions: "Session levels", patterns: "Candle patterns", vpsetups: "VP setups", hma: "HMA21", volume: "Volume", rsi: "RSI", macd: "MACD" };
 
-export const PANELS = ["watchlist", "signal", "alerts", "paper", "orderbook", "trades", "derivatives", "liquidations", "spot", "news", "screener", "risk"] as const;
+export const PANELS = ["watchlist", "signal", "alerts", "paper", "orderbook", "trades", "derivatives", "liquidations", "spot", "news", "screener", "risk", "forward"] as const;
 export type PanelId = (typeof PANELS)[number];
 export type PanelState = Record<PanelId, boolean>;
-export const DEFAULT_PANELS: PanelState = { watchlist: true, signal: true, alerts: true, paper: false, orderbook: true, trades: true, derivatives: true, liquidations: true, spot: true, news: true, screener: true, risk: true };
+export const DEFAULT_PANELS: PanelState = { watchlist: true, signal: true, alerts: true, paper: false, orderbook: true, trades: true, derivatives: true, liquidations: true, spot: true, news: true, screener: true, risk: true, forward: false };
 
 export type Workspace = { name: string; symbol: string; interval: string; chartType: ChartType; ind: Indicators; compare: string[]; panels: PanelState };
 export const INTERVALS = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M"];
