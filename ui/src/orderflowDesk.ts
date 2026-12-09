@@ -1,0 +1,123 @@
+// Order Flow desk: the measurements behind the Order Flow section. Everything here is derived from the trade
+// tape and the candles it was printed against, and every function says what it measured. Nothing is smoothed,
+// and where a read is a heuristic rather than a fact the name and the UI say so.
+
+import type { Candle, Trade } from "./types";
+import { barDelta, cumulativeDelta, realFootprint, tapeProfile, type RealFootprint } from "./chart/realfootprint";
+
+export interface CellFlag { time: number; price: number; buy: number; sell: number; side: "bid" | "ask"; ratio: number }
+
+/** Cells where one side of the book clearly dominated: at least `ratio` times the other side. This is a measured
+ *  ratio inside a cell, not a claim about who was buying. */
+export function imbalanceCells(fp: RealFootprint | null, candles: Candle[], ratio = 3): CellFlag[] {
+  if (!fp) return [];
+  const out: CellFlag[] = [];
+  for (const [time, cells] of fp.cells) {
+    const k = barAt(candles, time);
+    if (!k || !(k.high > k.low)) continue;
+    const bin = (k.high - k.low) / cells.buy.length;
+    for (let i = 0; i < cells.buy.length; i++) {
+      const buy = cells.buy[i], sell = cells.sell[i];
+      if (buy <= 0 && sell <= 0) continue;
+      const price = k.low + bin * (i + 0.5);
+      if (buy >= sell * ratio && buy > 0) out.push({ time, price, buy, sell, side: "ask", ratio: sell > 0 ? buy / sell : Number.POSITIVE_INFINITY });
+      else if (sell >= buy * ratio && sell > 0) out.push({ time, price, buy, sell, side: "bid", ratio: buy > 0 ? sell / buy : Number.POSITIVE_INFINITY });
+    }
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+
+/** Footprint cells are keyed by bar open time, and the unit depends on the data, so match either unit. */
+function barAt(candles: Candle[], time: number): Candle | undefined {
+  return candles.find((c) => c.time === time || c.time * 1000 === time);
+}
+
+export interface DeltaPoint { time: number; delta: number; cum: number; close: number }
+
+/** Delta per bar and its running total, aligned to candle closes. Bars the tape does not reach are omitted. */
+export function deltaSeries(trades: Trade[] | null | undefined, candles: Candle[], intervalSec: number, bins = 8): DeltaPoint[] {
+  const fp = realFootprint(trades, candles, intervalSec, bins);
+  const perBar = barDelta(fp);
+  const cum = cumulativeDelta(fp);
+  const byTime = new Map<number, number>();
+  for (const c of candles) { byTime.set(c.time, c.close); byTime.set(c.time * 1000, c.close); }
+  const cumByTime = new Map(cum.map((p) => [p.time, p.value]));
+  const out: DeltaPoint[] = [];
+  for (const [time, delta] of perBar) {
+    const close = byTime.get(time), c = cumByTime.get(time);
+    if (close === undefined || c === undefined) continue;
+    out.push({ time, delta, cum: c, close });
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+
+export interface Divergence { time: number; kind: "bearish" | "bullish"; price: number; delta: number; note: string }
+
+/** Price makes a higher high while cumulative delta makes a lower high (and the mirror for lows). A heuristic
+ *  read over `lookback` bars, not a prediction. */
+export function divergences(series: DeltaPoint[], lookback = 3, minDeltaPct = 2): Divergence[] {
+  const out: Divergence[] = [];
+  for (let i = lookback; i < series.length; i++) {
+    const now = series[i], prev = series[i - lookback];
+    const priceUp = now.close > prev.close;
+    const deltaUp = now.cum > prev.cum;
+    const gap = (Math.abs(now.cum - prev.cum) / (Math.abs(prev.cum) || 1)) * 100;
+    if (gap < minDeltaPct) continue;
+    if (priceUp && !deltaUp) out.push({ time: now.time, kind: "bearish", price: now.close, delta: now.cum, note: "price higher, cumulative delta lower" });
+    else if (!priceUp && deltaUp) out.push({ time: now.time, kind: "bullish", price: now.close, delta: now.cum, note: "price lower, cumulative delta higher" });
+  }
+  return out;
+}
+
+export interface Absorption { time: number; price: number; volume: number; rangePct: number; side: "buy" | "sell" }
+
+/** Bars that traded heavy volume inside a narrow range: the tape moved and price did not. Top `topPct` by volume
+ *  among the quietest third by range, with the side taken from that bar's delta. */
+export function absorption(trades: Trade[] | null | undefined, candles: Candle[], intervalSec: number, topPct = 0.2): Absorption[] {
+  const fp = realFootprint(trades, candles, intervalSec, 8);
+  const perBar = barDelta(fp);
+  const rows: Absorption[] = [];
+  for (const [time, delta] of perBar) {
+    const k = barAt(candles, time);
+    if (!k || !(k.high > k.low)) continue;
+    rows.push({ time, price: k.close, volume: k.volume, rangePct: ((k.high - k.low) / k.close) * 100, side: delta >= 0 ? "buy" : "sell" });
+  }
+  if (rows.length < 5) return [];
+  const vols = rows.map((r) => r.volume).sort((a, b) => a - b);
+  const ranges = rows.map((r) => r.rangePct).sort((a, b) => a - b);
+  const volCut = vols[Math.floor(vols.length * (1 - topPct))];
+  const rangeCut = ranges[Math.floor(ranges.length * 0.3)];
+  return rows.filter((r) => r.volume >= volCut && r.rangePct <= rangeCut).sort((a, b) => b.time - a.time);
+}
+
+export interface SessionProfile { fromMs: number; toMs: number; poc: number | null; vah: number | null; val: number | null; prints: number; volume: number }
+
+/** Volume at price for one session window, measured from the tape. Null when the tape does not reach it. */
+export function sessionProfile(trades: Trade[] | null | undefined, fromMs: number, toMs: number, buckets = 40, valueAreaPct = 0.7): SessionProfile | null {
+  const p = tapeProfile(trades, fromMs, toMs, buckets);
+  if (!p || !p.prints) return null;
+  const total = p.total.reduce((a, b) => a + b, 0);
+  if (!(total > 0)) return null;
+  let poc = 0;
+  for (let i = 1; i < p.total.length; i++) if (p.total[i] > p.total[poc]) poc = i;
+  const step = (p.hi - p.lo) / p.total.length;
+  let lo = poc, hi = poc, acc = p.total[poc];
+  while (acc < total * valueAreaPct && (lo > 0 || hi < p.total.length - 1)) {
+    const below = lo > 0 ? p.total[lo - 1] : -1;
+    const above = hi < p.total.length - 1 ? p.total[hi + 1] : -1;
+    if (above >= below) { hi += 1; acc += Math.max(0, above); } else { lo -= 1; acc += Math.max(0, below); }
+  }
+  return { fromMs, toMs, poc: p.lo + step * (poc + 0.5), vah: p.lo + step * (hi + 1), val: p.lo + step * lo, prints: p.prints, volume: p.volume };
+}
+
+/** Session windows (UTC midnight boundaries) for the last `days` sessions, newest first. */
+export function sessions(now = Date.now(), days = 3): { fromMs: number; toMs: number }[] {
+  const out: { fromMs: number; toMs: number }[] = [];
+  const day = 24 * 60 * 60_000;
+  const midnight = Math.floor(now / day) * day;
+  for (let i = 0; i < days; i++) {
+    const to = midnight - i * day;
+    out.push({ fromMs: to - day, toMs: to });
+  }
+  return out;
+}
