@@ -1,0 +1,250 @@
+// Order Flow desk: a full-screen read of the perp trade tape and the bars it printed into. Every number on this
+// page is measured from prints this tab actually holds, and each panel states the window and print count behind
+// it. Bars the tape does not reach are left blank rather than modelled, and the reads that are heuristics say so.
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Candle, Trade } from "./types";
+import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
+import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
+import { bigPrints, realFootprint } from "./chart/realfootprint";
+import { absorption, deltaSeries, divergences, imbalanceCells, sessionProfile, sessions } from "./orderflowDesk";
+
+const OF_INTERVALS = ["1m", "5m", "15m", "1h"];
+const secs = (i: string) => (i === "1m" ? 60 : i === "5m" ? 300 : i === "15m" ? 900 : 3600);
+const span = (ms: number) => (ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)}h` : ms >= 60_000 ? `${Math.round(ms / 60_000)}m` : `${Math.round(ms / 1000)}s`);
+const toMs = (t: number) => (t > 1e11 ? t : t * 1000);
+const hm = (t: number) => new Date(toMs(t)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + "Z";
+const px = (v: number) => (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
+const qty = (v: number) => (!Number.isFinite(v) ? "-" : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(3));
+
+interface GridCell { buy: number; sell: number }
+
+export function OrderFlowView() {
+  const [coin, setCoin] = useState("BTC");
+  const [interval, setIntervalValue] = useState("5m");
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [venue, setVenue] = useState("");
+  const [errors, setErrors] = useState<string[]>([]);
+  const [trades, setTrades] = useState<Trade[]>([]);
+  const [tapeStatus, setTapeStatus] = useState<TapeStatus>({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
+  const [seedNote, setSeedNote] = useState<string | null>(null);
+  const bars = useRef(24);
+
+  useEffect(() => {
+    let dead = false;
+    setCandles([]); setErrors([]);
+    fetchPerpCandles(coin, interval, 300)
+      .then((r) => { if (!dead) { setCandles(r.candles); setVenue(r.venue); setErrors(r.errors); } })
+      .catch((e) => !dead && setErrors([String(e.message ?? e)]));
+    const t = window.setInterval(() => {
+      fetchPerpCandles(coin, interval, 60)
+        .then((r) => { if (!dead && r.candles.length) setCandles(r.candles); })
+        .catch(() => {});
+    }, 20_000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, [coin, interval]);
+
+  useEffect(() => {
+    let dead = false;
+    const buffer: Trade[] = [];
+    const push = (batch: Trade[]) => {
+      const merged = mergePrints(buffer.slice(), batch);
+      buffer.length = 0;
+      for (const t of merged) buffer.push(t);
+      if (!dead) setTrades(merged);
+    };
+    setTrades([]); setSeedNote(null);
+    setTapeStatus({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
+    let handle: { close: () => void } | null = null;
+    void (async () => {
+      const ctVal = await fetchCtVal(coin);
+      if (dead) return;
+      const seed = await fetchPerpTrades(coin).catch(() => ({ trades: [], windowMs: 0, errors: [] as string[] }));
+      if (dead) return;
+      if (seed.trades.length) push(seed.trades);
+      if (seed.errors.length) setSeedNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
+      handle = openPerpTape(coin, ctVal, push, (st) => { if (!dead) setTapeStatus(st); });
+    })();
+    return () => { dead = true; handle?.close(); };
+  }, [coin]);
+
+  const intervalSec = secs(interval);
+  const windowMs = useMemo(() => spanMs(trades), [trades]);
+  const fp = useMemo(() => realFootprint(trades, candles, intervalSec, 12), [trades, candles, intervalSec]);
+  const series = useMemo(() => deltaSeries(trades, candles, intervalSec, 12), [trades, candles, intervalSec]);
+  const divs = useMemo(() => divergences(series, 3, 2), [series]);
+  const abs = useMemo(() => absorption(trades, candles, intervalSec), [trades, candles, intervalSec]);
+  const imb = useMemo(() => imbalanceCells(fp, candles, 3), [fp, candles]);
+  const sess = useMemo(() => sessions(Date.now(), 3).map((w) => ({ w, p: sessionProfile(trades, w.fromMs, w.toMs, 36) })), [trades]);
+  const big = useMemo(() => (trades.length ? bigPrints(trades, trades[0].time, trades[trades.length - 1].time + 1, 15) : []), [trades]);
+  const lastPrints = useMemo(() => trades.slice(-12).reverse(), [trades]);
+
+  // Aligned footprint ladder: absolute price per cell recovered from each bar's own high/low, then bucketed onto
+  // one ladder so rows line up across bars.
+  const grid = useMemo(() => {
+    const barsShown = Math.min(bars.current, Math.max(0, series.length));
+    if (!fp || !barsShown || !candles.length) return null;
+    const times = series.slice(-barsShown).map((p) => p.time);
+    const rowsN = 22;
+    const points: { b: number; price: number; buy: number; sell: number }[] = [];
+    for (let b = 0; b < times.length; b++) {
+      const cells = fp.cells.get(times[b]) ?? fp.cells.get(toMs(times[b]));
+      const k = candles.find((c) => c.time === times[b] || toMs(c.time) === toMs(times[b]));
+      if (!cells || !k || !(k.high > k.low)) continue;
+      const step = (k.high - k.low) / cells.buy.length;
+      for (let i = 0; i < cells.buy.length; i++) {
+        if (cells.buy[i] <= 0 && cells.sell[i] <= 0) continue;
+        points.push({ b, price: k.low + step * (i + 0.5), buy: cells.buy[i], sell: cells.sell[i] });
+      }
+    }
+    if (!points.length) return null;
+    let lo = Infinity, hi = -Infinity;
+    for (const p of points) { if (p.price < lo) lo = p.price; if (p.price > hi) hi = p.price; }
+    const step = (hi - lo) / rowsN || 1;
+    const cells: GridCell[][] = Array.from({ length: rowsN }, () => times.map(() => ({ buy: 0, sell: 0 })));
+    for (const p of points) {
+      const r = Math.min(rowsN - 1, Math.max(0, Math.floor((p.price - lo) / step)));
+      cells[r][p.b].buy += p.buy;
+      cells[r][p.b].sell += p.sell;
+    }
+    const delta = times.map((_, b) => cells.reduce((a, row) => a + row[b].buy - row[b].sell, 0));
+    const rows = Array.from({ length: rowsN }, (_, r) => ({ lo: lo + step * r, hi: lo + step * (r + 1) }));
+    return { times, rows, cells, delta, prints: fp.trades };
+  }, [fp, series, candles]);
+
+  const maxDelta = useMemo(() => series.reduce((a, p) => Math.max(a, Math.abs(p.delta)), 0) || 1, [series]);
+  const cumLo = useMemo(() => series.reduce((a, p) => Math.min(a, p.cum), 0), [series]);
+  const cumHi = useMemo(() => series.reduce((a, p) => Math.max(a, p.cum), 0), [series]);
+
+  return (
+    <div className="page">
+      <div className="panel">
+        <h3>Order Flow <small>perp tape, measured</small></h3>
+        <p className="dim small">
+          Every panel here is built from prints this tab actually holds: <b>{trades.length.toLocaleString("en-US")}</b> prints
+          {windowMs ? ` covering the last ${span(windowMs)}` : ""}
+          {fp.bars ? `, which reaches ${fp.bars} of the ${candles.length} loaded ${interval} bars` : ""}. Candles come from {venue || "the perp venue"} and trades from the OKX public trade stream (Bitget as the seed fallback). Bars the tape does not reach are left blank, never modelled.
+        </p>
+        <div className="toolbar">
+          {PERP_COINS.map((c) => <button key={c} className={c === coin ? "active" : ""} onClick={() => setCoin(c)}>{c}</button>)}
+          <span className="dim small">bar</span>
+          {OF_INTERVALS.map((i) => <button key={i} className={i === interval ? "active" : ""} onClick={() => setIntervalValue(i)}>{i}</button>)}
+          <span className={"status " + (tapeStatus.connected ? "up" : "down")}>{tapeStatus.connected ? `live ${tapeStatus.venue} tape` : tapeStatus.note ?? "tape offline"}</span>
+          {tapeStatus.reconnects > 0 && <span className="dim small">{tapeStatus.reconnects} reconnect{tapeStatus.reconnects === 1 ? "" : "s"}{tapeStatus.gapFilled ? `, ${tapeStatus.gapFilled} prints backfilled` : ""}</span>}
+        </div>
+        {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
+        {seedNote && <div className="warn">{seedNote}</div>}
+      </div>
+
+      <div className="panel">
+        <h3>Footprint <small>buy x sell per price band, measured</small></h3>
+        {!grid && <div className="dim">Waiting for prints. The ladder fills as the tape covers bars.</div>}
+        {grid && (<>
+          <p className="dim small">
+            {grid.times.length} bars of {interval}, {grid.prints.toLocaleString("en-US")} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are 3x imbalances: one side traded at least three times the other inside that band.
+          </p>
+          <div className="of-wrap">
+            <table className="of-grid">
+              <thead>
+                <tr><th>price</th>{grid.times.map((t) => <th key={t}>{hm(t)}</th>)}<th>delta</th></tr>
+              </thead>
+              <tbody>
+                {grid.rows.map((row, r) => {
+                  const rIdx = grid.rows.length - 1 - r;
+                  return (
+                    <tr key={row.lo}>
+                      <td className="of-px">{px(row.lo)}</td>
+                      {grid.cells[rIdx].map((cell, b) => {
+                        const imbSide = cell.buy > 0 && cell.buy >= cell.sell * 3 ? "ask" : cell.sell > 0 && cell.sell >= cell.buy * 3 ? "bid" : null;
+                        return (
+                          <td key={b} className={"of-cell" + (imbSide ? ` of-imb of-${imbSide}` : "")} title={`${px(row.lo)} to ${px(row.hi)} at ${hm(grid.times[b])}: sell ${qty(cell.sell)}, buy ${qty(cell.buy)}`}>
+                            {cell.sell > 0 || cell.buy > 0 ? <><span className="of-sell">{qty(cell.sell)}</span><span className="of-x">x</span><span className="of-buy">{qty(cell.buy)}</span></> : ""}
+                          </td>
+                        );
+                      })}
+                      <td className="of-dcell">{""}</td>
+                    </tr>
+                  );
+                })}
+                <tr className="of-foot">
+                  <td>bar delta</td>
+                  {grid.delta.map((d, b) => <td key={b} className={d >= 0 ? "up" : "down"}>{d >= 0 ? "+" : ""}{qty(d)}</td>)}
+                  <td>{""}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {imb.length > 0 && (
+            <p className="dim small">
+              Largest single-band imbalances on the tape: {imb.slice(-4).reverse().map((c) => `${hm(c.time)} ${px(c.price)} ${c.side === "ask" ? "buy" : "sell"} ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + "x" : "one-sided"}`).join(", ")}.
+            </p>
+          )}
+        </>)}
+      </div>
+
+      <div className="panel">
+        <h3>Delta per bar <small>aggressor side, from the tape</small></h3>
+        {series.length < 2 && <div className="dim">Not enough tape-covered bars yet.</div>}
+        {series.length >= 2 && (<>
+          <svg className="of-svg" viewBox="0 0 640 180" preserveAspectRatio="none" role="img" aria-label="Delta per bar and cumulative delta">
+            <line x1="0" y1="90" x2="640" y2="90" stroke="var(--line-2)" strokeWidth="1" />
+            {series.map((p, i) => {
+              const w = 640 / series.length;
+              const h = (Math.abs(p.delta) / maxDelta) * 80;
+              return <rect key={p.time} x={i * w + 1} y={p.delta >= 0 ? 90 - h : 90} width={Math.max(1, w - 2)} height={h} fill={p.delta >= 0 ? "var(--up)" : "var(--down)"} opacity="0.75" />;
+            })}
+            <polyline fill="none" stroke="var(--amber)" strokeWidth="1.5" points={series.map((p, i) => `${(i + 0.5) * (640 / series.length)},${150 - ((p.cum - cumLo) / ((cumHi - cumLo) || 1)) * 50}`).join(" ")} />
+          </svg>
+          <p className="dim small">
+            Bars are delta per {interval} bar (green positive, red negative, scale {qty(maxDelta)}). The amber line is cumulative delta over the same bars, drawn on its own scale from {qty(cumLo)} to {qty(cumHi)}; it starts at the oldest bar the tape covers, so it is a window reading, not a session reading.
+          </p>
+          <p className="dim small">
+            Divergences (price against cumulative delta, {divs.length} flagged): {divs.length === 0 ? "none in this window" : divs.slice(-5).map((d) => `${hm(d.time)} ${d.kind} (${d.note})`).join(", ")}. This is a heuristic over 3-bar swings with a 2% delta move required, not a signal.
+          </p>
+        </>)}
+      </div>
+
+      <div className="panel">
+        <h3>Absorption <small>heavy volume, narrow range</small></h3>
+        <p className="dim small">Bars in the quietest third by range that still traded in the top fifth by volume: the tape moved and price did not. Side is that bar's delta.</p>
+        {abs.length === 0 ? <div className="dim">None in the window the tape covers.</div> : (
+          <table><thead><tr><th>time</th><th>close</th><th>volume</th><th>range</th><th>delta side</th></tr></thead>
+            <tbody>{abs.slice(0, 8).map((a) => <tr key={a.time}><td>{hm(a.time)}</td><td>{px(a.price)}</td><td>{qty(a.volume)}</td><td className="dim">{a.rangePct.toFixed(2)}%</td><td className={a.side === "buy" ? "up" : "down"}>{a.side}</td></tr>)}</tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="panel">
+        <h3>Tape <small>largest prints in the buffer</small></h3>
+        <p className="dim small">Largest {big.length} prints out of {trades.length.toLocaleString("en-US")} held{windowMs ? `, covering the last ${span(windowMs)}` : ""}. Sizes are coins, converted from OKX contracts with the contract value.</p>
+        <table><thead><tr><th>time</th><th>price</th><th>size</th><th>side</th></tr></thead>
+          <tbody>{big.map((t) => <tr key={t.time + "-" + t.price} className="tape-row"><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>)}</tbody>
+        </table>
+        <h5 className="dim small">Latest prints</h5>
+        <table><thead><tr><th>time</th><th>price</th><th>size</th><th>side</th></tr></thead>
+          <tbody>{lastPrints.map((t) => <tr key={t.id} className="tape-row"><td>{hm(t.time)}</td><td>{px(t.price)}</td><td>{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>)}</tbody>
+        </table>
+      </div>
+
+      <div className="panel">
+        <h3>Volume at price per session <small>UTC days, measured from the tape</small></h3>
+        <p className="dim small">Sessions are UTC calendar days. A session only shows a profile where the tape actually reaches it, so older sessions stay blank instead of being filled from candle volume.</p>
+        <table><thead><tr><th>session (UTC)</th><th>POC</th><th>value area</th><th>prints</th><th>volume</th><th>coverage</th></tr></thead>
+          <tbody>{sess.map(({ w, p }) => {
+            const day = new Date(w.fromMs).toISOString().slice(0, 10);
+            const covered = p ? 100 : 0;
+            return (
+              <tr key={w.fromMs}>
+                <td>{day}</td>
+                <td>{p && p.poc !== null ? px(p.poc) : "-"}</td>
+                <td className="dim">{p && p.val !== null && p.vah !== null ? `${px(p.val)} - ${px(p.vah)}` : "-"}</td>
+                <td>{p ? p.prints.toLocaleString("en-US") : "-"}</td>
+                <td>{p ? qty(p.volume) : "-"}</td>
+                <td className={covered ? "up" : "dim"}>{p ? "measured" : "tape does not reach"}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
