@@ -1,5 +1,6 @@
 // Liquidations panel: forced closes on OKX and Gate (public data).
 import { useEffect, useState } from "react";
+import { Fresh } from "./Fresh";
 import { cascade, cascadeTone, fetchLiquidations, fetchLiquidationsMany, formatUsd, Liq, summarize, tone } from "./liquidations";
 import { num0 } from "./format";
 
@@ -72,6 +73,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
         </>
       )}
       {errors.length > 0 && <p className="small dim">Unavailable: {errors.join(", ")}.</p>}
+      <Fresh at={seenAt || null} every="1 min" />
       <p className="small dim">Venues return only their latest events, so long windows can be partial.</p>
     </div>
   );
