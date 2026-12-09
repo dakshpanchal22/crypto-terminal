@@ -197,3 +197,22 @@ describe("drawing alerts", () => {
     expect(crossedLine(tr, { t: 9, p: 8 }, { t: 12, p: 30 })).toBe(false);
   });
 });
+
+import { footprintBins } from "./math";
+describe("footprint bins", () => {
+  const k = { time: 0, open: 100, high: 110, low: 100, close: 108, volume: 1000 };
+  it("keeps the candle volume and leans the buy side up when it closes high", () => {
+    const f = footprintBins(k, 8);
+    const tot = f.buy.reduce((a, b) => a + b, 0) + f.sell.reduce((a, b) => a + b, 0);
+    expect(tot).toBeCloseTo(1000, 6);
+    expect(f.buy.reduce((a, b) => a + b, 0)).toBeGreaterThan(f.sell.reduce((a, b) => a + b, 0));
+    expect(f.buy[7]).toBeGreaterThan(f.buy[0]);
+    expect(f.sell[0]).toBeGreaterThan(f.sell[7]);
+  });
+  it("handles a flat candle and zero volume", () => {
+    const flat = footprintBins({ ...k, high: 100, low: 100, volume: 50 }, 4);
+    expect(flat.buy[3]).toBe(50);
+    const zero = footprintBins({ ...k, volume: 0 }, 4);
+    expect(zero.buy.every((v) => v === 0)).toBe(true);
+  });
+});
