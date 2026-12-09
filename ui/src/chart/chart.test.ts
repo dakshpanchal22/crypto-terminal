@@ -359,3 +359,33 @@ describe("events pinned to bars", () => {
     expect(EVENT_CODE.announcement).toBe("A");
   });
 });
+
+import { backtest, priorDayLevels } from "./vpstrategy";
+import type { Candle as C4 } from "../types";
+describe("replay safety: the setup engine never sees the future", () => {
+  // A day and a half of 5m bars with a wandering price, so setups actually fire.
+  const bars: C4[] = Array.from({ length: 288 * 2 }, (_, i) => {
+    const t = 1_700_000_000 + i * 300;
+    const mid = 100 + 6 * Math.sin(i / 26) + 3 * Math.sin(i / 7);
+    const o = mid, c = mid + 0.4 * Math.sin(i / 3), h = Math.max(o, c) + 0.5, l = Math.min(o, c) - 0.5;
+    return { time: t, open: o, high: h, low: l, close: c, volume: 10 + (i % 7) };
+  });
+
+  it("a trade found on a prefix is the same trade found on the full history", () => {
+    const cut = 300;
+    const prefix = backtest(bars.slice(0, cut)).trades;
+    const full = backtest(bars).trades;
+    expect(prefix.length).toBeGreaterThan(0);
+    for (const t of prefix) {
+      expect(t.i).toBeLessThan(cut);                 // nothing from beyond the cursor
+      const same = full.find((f) => f.i === t.i && f.kind === t.kind && f.entry === t.entry);
+      expect(same).toBeDefined();                    // the full run agrees on the same bar and price
+    }
+  });
+
+  it("levels never cover a day the cursor has not reached", () => {
+    const cut = 300;
+    const lastDay = Math.floor(bars[cut - 1].time / 86400);
+    for (const day of priorDayLevels(bars.slice(0, cut)).keys()) expect(day).toBeLessThanOrEqual(lastDay);
+  });
+});
