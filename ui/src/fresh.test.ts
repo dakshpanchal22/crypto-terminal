@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshness, hhmmss } from "./format";
+import { freshness, hhmmss, price } from "./format";
 
 describe("panel freshness", () => {
   it("says nothing was read yet rather than showing a fake time", () => {
@@ -16,5 +16,14 @@ describe("panel freshness", () => {
   });
   it("formats the clock consistently", () => {
     expect(hhmmss(Date.UTC(2026, 11, 9, 20, 5, 4))).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+  });
+});
+
+describe("one price rule", () => {
+  it("rounds by size and never invents a value", () => {
+    expect(price(50000.5)).toBe("50,000.50");
+    expect(price(1.23456)).toBe("1.2346");
+    expect(price(0.0488123)).toBe("0.048812");
+    expect(price(null)).toBe("-");
   });
 });
