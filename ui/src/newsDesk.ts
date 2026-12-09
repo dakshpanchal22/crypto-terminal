@@ -13,14 +13,21 @@ const TIERS: Record<string, 1 | 2 | 3> = {
   theblock: 2, dlnews: 2, unchained: 2, protos: 2,
   binance: 3, coinbase: 3, okx: 3, kraken: 3, bybit: 3, bitfinex: 3, gemini: 3, upbit: 3,
   cryptoslate: 3, newsbtc: 3, bitcoinist: 3, ambcrypto: 3, beincrypto: 3, cryptopolitan: 3,
+  "news.bitcoin.com": 3, "bitcoin.com": 3, "bitcoin news": 3, thedefiant: 2, "crypto briefing": 3,
 };
 
 export interface SourceQuality { label: string; tier: 1 | 2 | 3 | 4 }
 
+/** An exchange's own status page or announcement feed is the venue speaking for itself, which is primary rather
+ *  than aggregation: a listing or a halt from the exchange outranks anyone's write-up of it. */
+const VENUE_OWN = /\b(status|announcements?)\b/;
+
 /** Quality label for a feed name. Unknown feeds are "unrated", never silently promoted. */
 export function sourceQuality(name: string): SourceQuality {
   const k = String(name ?? "").toLowerCase().trim();
-  const t = TIERS[k];
+  if (VENUE_OWN.test(k)) return { label: "exchange notice", tier: 1 };
+  const base = k.replace(/\s+(status|announcements?)$/, "").trim();
+  const t = TIERS[k] ?? TIERS[base];
   if (t === 1) return { label: "major wire", tier: 1 };
   if (t === 2) return { label: "crypto desk", tier: 2 };
   if (t === 3) return { label: "exchange or trade press", tier: 3 };
@@ -134,9 +141,9 @@ export function impactOf(c: { items: NewsItem[]; assets: string[]; entities: str
     score += add;
     basis.push(`${outlets} outlets`);
   }
-  const best = Math.min(...c.items.map((i) => sourceQuality(i.source).tier));
-  if (best === 1) { score += 12; basis.push("major wire"); }
-  else if (best === 2) { score += 7; basis.push("crypto desk"); }
+  const best = c.items.map((i) => sourceQuality(i.source)).sort((a, b) => a.tier - b.tier)[0];
+  if (best && best.tier === 1) { score += 12; basis.push(best.label); }
+  else if (best && best.tier === 2) { score += 7; basis.push(best.label); }
 
   const majors = c.assets.filter((a) => a === "BTC" || a === "ETH");
   if (majors.length) { score += 8; basis.push(`mentions ${majors.join(", ")}`); }
@@ -212,29 +219,37 @@ export function clusterStories(items: NewsItem[], now = Date.now()): StoryCluste
 }
 
 // ---- what changed ----
-export interface NewsSnapshot { at: number; ids: string[]; clusters: { key: string; size: number; lead: string }[] }
+export interface NewsSnapshot { at: number; ids: string[]; clusters: { key: string; size: number; lead: string; entities?: string[] }[] }
 
 export function takeSnapshot(clusters: StoryCluster[], now = Date.now()): NewsSnapshot {
   return {
     at: now,
     ids: clusters.flatMap((c) => c.items.map((i) => i.id)),
-    clusters: clusters.map((c) => ({ key: c.key, size: c.items.length, lead: c.lead.title })),
+    clusters: clusters.map((c) => ({ key: c.key, size: c.items.length, lead: c.lead.title, entities: c.entities })),
   };
 }
 
 export interface NewsDiff { since: number | null; added: NewsItem[]; developing: { cluster: StoryCluster; was: number }[]; gone: number }
 
-/** What is new since the stored snapshot: stories whose id was not there, and clusters that picked up coverage. */
+/** What is new since the stored snapshot: stories whose id was not there, and stories that changed materially.
+ *  "Developing" is deliberately narrow: the cluster has to gain a real desk reporting it (tier 1 or 2) or a new
+ *  named actor, so a story merely syndicated wider by aggregators does not count as an update. */
 export function diffSnapshot(prev: NewsSnapshot | null, clusters: StoryCluster[]): NewsDiff {
   if (!prev) return { since: null, added: [], developing: [], gone: 0 };
   const known = new Set(prev.ids);
-  const was = new Map(prev.clusters.map((c) => [c.key, c.size]));
+  const was = new Map(prev.clusters.map((c) => [c.key, c]));
   const added: NewsItem[] = [];
   const developing: { cluster: StoryCluster; was: number }[] = [];
   for (const c of clusters) {
     for (const i of c.items) if (!known.has(i.id)) added.push(i);
     const before = was.get(c.key);
-    if (before !== undefined && c.items.length > before) developing.push({ cluster: c, was: before });
+    if (!before) continue;
+    const fresh = c.items.filter((i) => !known.has(i.id));
+    if (!fresh.length) continue;
+    const beforeEntities = new Set(before.entities ?? []);
+    const newEntity = c.entities.some((e) => !beforeEntities.has(e));
+    const realDesk = fresh.some((i) => sourceQuality(i.source).tier <= 2);
+    if (newEntity || realDesk) developing.push({ cluster: c, was: before.size });
   }
   const liveKeys = new Set(clusters.map((c) => c.key));
   const gone = prev.clusters.filter((c) => !liveKeys.has(c.key)).length;
@@ -247,7 +262,7 @@ export function parseSnapshot(raw: string | null): NewsSnapshot | null {
   try {
     const j = JSON.parse(raw);
     if (!j || !Array.isArray(j.ids) || !Array.isArray(j.clusters) || !Number.isFinite(Number(j.at))) return null;
-    return { at: Number(j.at), ids: j.ids.map(String), clusters: j.clusters.filter((c: any) => c && typeof c.key === "string").map((c: any) => ({ key: String(c.key), size: Number(c.size) || 0, lead: String(c.lead ?? "") })) };
+    return { at: Number(j.at), ids: j.ids.map(String), clusters: j.clusters.filter((c: any) => c && typeof c.key === "string").map((c: any) => ({ key: String(c.key), size: Number(c.size) || 0, lead: String(c.lead ?? ""), entities: Array.isArray(c.entities) ? c.entities.map(String) : [] })) };
   } catch { return null; }
 }
 
