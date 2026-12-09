@@ -530,7 +530,7 @@ export function ChartCanvas(p: Props) {
     if (t === null) return t;
     const i = allCandles.findIndex((c) => c.time > t);
     if (dir === 1) { if (i === -1) { setPlaying(false); return t; } view.current.right += 1; return allCandles[i].time; }
-    const cur = i === -1 ? allCandles.length : i; return cur >= 12 ? allCandles[cur - 2].time : t;
+    const cur = i === -1 ? allCandles.length : i; if (cur < 12) return t; view.current.right = Math.max(6, view.current.right - 1); return allCandles[cur - 2].time;
   });
   const startReplay = () => { const v = view.current, n = allCandles.length; const idx = Math.max(10, Math.min(n - 2, Math.round(v.right - 30))); setReplayT(allCandles[idx].time); v.right = idx + 6; setPlaying(false); request(); };
   const stopReplay = () => { setReplayT(null); setPlaying(false); view.current.right = allCandles.length + 5; request(); };
@@ -615,4 +615,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                                                                                                                                                          }
+}
