@@ -224,3 +224,5 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
   .drawstyle { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
   .paramrow { display: flex; flex-wrap: wrap; gap: 6px; }
 }
+@media (max-width: 1000px) { .chartgrid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+@media (max-width: 700px) { .chartgrid { grid-template-columns: minmax(0, 1fr) !important; } }
