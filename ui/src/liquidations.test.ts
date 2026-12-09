@@ -51,3 +51,42 @@ describe("summary", () => {
     expect(formatUsd(40)).toBe("$40");
   });
 });
+
+import { cascade, cascadeTone } from "./liquidations";
+describe("cascade read", () => {
+  const now = 1_700_000_000_000;
+  const ev = (minAgo: number, usd: number, side: "long" | "short"): any => ({ venue: "OKX", time: now - minAgo * 60_000, price: 100, usd, side });
+
+  it("calls a burst forced when it dwarfs the hour's own pace", () => {
+    const quiet = Array.from({ length: 30 }, (_, i) => ev(2 + i, 10_000, i % 2 ? "long" : "short")); // ~$10k/min
+    const burst = [ev(0.2, 400_000, "long"), ev(0.5, 300_000, "long")];
+    const c = cascade([...quiet, ...burst], now);
+    expect(c.verdict).toBe("forced");
+    expect(c.side).toBe("long");
+    expect(c.ratio).toBeGreaterThan(4);
+    expect(cascadeTone(c)).toMatch(/Forced/);
+  });
+
+  it("stays quiet on a small burst even at a big ratio", () => {
+    const quiet = Array.from({ length: 30 }, (_, i) => ev(2 + i, 500, "long")); // $500/min
+    const c = cascade([...quiet, ev(0.1, 20_000, "short")], now);
+    expect(c.ratio).toBeGreaterThan(4);
+    expect(c.verdict).toBe("quiet"); // the dollar floor stops a tiny tape reading as a cascade
+  });
+
+  it("refuses to judge on a thin sample", () => {
+    const c = cascade([ev(0.2, 500_000, "long")], now);
+    expect(c.verdict).toBe("unknown");
+    expect(c.ratio).toBeNull();
+    expect(cascadeTone(c)).toMatch(/Not enough/);
+  });
+
+  it("splits the side and reports the pace", () => {
+    const quiet = Array.from({ length: 40 }, (_, i) => ev(2 + i, 5_000, "long"));
+    const c = cascade([...quiet, ev(0.3, 120_000, "short"), ev(0.6, 60_000, "short")], now);
+    expect(c.side).toBe("short");
+    expect(c.count).toBe(2);
+    expect(c.lastMinUsd).toBe(180_000);
+    expect(c.baselinePerMin).toBeGreaterThan(0);
+  });
+});
