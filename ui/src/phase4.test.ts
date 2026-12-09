@@ -112,9 +112,16 @@ describe("greeks and smile", () => {
 });
 
 import { SOURCES } from "./sources";
+import { TABS } from "./tabs";
 describe("sources table", () => {
-  it("covers the nav screens F1 to F7 with a limit stated for each", () => {
-    expect(new Set(SOURCES.map((r) => r.key))).toEqual(new Set(["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"]));
+  it("covers every tab in the nav, so the table cannot drift from the site", () => {
+    // TABS is the single list the nav renders from, so this compares the coverage table with the real nav.
+    expect(TABS.length).toBe(12);
+    expect(new Set(SOURCES.map((r) => r.key))).toEqual(new Set(TABS.map((t) => t.key)));
     for (const r of SOURCES) { expect(r.limits.length).toBeGreaterThan(10); expect(r.source.length).toBeGreaterThan(3); }
+  });
+  it("every tab has a route of its own", () => {
+    for (const t of TABS) expect(parseRoute(t.href).view).toBe(t.views[0]);
+    expect(new Set(TABS.map((t) => t.views[0])).size).toBe(12);
   });
 });
