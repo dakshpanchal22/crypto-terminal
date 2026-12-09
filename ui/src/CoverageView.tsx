@@ -70,7 +70,7 @@ export function CoverageView({ reg, err }: { reg: Registry | null; err: string |
         <table><thead><tr><th>Screen</th><th>Source</th><th>Mode</th><th>Freshness</th><th>Limits</th></tr></thead><tbody>
           {SOURCES.map((r) => <tr key={r.screen}><td>{r.key} {r.screen}</td><td className="small">{r.source}</td><td>{MODE_LABEL[r.mode]}</td><td className="dim small">{r.fresh}</td><td className="dim small">{r.limits}</td></tr>)}
         </tbody></table>
-        <p className="small dim">Not built: wallet and transaction search, holder and on-chain data, stored history, order-book depth beyond what venues stream, any trading. This list is written by hand and describes the build, not live status.</p>
+        <p className="small dim">Not built: wallet search beyond Ethereum mainnet and Bitcoin, holder distribution, address labels, stored history, order-book depth beyond what venues stream, any trading. This list is written by hand and describes the build, not live status.</p>
       </div>
     </div>
   );
