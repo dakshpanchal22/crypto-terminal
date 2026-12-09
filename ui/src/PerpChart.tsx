@@ -12,6 +12,7 @@ import type { Candle, Depth, Trade } from "./types";
 import { PERP_COINS, PERP_INTERVALS, fetchOlderPerpCandles, fetchPerpCandles, fetchPerpDepth, fetchPerpTickers, fetchPerpTrades, type PerpTicker } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
+import { num0 } from "./format";
 
 const fmt = (v: number | null, d = 2) => (v === null || !Number.isFinite(v) ? "-" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const usd = (v: number | null) => (v === null ? "-" : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}K`);
@@ -202,7 +203,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
           <div className="dim" style={{ fontSize: 11 }}>
             {self && self.volumeUsd !== null
               ? self.volumeCoin !== null
-                ? `24h turnover ${usd(self.volumeUsd)} (${Math.round(self.volumeCoin).toLocaleString("en-US")} ${self.coin} at last price, ${self.venue} reports the volume in coin)`
+                ? `24h turnover ${usd(self.volumeUsd)} (${num0(Math.round(self.volumeCoin))} ${self.coin} at last price, ${self.venue} reports the volume in coin)`
                 : `24h turnover ${usd(self.volumeUsd)}, USDT turnover as ${self.venue} reports it`
               : "24h turnover not published for this pair"}
           </div>
@@ -243,4 +244,4 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       </div>
     </div>
   );
-                                                                              }
+}
