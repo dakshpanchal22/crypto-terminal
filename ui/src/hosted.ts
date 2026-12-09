@@ -10,7 +10,8 @@ export const HOSTED = import.meta.env.VITE_HOSTED === "1";
 export const HOSTED_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"];
 const REST = "https://data-api.binance.vision";
 const STREAM = "wss://data-stream.binance.vision";
-export const INTERVAL_OK = new Set(["1m", "5m", "15m", "1h", "4h", "1d"]);
+export const INTERVAL_OK = new Set(["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d", "3d", "1w", "1M"]);
+const ENGINE_INTERVALS = new Set(["1m", "5m", "15m", "1h", "4h", "1d"]);
 
 /** Same streams the engine subscribes to: miniTicker + trade + top-20 book per symbol. */
 export function streamUrl(symbols: string[] = HOSTED_SYMBOLS, extra: string | null = null): string {
@@ -40,14 +41,24 @@ export function candlesUrl(symbol: string, interval: string, limit: number): str
   if (!/^[A-Z0-9]{5,20}$/.test(symbol)) throw new Error("bad symbol");
   if (!INTERVAL_OK.has(interval)) throw new Error("bad interval");
   const lim = Math.min(1000, Math.max(1, Math.floor(limit)));
-  return HOSTED
+  return HOSTED || !ENGINE_INTERVALS.has(interval)
     ? `${REST}/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${lim}`
     : `${ENGINE_HTTP}/api/candles?symbol=${symbol}&interval=${interval}&limit=${lim}`;
 }
 
 export async function fetchCandles(symbol: string, interval: string, limit: number): Promise<Candle[]> {
   const r = await fetch(candlesUrl(symbol, interval, limit));
-  if (!r.ok) throw new Error(`${HOSTED ? "Binance" : "engine"} answered ${r.status}`);
+  if (!r.ok) throw new Error(`${HOSTED || !ENGINE_INTERVALS.has(interval) ? "Binance" : "engine"} answered ${r.status}`);
   const j = await r.json();
-  return HOSTED ? parseKlines(j) : (j as Candle[]);
+  return HOSTED || !ENGINE_INTERVALS.has(interval) ? parseKlines(j) : (j as Candle[]);
+}
+
+/** One older page of candles ending just before `beforeSec` (seconds). Always Binance public klines. */
+export async function fetchOlderCandles(symbol: string, interval: string, beforeSec: number, limit = 1000): Promise<Candle[]> {
+  if (!/^[A-Z0-9]{5,20}$/.test(symbol)) throw new Error("bad symbol");
+  if (!INTERVAL_OK.has(interval)) throw new Error("bad interval");
+  const lim = Math.min(1000, Math.max(1, Math.floor(limit)));
+  const r = await fetch(`${REST}/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${lim}&endTime=${Math.floor(beforeSec * 1000) - 1}`);
+  if (!r.ok) throw new Error(`Binance answered ${r.status}`);
+  return parseKlines(await r.json());
 }
