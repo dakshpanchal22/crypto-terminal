@@ -24,7 +24,7 @@ function Cell(p: CellProps) {
   );
 }
 
-const DEFAULTS = [["BTCUSDT", "1h"], ["ETHUSDT", "1h"], ["SOLUSDT", "1h"], ["BNBUSDT", "1h"]];
+const DEFAULTS = [["BTCUSDT", "1h"], ["ETHUSDT", "1h"], ["SOLUSDT", "1h"], ["BNBUSDT", "1h"], ["XRPUSDT", "1h"], ["DOGEUSDT", "1h"]];
 const GRID_KEY = "ks.grid.v1";
 function loadCells(): { symbol: string; interval: string }[] {
   const base = DEFAULTS.map(([symbol, interval]) => ({ symbol, interval }));
@@ -32,13 +32,13 @@ function loadCells(): { symbol: string; interval: string }[] {
   return base;
 }
 
-export function ChartGrid({ count, intervals, chartType, ind, theme }: { count: 2 | 4; intervals: string[]; chartType: ChartType; ind: Indicators; theme: Theme }) {
+export function ChartGrid({ count, intervals, chartType, ind, theme }: { count: 2 | 3 | 4 | 6; intervals: string[]; chartType: ChartType; ind: Indicators; theme: Theme }) {
   const [cells, setCells] = useState(loadCells);
   const set = (i: number, patch: Partial<{ symbol: string; interval: string }>) => setCells((c) => { const n = c.map((x, j) => (j === i ? { ...x, ...patch } : x)); try { localStorage.setItem(GRID_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   return (
     <div>
       <div className="dim small" style={{ marginBottom: 4 }}>Each pane has its own pair and timeframe. The crosshair time is synced across panes. Drawings are saved per pair and timeframe.</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${count === 3 || count === 6 ? 3 : 2}, minmax(0, 1fr))`, gap: 8 }}>
         {cells.slice(0, count).map((c, i) => <Cell key={i} symbol={c.symbol} interval={c.interval} intervals={intervals} onSymbol={(s) => set(i, { symbol: s })} onInterval={(v) => set(i, { interval: v })} chartType={chartType} ind={ind} theme={theme} />)}
       </div>
     </div>
