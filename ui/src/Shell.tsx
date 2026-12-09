@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Logo } from "./Logo";
+import { TABS } from "./tabs";
 import { parseRoute, assetHref } from "./router";
 import { loadRegistry, searchRegistry, networkLabel, kindLabel, type Registry } from "./registry";
 import { AssetsView } from "./AssetsView";
@@ -77,18 +78,7 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         <SearchBox reg={reg} err={err} />
       </header>
       <nav className="mainnav">
-        {nav("#/", "F1", "Terminal", route.view === "terminal")}
-        {nav("#/assets", "F2", "Assets", route.view === "assets" || route.view === "asset")}
-        {nav("#/exchanges", "F3", "Exchanges", route.view === "exchanges")}
-        {nav("#/dex", "F4", "DEX", route.view === "dex")}
-        {nav("#/defi", "F5", "DeFi", route.view === "defi")}
-        {nav("#/options", "F6", "Options", route.view === "options")}
-        {nav("#/wallet", "F7", "Wallet", route.view === "wallet")}
-        {nav("#/coverage", "F8", "Coverage", route.view === "coverage")}
-        {nav("#/futures", "F9", "Futures", route.view === "futures")}
-        {nav("#/orderflow", "F10", "Order Flow", route.view === "orderflow")}
-        {nav("#/spot", "F11", "Spot venues", route.view === "spot")}
-        {nav("#/network", "F12", "Network", route.view === "network")}
+        {TABS.map((t) => <Fragment key={t.key}>{nav(t.href, t.key, t.label, t.views.includes(route.view))}</Fragment>)}
         <span className="dim small navnote">research only, no trading</span>
         <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
         <span className="navstatus">{status}</span>
