@@ -38,11 +38,12 @@ The hosted site (https://dakshpanchal22.github.io/crypto-terminal/) runs entirel
 | F4 DEX | Trending and new pools with rule-of-thumb flags | GeckoTerminal | polled |
 | F5 DeFi | Top protocols, chains, stablecoins | DefiLlama, fetched at deploy | daily snapshot |
 | F6 Options | Option chain, IV term structure, smile, Greeks, futures basis, DVOL, funding history | Deribit (BTC and ETH only) | polled |
-| F7 Coverage | Registry counts, provider health, data sources by screen | this browser | on demand |
+| F7 Wallet | Look up an Ethereum or Bitcoin address or transaction: balance, latest transactions, priced ERC-20 holdings | Blockscout (Ethereum mainnet), mempool.space (Bitcoin) | live per search |
+| F8 Coverage | Registry counts, provider health, data sources by screen | this browser | on demand |
 
 Rules this project follows: it never makes up data, a section with no data says so, it never claims to cover every asset or market, it never merges assets by ticker alone, and it never places real orders. Paper trading (fake money) is hidden by default and can be turned on from the panel menu.
 
-Not built yet: wallet and transaction search, holder and on-chain data, stored history, a Python quant lab, an AI assistant, per-user cloud workspaces. These need a backend.
+Not built yet: other chains in wallet search, holder distribution and deeper on-chain analytics, address labels, stored history, a Python quant lab, an AI assistant, per-user cloud workspaces. These need a backend.
 
 ## Two ways to run it
 
