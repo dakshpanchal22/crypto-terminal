@@ -83,8 +83,11 @@ export function compare(quotes: Quote[]): Comparison {
 /** Plain-English read. Fees and transfer time are not included, so say so. */
 export function verdict(c: Comparison): string {
   if (c.quotes.length < 2) return "Need at least two venues to compare.";
-  if (c.crossPct > 0 && c.bestBid!.venue !== c.bestAsk!.venue)
-    return `Books are crossed by ${c.crossPct.toFixed(3)}% (bid on ${c.bestBid!.venue} above ask on ${c.bestAsk!.venue}). Fees and transfer time usually eat this.`;
+  if (c.crossPct > 0 && c.bestBid!.venue !== c.bestAsk!.venue) {
+    // A bid in USD against an ask in USDT is a peg question, not a price difference. Say which currencies were compared.
+    const mixed = c.bestBid!.quote !== c.bestAsk!.quote;
+    return `Books are crossed by ${c.crossPct.toFixed(3)}% (bid on ${c.bestBid!.venue} above ask on ${c.bestAsk!.venue})${mixed ? `, but that bid is in ${c.bestBid!.quote} and the ask is in ${c.bestAsk!.quote}, so part of the gap is the peg, not a price difference` : ""}. Fees and transfer time usually eat this.`;
+  }
   if (c.spreadPct < 0.05) return "Venues agree closely. No meaningful gap.";
   return `Last prices differ by ${c.spreadPct.toFixed(3)}% across venues. Check the USD vs USDT quote before reading it as a gap.`;
 }
