@@ -77,8 +77,24 @@ export function ago(time: number, now = Date.now()): string {
 const str = (x: unknown) => (typeof x === "string" ? x : "");
 
 /** Feed descriptions often carry promo text and a stray CDATA tail. Keep the sentence, drop the advert. */
-const PROMO = /\s*(Read the full story on|Read more|Subscribe|Sign up|Get The Catalyst|Follow us on|The post .* appeared first on)\b/i;
-export function cleanSummary(s: string): string {
+const PROMO = /\s*(Read the full story on|Read more|Subscribe|Sign up|Get The Catalyst|Follow us on|(?:The|This) post .* appeared first on)\b/i;
+const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+
+/** Many feeds repeat the headline as the first words of the description, sometimes cut short. Drop that repeat
+ *  when the summary opens with the title word for word, and leave a summary that merely shares a word alone. */
+function dropTitleEcho(t: string, title: string): string {
+  const tw = norm(title).split(" ").filter(Boolean);
+  if (tw.length < 4) return t;
+  const words = t.split(/\s+/).filter(Boolean);
+  let i = 0;
+  while (i < words.length && i < tw.length && norm(words[i]) === tw[i]) i++;
+  const need = Math.max(4, Math.ceil(tw.length * 0.6));
+  if (i < need) return t;
+  const rest = words.slice(i).join(" ").replace(/^[\s,;:·|\-–—]+/, "");
+  return rest || t;
+}
+
+export function cleanSummary(s: string, title = ""): string {
   let t = String(s ?? "").replace(/\]\]>/g, " ");
   // Status and announcement feeds escape their own HTML, so a single tag strip can leave markup behind:
   // strip, decode the escapes, then strip again until nothing is left.
@@ -90,7 +106,8 @@ export function cleanSummary(s: string): string {
   t = t.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   const m = PROMO.exec(t);
   if (m && m.index > 20) t = t.slice(0, m.index).trim();
-  return t.replace(/[\s,;:·\-]+$/, "");
+  t = t.replace(/[\s,;:·\-]+$/, "");
+  return dropTitleEcho(t, title);
 }
 
 /** Reads the Worker's /api/news answer. Bad rows are dropped, never repaired. */
@@ -102,7 +119,7 @@ export function parseNewsPayload(j: any): NewsPayload {
     const link = str(it?.link);
     const published = Number(it?.published);
     if (!title || !/^https?:\/\//i.test(link) || !Number.isFinite(published)) continue;
-    const summary = cleanSummary(str(it?.summary));
+    const summary = cleanSummary(str(it?.summary), title);
     items.push({
       id: link,
       source: str(it?.source) || "unknown",
