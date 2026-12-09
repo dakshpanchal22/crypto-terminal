@@ -17,4 +17,5 @@ export const TABS: Tab[] = [
   { key: "F10", label: "Order Flow", href: "#/orderflow", views: ["orderflow"] },
   { key: "F11", label: "Spot venues", href: "#/spot", views: ["spot"] },
   { key: "F12", label: "Network", href: "#/network", views: ["network"] },
+  { key: "F13", label: "Basis", href: "#/basis", views: ["basis"] },
 ];
