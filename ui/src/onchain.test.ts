@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd } from "./onchain";
+import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, missingSources, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd } from "./onchain";
 
 describe("bitcoin network", () => {
   it("reads fee tiers and refuses a partial answer", () => {
@@ -44,5 +44,34 @@ describe("ethereum gas", () => {
     expect(gasCostEth(20, GAS_TRANSFER)).toBeCloseTo(0.00042, 8);
     expect(gasCostEth(20, GAS_SWAP)).toBeCloseTo(0.003, 8);
     expect(gasCostEth(null, GAS_TRANSFER)).toBeNull();
+  });
+});
+
+describe("missingSources", () => {
+  const full: any = { height: 900000, mempoolTx: 12000, mempoolVsizeMb: 30, mempoolFeeBtc: 1.2, fees: { fastest: 5, halfHour: 4, hour: 3, economy: 1 }, hashrateEhs: 800, error: null };
+  const gas = { gwei: 12, error: null };
+  const prices = { btc: 50000, eth: 3000 };
+
+  it("says nothing when every source answered", () => {
+    expect(missingSources(full, gas, prices)).toEqual([]);
+  });
+
+  it("names the facts a partial mempool.space answer left out instead of leaving bare dashes", () => {
+    const lines = missingSources({ ...full, height: null, hashrateEhs: null }, gas, prices);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("answered without block height, hashrate");
+    expect(lines[0]).toContain("blank rather than estimated");
+  });
+
+  it("calls a dead mempool.space a dead source and names the gas node and OKX separately", () => {
+    const dead: any = { height: null, mempoolTx: null, mempoolVsizeMb: null, mempoolFeeBtc: null, fees: null, hashrateEhs: null, error: null };
+    const lines = missingSources(dead, { gwei: null, error: "http 429" }, { btc: null, eth: null });
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain("mempool.space did not answer");
+    expect(lines[1]).toContain("http 429");
+    expect(lines[2]).toContain("no USD price for BTC or ETH");
+    const partial = missingSources(dead, gas, { btc: null, eth: 3000 });
+    expect(partial).toHaveLength(2);
+    expect(partial[1]).toContain("without a BTC price");
   });
 });
