@@ -21,6 +21,7 @@ export interface BacktestOptions {
   slippageBps: number; // assumed price slip per execution, in basis points
   longOnly?: boolean; // when true, never go short (default false)
   fromIndex?: number; // start the replay at this candle and measure from there (default 0)
+  threshold?: number; // how many net votes are needed to open a position (default 2)
 }
 
 export const WARMUP = 60; // candles needed before every indicator is valid
@@ -122,6 +123,7 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
   const bb = bollinger(closes);
 
   const from = Math.max(0, Math.min(Math.floor(opts.fromIndex ?? 0), n - 1));
+  const threshold = Math.max(1, Math.min(4, Math.round(opts.threshold ?? 2)));
   const cost = (opts.feeBps + opts.slippageBps) / 1e4; // per execution, as a fraction
   const equity: number[] = new Array(n).fill(1); // flat before `from`: the replay starts there
   const trades: TradeRecord[] = [];
@@ -138,7 +140,7 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
 
     if (i >= WARMUP) {
       const score = scoreAt(i, closes, e20, e50, r, m.line, m.signal, bb.upper, bb.lower);
-      let desired: 0 | 1 | -1 = score >= 2 ? 1 : score <= -2 ? -1 : 0;
+      let desired: 0 | 1 | -1 = score >= threshold ? 1 : score <= -threshold ? -1 : 0;
       if (opts.longOnly && desired < 0) desired = 0;
 
       if (desired !== position) {
@@ -193,4 +195,219 @@ export function walkForward(candles: Candle[], folds: number, opts: BacktestOpti
 /** First candle at or after `sinceMs`, for lining a replay up with a live book. -1 when the window does not reach back that far. */
 export function windowStartIndex(candles: Candle[], sinceMs: number): number {
   return candles.findIndex((c) => c.time * 1000 >= sinceMs);
+}
+
+// ---------------------------------------------------------------------------
+// Fitted once, tested on what was held back.
+//
+// The walk-forward above re-runs a fixed rule on several slices, which shows consistency but never tests the part
+// that matters: whether a rule chosen because it looked good keeps looking good on data it was not chosen on.
+//
+// So this splits the window. The first `splitPct` percent is the fitting part: we try every combination of score
+// threshold and long-only on it and keep the best. Then that exact rule is run once on the rest, which it has
+// never seen. The held-back number is the headline, because it is the only one that was not selected for.
+//
+// The only things fitted are the threshold and long-only. The four rules themselves are fixed textbook rules and
+// are not tuned. That is stated in the panel too, so nobody mistakes this for a search over rule shapes.
+
+export interface FitCandidate {
+  threshold: number;
+  longOnly: boolean;
+  /** Net return on the part it was fitted to, in percent. */
+  netPct: number;
+  trades: number;
+}
+
+export type VerdictKind = "edge-dies" | "edge-weakens" | "edge-holds" | "no-edge-in-sample" | "no-trade-in-sample" | "no-trade-out-of-sample" | "unknown";
+
+export interface Verdict {
+  kind: VerdictKind;
+  /** The sentence to print. Loud when the edge dies. */
+  headline: string;
+  detail: string;
+}
+
+const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
+
+/**
+ * The one sentence that decides whether this is a toy. It only claims survival when the held-back part made money
+ * AND kept at least half of what the fitted part showed.
+ */
+export function judge(inNet: number, outNet: number, outHold: number, outTrades = 1): Verdict {
+  if (!Number.isFinite(inNet) || !Number.isFinite(outNet)) {
+    return { kind: "unknown", headline: "Not enough data to judge this rule.", detail: "The replay did not produce a number for both parts of the window." };
+  }
+  if (inNet <= 0) {
+    return {
+      kind: "no-edge-in-sample",
+      headline: "There is no edge to test out of sample: the rule lost money on the part it was fitted to.",
+      detail: `It returned ${pct(inNet)} net where it was tuned. A rule that cannot make money on the data that chose it will not make money on data that did not.`,
+    };
+  }
+  // A held-back part with no trades is not a failure and it is not a pass. It is no result, and saying otherwise
+  // would be the exact mistake this panel exists to avoid.
+  if (outTrades === 0) {
+    return {
+      kind: "no-trade-out-of-sample",
+      headline: "The rule opened no trades on the held-back part, so the test produced no result.",
+      detail: `It made ${pct(inNet)} net on the fitted part, then found nothing to do on the stretch it had never seen. That is neither a pass nor a failure: the held-back window did not exercise the rule.`,
+    };
+  }
+  if (outNet <= 0) {
+    return {
+      kind: "edge-dies",
+      headline: "This rule's edge does not survive out of sample.",
+      detail: `It made ${pct(inNet)} net on the part it was fitted to, and ${pct(outNet)} net on the part it never saw. The fitted number was the flattering one, and it was the one worth ignoring.`,
+    };
+  }
+  if (outNet < inNet * 0.5) {
+    return {
+      kind: "edge-weakens",
+      headline: "The edge survives out of sample, at less than half its fitted size.",
+      detail: `It made ${pct(inNet)} net on the fitted part and ${pct(outNet)} net on the held-back part. Some of what the fitted number showed did not carry over.`,
+    };
+  }
+  if (outNet < outHold) {
+    return {
+      kind: "edge-holds",
+      headline: "The edge survives out of sample, but it lost to simply holding the coin.",
+      detail: `It made ${pct(inNet)} net on the fitted part and ${pct(outNet)} net on the held-back part, against ${pct(outHold)} for buy and hold over the same stretch. Surviving is not the same as being worth the trades.`,
+    };
+  }
+  return {
+    kind: "edge-holds",
+    headline: "The edge survives out of sample.",
+    detail: `It made ${pct(inNet)} net on the fitted part and ${pct(outNet)} net on the held-back part, and beat simply holding the coin over that stretch (${pct(outHold)}).`,
+  };
+}
+
+export interface SplitConfig {
+  /** Share of the candles used to fit, in percent. The rest is held back. */
+  splitPct: number;
+  feeBps: number;
+  slippageBps: number;
+  /** Thresholds the fit may choose between. Defaults to 1, 2, 3, 4. */
+  thresholdGrid?: number[];
+}
+
+export interface SplitResult {
+  ok: boolean;
+  reason: string | null;
+  splitIndex: number;
+  inBars: number;
+  outBars: number;
+  /** Share actually held for fitting, after clamping, in percent. */
+  inPct: number;
+  clamped: boolean;
+  inFromTime: number;
+  inToTime: number;
+  outFromTime: number;
+  outToTime: number;
+  candidates: FitCandidate[];
+  chosen: FitCandidate | null;
+  inSample: Metrics | null;
+  outSample: Metrics | null;
+  inGross: Metrics | null;
+  outGross: Metrics | null;
+  /** The trades the held-back run actually opened, so a caller can check none of them predate the split. */
+  outTrades: TradeRecord[];
+  verdict: Verdict;
+}
+
+/** Fit the rule on the first part of the window, then run that one rule on the rest, once. */
+export function splitAndFit(candles: Candle[], cfg: SplitConfig): SplitResult {
+  const n = candles.length;
+  // The fitting part has to be long enough to trade more than a handful of times, or the winner of the search is
+  // noise and the whole split proves nothing. 100 candles of trading room and 20 held back is the floor.
+  const minIn = WARMUP + 40;
+  const minOut = 20;
+  const fail = (reason: string): SplitResult => ({
+    ok: false, reason, splitIndex: 0, inBars: 0, outBars: 0, inPct: 0, clamped: false,
+    inFromTime: 0, inToTime: 0, outFromTime: 0, outToTime: 0, candidates: [], chosen: null,
+    inSample: null, outSample: null, inGross: null, outGross: null, outTrades: [],
+    verdict: { kind: "unknown", headline: "Not enough data to judge this rule.", detail: reason },
+  });
+  if (n < minIn + minOut) {
+    return fail(`Only ${n} candles here. A split test needs at least ${minIn + minOut}: ${minIn} to fit on and ${minOut} to hold back.`);
+  }
+
+  const wantPct = Math.max(50, Math.min(90, Math.round(cfg.splitPct)));
+  const wanted = Math.floor((n * wantPct) / 100);
+  const splitIndex = Math.max(minIn, Math.min(n - minOut, wanted));
+  const clamped = splitIndex !== wanted;
+
+  const inCandles = candles.slice(0, splitIndex);
+  const grid = (cfg.thresholdGrid ?? [1, 2, 3, 4]).map((t) => Math.max(1, Math.min(4, Math.round(t))));
+
+  const candidates: FitCandidate[] = [];
+  for (const threshold of grid) {
+    for (const longOnly of [false, true]) {
+      const r = runBacktest(inCandles, { feeBps: cfg.feeBps, slippageBps: cfg.slippageBps, threshold, longOnly });
+      candidates.push({ threshold, longOnly, netPct: r.metrics.totalReturnPct, trades: r.metrics.trades });
+    }
+  }
+
+  // A version that never trades scores 0.00, which beats every version that traded and lost. Letting that win would
+  // turn "no rule here" into a rule that does nothing, and the out-of-sample test would then be a test of nothing.
+  // So the fit may only choose a version that actually opened a trade. If none did, that is the answer and it is said.
+  const traders = candidates.filter((c) => c.trades > 0);
+  if (!traders.length) {
+    const none = fail(`No version of this rule opened a trade on the fitted part (${splitIndex} candles). Nothing was tested on the held-back part.`);
+    return {
+      ...none,
+      ok: false,
+      splitIndex,
+      inBars: splitIndex,
+      outBars: n - splitIndex,
+      inPct: (splitIndex / n) * 100,
+      clamped,
+      inFromTime: candles[0].time,
+      inToTime: candles[splitIndex - 1].time,
+      outFromTime: candles[splitIndex].time,
+      outToTime: candles[n - 1].time,
+      candidates,
+      verdict: {
+        kind: "no-trade-in-sample",
+        headline: "No version of this rule traded on the fitted part, so there is nothing to test.",
+        detail:
+          `The fit tried ${candidates.length} combinations of vote threshold and side on ${splitIndex} candles and none of them opened a single position. ` +
+          "A rule that never trades has no edge to lose, and a quieter market or a longer window is the only way to find out whether it has one.",
+      },
+    };
+  }
+
+  // Best net first. Ties go to the plainer rule (lower threshold, both sides) so the winner is stable run to run.
+  const chosen = traders
+    .slice()
+    .sort((a, b) => b.netPct - a.netPct || a.threshold - b.threshold || Number(a.longOnly) - Number(b.longOnly))[0];
+
+  const paid = { feeBps: cfg.feeBps, slippageBps: cfg.slippageBps, threshold: chosen.threshold, longOnly: chosen.longOnly };
+  const free = { feeBps: 0, slippageBps: 0, threshold: chosen.threshold, longOnly: chosen.longOnly };
+
+  const inSample = runBacktest(inCandles, paid);
+  const outSample = runBacktest(candles, { ...paid, fromIndex: splitIndex });
+  const inGross = runBacktest(inCandles, free);
+  const outGross = runBacktest(candles, { ...free, fromIndex: splitIndex });
+
+  return {
+    ok: true,
+    reason: null,
+    splitIndex,
+    inBars: splitIndex,
+    outBars: n - splitIndex,
+    inPct: (splitIndex / n) * 100,
+    clamped,
+    inFromTime: candles[0].time,
+    inToTime: candles[splitIndex - 1].time,
+    outFromTime: candles[splitIndex].time,
+    outToTime: candles[n - 1].time,
+    candidates,
+    chosen,
+    inSample: inSample.metrics,
+    outSample: outSample.metrics,
+    inGross: inGross.metrics,
+    outGross: outGross.metrics,
+    outTrades: outSample.trades,
+    verdict: judge(inSample.metrics.totalReturnPct, outSample.metrics.totalReturnPct, outSample.metrics.buyHoldPct, outSample.metrics.trades),
+  };
 }
