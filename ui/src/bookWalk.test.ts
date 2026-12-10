@@ -184,6 +184,12 @@ describe("runModelNote", () => {
     expect(note).not.toContain("half the tightest live spread");
     expect(note).not.toContain("does not model order size");
   });
+  it("does not blame the visitor for a size the panel switched off", () => {
+    const note = runModelNote({ walkLine: null, spreadBasis: spread, size: null, noBook: false, spreadChosen: true });
+    expect(note).toContain("half the tightest usable live spread");
+    // The panel chose the model, so the sentence that implies an empty field must not be there.
+    expect(note).not.toContain("No order size entered");
+  });
   it("explains the spread model when that is what ran, and says the size was not used", () => {
     const note = runModelNote({ walkLine: null, spreadBasis: spread, size: null, noBook: false });
     expect(note).toContain("half the tightest live spread");
