@@ -85,6 +85,7 @@ export function NetworkView() {
   const [btcUsd, setBtcUsd] = useState<number | null>(null);
   const [ethUsd, setEthUsd] = useState<number | null>(null);
   const [when, setWhen] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
   const [defi, setDefi] = useState<DefiData | null>(null);
   const [defiBusy, setDefiBusy] = useState(true);
@@ -122,9 +123,11 @@ export function NetworkView() {
       setBtcUsd(parseOkxSpot(btcTick ?? {}, "BTC").last);
       setEthUsd(parseOkxSpot(ethTick ?? {}, "ETH").last);
       setWhen(Date.now());
+      setFailAt(null);
       setBusy(false);
     };
-    load();
+    // A whole-load failure used to leave the last good time looking current.
+    load().catch(() => { if (!dead) { setFailAt(Date.now()); setBusy(false); } });
     const t = window.setInterval(load, 30_000);
     return () => { dead = true; window.clearInterval(t); };
   }, []);
@@ -181,7 +184,7 @@ export function NetworkView() {
           Bitcoin numbers come from mempool.space, Ethereum gas from a public JSON-RPC node's eth_gasPrice, prices from OKX tickers.
           No keys, no paid provider.
         </p>
-        <Fresh at={when} every="30 s" />
+        <Fresh at={when} every="30 s" failedAt={failAt} />
         {busy && !btc && <div className="dim">Reading the chains...</div>}
         {btc?.error && <div className="warn">{btc.error}</div>}
         {summary.length > 0 && (
