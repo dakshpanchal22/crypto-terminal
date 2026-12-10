@@ -317,6 +317,9 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .of-svg { width: 100%; height: 180px; display: block; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; }
 /* News desk: clustered stories, impact basis, coin filter chips. */
 .news-tier { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.9; }
+/* How many outlets carried a story. A single-outlet story is marked, because one carrier is not confirmation. */
+.news-corr { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.85; padding: 0 4px; border: 1px solid var(--line-2); border-radius: 3px; }
+.news-corr.single { color: var(--amber); border-color: var(--amber); opacity: 1; }
 .impact { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 10px; font-weight: 700; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-2); color: var(--amber, #ffa21f); }
 .news-also { display: block; margin-top: 3px; opacity: 0.9; }
 .news-basis { display: block; margin-top: 2px; opacity: 0.85; }
