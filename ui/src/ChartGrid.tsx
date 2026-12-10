@@ -17,7 +17,7 @@ function Cell(p: CellProps) {
   const [own, setOwn] = useState<Indicators | null>(() => loadOwn(p.idx));
   const setOwnSaved = (v: Indicators | null) => { setOwn(v); saveOwn(p.idx, v); };
   const ind = own ?? p.ind;
-  const { candles, error, loadingOlder, reachedStart, loadOlder } = useCandleHistory(p.symbol, p.interval);
+  const { candles, error, refreshError, refreshFailedSince, loadingOlder, reachedStart, loadOlder } = useCandleHistory(p.symbol, p.interval);
   const [draft, setDraft] = useState(p.symbol);
   return (
     <div className="panel" style={{ minWidth: 0 }}>
@@ -31,6 +31,12 @@ function Cell(p: CellProps) {
         {own && <span className="paramrow">{(Object.keys(IND_LABELS) as (keyof Indicators)[]).map((k) => <label key={k} className="chip"><input type="checkbox" checked={own[k]} onChange={(e) => setOwnSaved({ ...own, [k]: e.target.checked })} />{indLabel(k, IND_LABELS[k], prm)}</label>)}</span>}
       </details>
       {error && <div className="warn">Could not load {p.symbol}: {error}</div>}
+      {refreshFailedSince !== null && (
+        <div className="warn small">
+          Refresh stopped answering at {new Date(refreshFailedSince).toLocaleTimeString()}
+          {refreshError ? ` (${refreshError})` : ""}: this pane's newest candle is stale.
+        </div>
+      )}
       {candles.length === 0 && !error ? <div className="dim">Loading candles...</div> :
         <ChartCanvas candles={candles} chartType={p.chartType} ind={ind} theme={p.theme} interval={p.interval} compare={null} symbol={p.symbol} compareSymbol={null} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} compact syncId="grid" />}
     </div>
