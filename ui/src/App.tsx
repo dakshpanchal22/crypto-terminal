@@ -224,7 +224,7 @@ export default function App() {
           {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas trades={live.trades} candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpList[0]?.candles ?? null} symbol={symbol} compareSymbol={cmpList[0]?.symbol ?? null} extraCompare={cmpList.slice(1)} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} sourceNote={`Candles: Binance public spot klines for ${symbol} at ${interval}, fetched by this browser from the exchange's own API. The newest candle refreshes every 20 seconds and scrolling left loads older pages. Footprint, cumulative delta and big prints are built from the live Binance spot trade stream this page holds: ${num0(spotTape.n)} prints${spotTape.windowMs ? ` covering the last ${span(spotTape.windowMs)}` : ""}. Bars outside that window are drawn from candle volume and say so. Volume profile is measured where the tape reaches and modelled from candle volume elsewhere.`} />)}
           {tab === "cloud" && <CloudPanel />}
           {tab === "ai" && <AssistantPanel symbol={symbol} context={buildContext({ symbol, interval, candles, signal, lastPrice: live.lastPrice ?? null })} />}
-          {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} />}
+          {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} depth={live.depth} venueName={HOSTED ? "Binance spot" : "the local engine"} />}
         </div>
         <div className="col-right">
           {panels.orderbook && <OrderBook depth={live.depth} symbol={symbol} />}
