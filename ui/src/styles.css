@@ -187,12 +187,14 @@ footer { background: #000; border-top: 1px solid var(--line-2); color: var(--dim
 .mainnav a.active { color: #000; background: var(--amber); font-weight: 800; }
 .mainnav .fk { opacity: .6; }
 .mainnav { flex-wrap: wrap; }
-/* Twelve tabs plus the theme button fit on one line at 1280px by tightening the padding. The "research only"
-   note in the nav is hidden at that width because the footer already carries the same warning word for word,
-   so nothing is lost; below 1100px the nav wraps deliberately rather than squeezing labels to nothing. */
+/* Twelve tabs plus the theme button fit on one line by tightening the padding. The "research only" note in the
+   nav is hidden at that width because the footer already carries the same warning word for word, so nothing is
+   lost; below the 1360 layout breakpoint the nav collapses to one tab plus a control instead of squeezing labels
+   to nothing. The padding is 6px rather than 7px because at exactly 1360 the header had 4px too much width and
+   the page scrolled sideways; the extra 26px across thirteen tabs removes that band without moving the break. */
 @media (min-width: 1100px) {
   .mainnav { flex-wrap: nowrap; gap: 2px; }
-  .mainnav a { padding: 5px 7px; letter-spacing: .3px; font-size: 10px; white-space: nowrap; }
+  .mainnav a { padding: 5px 6px; letter-spacing: .3px; font-size: 10px; white-space: nowrap; }
   .mainnav .navnote { display: none; }
   .mainnav .themebtn, .mainnav .navstatus { white-space: nowrap; }
 }
