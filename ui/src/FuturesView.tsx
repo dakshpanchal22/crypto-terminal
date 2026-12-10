@@ -38,7 +38,7 @@ export function FuturesView() {
         fetchFuturesDirect(FUT_MAJORS).then((r) => { if (!dead && first) { setRows(r.rows); setPartial(true); setSeen(Date.now()); } }).catch(() => {});
       }
       fetchFutures(FUT_MAJORS).then((r) => { if (!dead) { first = false; setRows(r.rows); setPartial(false); setProxied(r.proxied); setSeen(Date.now()); setErr(null); } }).catch((e) => { if (!dead) setErr(String(e.message ?? e)); });
-      fetchLiquidationsMany(FUT_MAJORS.map((c) => c + "USDT")).then((r) => { if (!dead) { setLiqs(r.liqs); setLiqErrors(r.errors); } }).catch(() => {});
+      fetchLiquidationsMany(FUT_MAJORS.map((c) => c + "USDT")).then((r) => { if (!dead) { setLiqs(r.liqs); setLiqErrors(r.errors); } }).catch((e) => { if (!dead) setLiqErrors([String((e as Error)?.message ?? e).slice(0, 60)]); });
     };
     load();
     const t = setInterval(load, REFRESH_MS);
@@ -62,7 +62,7 @@ export function FuturesView() {
 
       {cas && (
         <div className="small">
-          <b className={cas.verdict === "forced" ? "down" : undefined}>Cascade:</b> <span className={cas.verdict === "forced" ? "down" : "dim"}>{cascadeTone(cas)}</span>
+          <b className={cas.verdict === "forced" ? "down" : undefined}>Cascade:</b> <span className={cas.verdict === "forced" ? "down" : "dim"}>{cascadeTone(cas, { unavailable: liqErrors })}</span>
           <div className="dim">
             Measured from {liqs?.length ?? 0} liquidation events across {FUT_MAJORS.length} pairs (OKX + Gate, polled once a minute).
             {cas.ratio === null ? "" : ` Trailing pace ${formatUsd(cas.baselinePerMin)}/min.`}
