@@ -142,7 +142,19 @@ export function FuturesView() {
         Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
         Basis is the venue's mark price against its own spot where this browser can read it, and against OKX spot otherwise.
         Open interest is shown in the unit the venue reports and is not converted.
-        Binance futures and Bybit refuse this network (restricted location and a country block), so their rows say unavailable rather than showing a guess.
+        {(() => {
+          const failing = [...new Set(allVenues.filter((v) => v.error).map((v) => v.venue))];
+          const answering = [...new Set(allVenues.filter((v) => !v.error).map((v) => v.venue))];
+          if (!allVenues.length) return null;
+          if (!failing.length) return <>Every venue on this page answered from this browser, so no row here is missing a number because of the network.</>;
+          return (
+            <>
+              Did not answer from this browser: {failing.join(", ")}{answering.length ? `; ${answering.join(", ")} did` : ""}. A browser gets one
+              failure for all of these causes and cannot tell a region block from a cross-origin refusal, so this page reports that the request
+              failed rather than naming a cause, and those rows say unavailable instead of showing a guess.
+            </>
+          );
+        })()}
         Open-interest history and the long/short account split come from the venue statistics endpoints, which the browser is not allowed to call cross-origin;
         {partial ? " the table above is already the venues' own answers; those two columns arrive a few seconds later from the Krypto Shesha proxy." : proxied === false ? " the futures proxy route is not live yet, so those two columns say no free history. Everything else on this page is measured directly." : " they are fetched through the Krypto Shesha proxy."}
       </div>
