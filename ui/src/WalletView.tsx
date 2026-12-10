@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Fresh } from "./Fresh";
+import { Fresh, ReadFailed } from "./Fresh";
+import { useProviderRetry } from "./retry";
 import { BS, MP, classifyQuery, fromUnits, parseBtcAddress, parseBtcBlocks, parseBtcTx, parseBtcTxList, parseEthBlocks, parseEvmAddress, parseEvmTx, parseEvmTxList, topTokens, type BtcAddress, type BtcBlock, type BtcTx, type EthBlock, type EvmAddress, type EvmTx, type Query } from "./wallet";
 import { ago } from "./news";
 import { dirClass, num0, pctOf } from "./format";
@@ -35,6 +36,8 @@ export function WalletView() {
   // The tab used to be an empty search box. Two latest blocks prove the explorers answer before anyone types anything.
   const [heads, setHeads] = useState<{ btc: BtcBlock | null; eth: EthBlock | null; at: number | null; err: string | null }>({ btc: null, eth: null, at: null, err: null });
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [headsNonce, setHeadsNonce] = useState(0);
+  const headsRetry = useProviderRetry(!!heads.err, () => setHeadsNonce((n) => n + 1));
 
   useEffect(() => {
     let dead = false;
@@ -52,7 +55,7 @@ export function WalletView() {
     void load();
     const t = window.setInterval(load, 60_000);
     return () => { dead = true; window.clearInterval(t); };
-  }, []);
+  }, [headsNonce]);
 
   async function go() {
     const query: Query = classifyQuery(q);
@@ -87,7 +90,8 @@ export function WalletView() {
       <div className="panel">
         <h3>Wallet and transaction lookup <small>Ethereum (Blockscout) and Bitcoin (mempool.space), read-only</small></h3>
         <div className="warn">Public chain data only. Covers Ethereum mainnet and Bitcoin, no other chains. There are no labels, no risk scores and no claims about who owns an address. What you search is sent to Blockscout or mempool.space.</div>
-        {heads.err && <div className="warn">Latest blocks unavailable: {heads.err}. The lookup below still works.</div>}
+        {heads.err && <ReadFailed what="the latest blocks" why={heads.err} onRetry={headsRetry.retryNow} retry={headsRetry} />}
+        {heads.err && <p className="small dim">The lookup below still works.</p>}
         {!heads.err && !heads.btc && !heads.eth && <div className="dim">Reading the latest blocks from mempool.space and Blockscout...</div>}
         {(heads.btc || heads.eth) && (
           <div className="small">
