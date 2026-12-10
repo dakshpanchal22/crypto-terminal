@@ -196,3 +196,42 @@ export function icebergs(
   }
   return out.sort((a, b) => b.size - a.size).slice(0, top);
 }
+
+export interface BarImbalance {
+  buy: number;          // bands flagged buy-heavy (an ask-side imbalance in the ladder's terms)
+  sell: number;         // bands flagged sell-heavy
+  best: number;         // strongest heavy:light ratio among them, 0 when none
+  bestSide: "buy" | "sell" | null;
+  stacked: boolean;     // `runNeeded` or more consecutive flagged bands on the same side
+}
+
+/**
+ * One bar's flagged diagonal imbalances, summarised. `cells` and `flags` are row-major [row][bar] and rows are
+ * ascending by price, so the band one tick below row r is r-1. Counting the flags rather than re-deriving them
+ * keeps this summary and the ladder highlight from ever disagreeing.
+ */
+export function barImbalance(
+  cells: { buy: number; sell: number }[][],
+  flags: (ImbSide | null)[][],
+  b: number,
+  runNeeded = 3,
+): BarImbalance {
+  let buy = 0, sell = 0, best = 0;
+  let bestSide: "buy" | "sell" | null = null;
+  let run = 0, runSide: "buy" | "sell" | null = null, stacked = false;
+  for (let r = 0; r < flags.length; r++) {
+    const side = flags[r]?.[b] ?? null;
+    const asSide: "buy" | "sell" | null = side === "ask" ? "buy" : side === "bid" ? "sell" : null;
+    if (!asSide) { run = 0; runSide = null; continue; }
+    if (asSide === "buy") buy++; else sell++;
+    run = asSide === runSide ? run + 1 : 1;
+    runSide = asSide;
+    if (run >= runNeeded) stacked = true;
+    const cell = cells[r]?.[b] ?? { buy: 0, sell: 0 };
+    const heavy = asSide === "buy" ? cell.buy : cell.sell;
+    const light = asSide === "buy" ? (r > 0 ? (cells[r - 1]?.[b]?.sell ?? 0) : 0) : (r + 1 < cells.length ? (cells[r + 1]?.[b]?.buy ?? 0) : 0);
+    const ratio = light > 0 ? heavy / light : 0;
+    if (Number.isFinite(ratio) && ratio > best) { best = ratio; bestSide = asSide; }
+  }
+  return { buy, sell, best, bestSide, stacked };
+}
