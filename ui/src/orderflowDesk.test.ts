@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absorption, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, barImbalance, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
 import type { Candle, Trade } from "./types";
 
 const bar = (i: number, o: number, h: number, l: number, c: number, v = 10): Candle => ({ time: 1_800_000_000 + i * 60, open: o, high: h, low: l, close: c, volume: v });
@@ -160,5 +160,45 @@ describe("iceberg thresholds", () => {
     const trades = [t(1000, 100, 1), t(2000, 100, 1), t(3000, 100, 1), t(4000, 100, 1), t(5000, 100, 1)];
     // the level is the last price in the window, so it is the touch
     expect(icebergs(trades, { minPrints: 5, sizeMult: 4, minShare: 0, touchPct: 0.05 })).toEqual([]);
+  });
+});
+
+describe("barImbalance", () => {
+  // Rows ascend by price, so row 1 is one tick above row 0.
+  const cell = (buy: number, sell: number) => ({ buy, sell });
+
+  it("counts the flags on each side and keeps the strongest ratio", () => {
+    const cells = [[cell(30, 1)], [cell(300, 2)], [cell(1, 40)], [cell(1, 4)]];
+    const flags: ("bid" | "ask" | null)[][] = [["ask"], ["ask"], ["bid"], [null]];
+    const r = barImbalance(cells, flags, 0);
+    expect(r.buy).toBe(2);
+    expect(r.sell).toBe(1);
+    // Row 1 buy 300 against row 0 sell 1 is the strongest of the three.
+    expect(r.bestSide).toBe("buy");
+    expect(r.best).toBe(300);
+    expect(r.stacked).toBe(false);
+  });
+
+  it("marks a stack only when the run reaches the threshold on one side", () => {
+    const cells = [[cell(9, 1)], [cell(9, 1)], [cell(9, 1)], [cell(1, 9)]];
+    const flags: ("bid" | "ask" | null)[][] = [["ask"], ["ask"], ["ask"], ["bid"]];
+    expect(barImbalance(cells, flags, 0).stacked).toBe(true);
+    expect(barImbalance(cells, flags, 0, 4).stacked).toBe(false);
+    // A gap in the run resets it.
+    const broken: ("bid" | "ask" | null)[][] = [["ask"], ["ask"], [null], ["ask"]];
+    expect(barImbalance(cells, broken, 0).stacked).toBe(false);
+  });
+
+  it("reports nothing rather than a ratio when no band is flagged", () => {
+    const cells = [[cell(5, 5)], [cell(5, 5)]];
+    const r = barImbalance(cells, [[null], [null]], 0);
+    expect(r).toEqual({ buy: 0, sell: 0, best: 0, bestSide: null, stacked: false });
+  });
+
+  it("ignores a missing row instead of throwing", () => {
+    const cells = [[cell(10, 1)]];
+    const r = barImbalance(cells, [["ask"], ["ask"]], 0);
+    expect(r.buy).toBe(2);
+    expect(r.stacked).toBe(false);
   });
 });
