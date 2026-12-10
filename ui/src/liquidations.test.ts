@@ -63,14 +63,14 @@ describe("cascade read", () => {
     expect(c.verdict).toBe("forced");
     expect(c.side).toBe("long");
     expect(c.ratio).toBeGreaterThan(4);
-    expect(cascadeTone(c)).toMatch(/Forced/);
+    expect(cascadeTone(c)).toMatch(/forced/);
   });
 
   it("refuses to call it quiet when a venue did not answer", () => {
     const c = cascade([], now);
     expect(cascadeTone(c, { unavailable: ["OKX"] })).toMatch(/Cannot read the cascade/);
     expect(cascadeTone(c, { unavailable: ["OKX"] })).toMatch(/no data, not a quiet market/);
-    expect(cascadeTone(c)).toMatch(/Not enough/);
+    expect(cascadeTone(c)).toMatch(/returned no records at all/);
   });
 
   it("stays quiet on a small burst even at a big ratio", () => {
@@ -84,7 +84,39 @@ describe("cascade read", () => {
     const c = cascade([ev(0.2, 500_000, "long")], now);
     expect(c.verdict).toBe("unknown");
     expect(c.ratio).toBeNull();
-    expect(cascadeTone(c)).toMatch(/Not enough/);
+    expect(cascadeTone(c)).toMatch(/not enough history/);
+  });
+
+  it("says the window is empty when the freshest record is older than it, instead of reporting zero inside it", () => {
+    // The audit case: 389 records across three pairs, the newest 1008 seconds old. The last minute holds nothing
+    // because the feed does not reach it, and that is not the same as a calm market.
+    const stale = Array.from({ length: 30 }, (_, i) => ev(17 + i, 10_000, "short"));
+    const c = cascade(stale, now);
+    expect(c.windowCovered).toBe(false);
+    expect(c.count).toBe(0);
+    const text = cascadeTone(c, { pairs: "BTC, ETH and SOL" });
+    expect(text).toMatch(/Across BTC, ETH and SOL: no records inside the last minute/);
+    expect(text).toMatch(/newest of the 30 records is 17\.0 minutes old/);
+    expect(text).toMatch(/cannot say whether anything is being forced right now/);
+    expect(text).not.toMatch(/Nothing forced/);
+    expect(text).not.toMatch(/\$0/);
+  });
+
+  it("does report zero when the feed does reach the last minute and nothing happened in it", () => {
+    const quiet = Array.from({ length: 30 }, (_, i) => ev(2 + i, 10_000, "long"));
+    const c = cascade([...quiet, ev(0.5, 1, "long")], now);
+    expect(c.windowCovered).toBe(true);
+    expect(cascadeTone(c)).toMatch(/no fills in the last minute|nothing forced/);
+  });
+
+  it("prints both halves of the comparison or neither, never the phrase alone", () => {
+    const quiet = Array.from({ length: 30 }, (_, i) => ev(2 + i, 10_000, "long"));
+    const c = cascade([...quiet, ev(0.2, 400_000, "long")], now);
+    const text = cascadeTone(c, { pairs: "BTC, ETH and SOL" });
+    // A rate for the minute, a rate for the hour, both in the same sentence.
+    expect(text).toMatch(/\$400\.0K of longs liquidated in the last minute/);
+    expect(text).toMatch(/against \$\d[\d.]*[KM]?\/min over the trailing \d+ min/);
+    expect(text).not.toMatch(/usual pace/);
   });
 
   it("splits the side and reports the pace", () => {
