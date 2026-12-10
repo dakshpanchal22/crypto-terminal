@@ -399,7 +399,9 @@ export function OrderFlowView() {
             <polyline fill="none" stroke="var(--amber)" strokeWidth="1.5" points={series.map((p, i) => `${(i + 0.5) * (640 / series.length)},${150 - ((p.cum - cumLo) / ((cumHi - cumLo) || 1)) * 50}`).join(" ")} />
             {divsDrawn.map((d, n) => {
               const i = series.findIndex((p) => p.time === d.time);
-              const x = (i + 0.5) * (640 / series.length);
+              // Keep the mark inside the viewBox: a divergence on the first or last bar would otherwise sit half
+              // outside the chart, drawn but not countable.
+              const x = Math.min(634, Math.max(6, (i + 0.5) * (640 / series.length)));
               const bull = String(d.kind).toLowerCase().indexOf("bull") >= 0;
               // A tick down to the bar plus a dot: with dozens of bars on one chart, bare dots close together read
               // as a single smudge, and a count that cannot be seen is a count nobody can check.
