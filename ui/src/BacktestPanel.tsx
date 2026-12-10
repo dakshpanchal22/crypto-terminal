@@ -4,12 +4,14 @@
 // sit side by side so the cost gap is visible, and when a rule only worked where it was fitted the panel says so
 // in words instead of leaving the reader to compare two percentages.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { runBacktest, splitAndFit, walkForward, BacktestResult, FoldResult, SplitResult } from "./backtest";
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
 import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
 import { BookCompare } from "./BookCompare";
+import { ReadFailed } from "./Fresh";
+import { useProviderRetry } from "./retry";
 
 const fmt = (n: number, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : "-");
 const day = (sec: number) => new Date(sec * 1000).toLocaleDateString();
@@ -45,6 +47,10 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
   const [foldResults, setFoldResults] = useState<FoldResult[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  // A ref as well as the state flag: a second press in the same tick, before React re-renders, must not start a
+  // second fetch. The state drives the label; the ref is what actually refuses the press.
+  const busyRef = useRef(false);
 
   const preset = FEE_PRESETS.find((p) => p.id === venue) ?? null;
 
@@ -60,8 +66,16 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
   };
 
   const run = () => {
+    if (busyRef.current) {
+      console.debug("[backtest] press ignored: a run is already in flight");
+      return;
+    }
+    busyRef.current = true;
+    const started = Date.now();
+    console.debug(`[backtest] run start ${symbol} ${interval} fee=${feeBps} slip=${slipOverride ?? "auto"} split=${splitPct}%`);
     setBusy(true);
-    setStatus("Loading candles...");
+    setErr(null);
+    setStatus("Reading candles and live spreads...");
     setSplit(null);
     setLegacy(null);
     setFoldResults([]);
@@ -83,10 +97,25 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
           setFoldResults(walkForward(candles, 4, { ...costs, threshold: r.chosen.threshold, longOnly: r.chosen.longOnly }));
         }
         setStatus(r.ok ? null : r.reason);
+        console.debug(`[backtest] run settled in ${Date.now() - started}ms`);
       })
-      .catch((e) => setStatus(`Could not run: ${e}`))
-      .finally(() => setBusy(false));
+      .catch((e) => {
+        const why = String((e as Error)?.message ?? e);
+        console.debug(`[backtest] run failed after ${Date.now() - started}ms: ${why}`);
+        setErr(why);
+        setStatus(null);
+      })
+      .finally(() => {
+        busyRef.current = false;
+        setBusy(false);
+      });
   };
+
+  // Retry is the same module the other panels use: the panel says what failed, offers RETRY, and re-runs on the
+  // shared backoff, so a dead provider never needs a page reload.
+  const runRef = useRef(run);
+  runRef.current = run;
+  const retry = useProviderRetry(!!err, () => runRef.current());
 
   const cls = (n: number) => (n > 0 ? "up" : n < 0 ? "down" : "dim");
   const presetBps = preset ? (mode === "maker" ? preset.makerPct : preset.takerPct) * 100 : null;
@@ -134,6 +163,7 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
         {slipOverride !== null && <> Slippage is overridden to {slipOverride} bps by you.</>}
       </p>
       {status && <p className="dim">{status}</p>}
+      {err && <ReadFailed what="the candles for this test" why={err} onRetry={retry.retryNow} retry={retry} />}
 
       {!split?.ok && split && split.verdict.kind !== "unknown" && (
         <div className={"bt-verdict " + split.verdict.kind}>
