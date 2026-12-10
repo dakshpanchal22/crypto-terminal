@@ -3,15 +3,18 @@
 // says what it left out and why.
 import { useEffect, useMemo, useState } from "react";
 import { PERP_COINS } from "./perp";
-import { VENUES, compareQuotes, parseBitgetSpot, parseCoinbaseSpot, parseGateSpot, parseKrakenSpot, parseOkxSpot, type SpotQuote } from "./spotVenues";
+import { VENUES, compareQuotes, parseBinanceSpot, parseBitgetSpot, parseBybitSpot, parseCoinbaseSpot, parseGateSpot, parseKrakenSpot, parseMexcSpot, parseOkxSpot, type SpotQuote } from "./spotVenues";
 import { price } from "./format";
 
 const PARSERS: Record<string, (j: any, symbol: string, at: number) => SpotQuote> = {
+  binance: parseBinanceSpot,
   okx: parseOkxSpot,
   bitget: parseBitgetSpot,
   gate: parseGateSpot,
   kraken: parseKrakenSpot,
   coinbase: parseCoinbaseSpot,
+  bybit: parseBybitSpot,
+  mexc: parseMexcSpot,
 };
 
 const px = price;
@@ -55,20 +58,39 @@ export function SpotVenuesView() {
 
   const cmp = useMemo(() => compareQuotes(quotes, now), [quotes, now]);
   const answering = cmp.rows.filter((r) => !r.error);
+  const binanceRow = cmp.rows.find((r) => r.venue === "Binance");
 
   return (
     <div className="page">
       <div className="panel">
-        <h3>Spot venues <small>one coin, {VENUES.length} venues, read by this browser</small></h3>
+        <h3>Spot venues <small>one coin, {VENUES.length} venues probed, {cmp.answered.length} answering, read by this browser</small></h3>
         <div className="toolbar">
           {PERP_COINS.map((c) => <button key={c} className={c === base ? "active" : ""} onClick={() => setBase(c)}>{c}</button>)}
           <span className="dim small">refreshed every 15s</span>
         </div>
         <p className="dim small">
-          Each row is that venue's own public ticker for {base}, fetched by this browser from the exchange. Binance, Bybit and MEXC are
-          refused from this network, so they are not listed. The gap below compares venues quoting {cmp.ccy} only: USD and USDT are
-          different assets, so mixing them would invent a spread that does not exist.
+          Each row is that venue's own public ticker for {base}, fetched by this browser from the exchange. The gap below compares
+          venues quoting {cmp.ccy} only: USD and USDT are different assets, so mixing them would invent a spread that does not exist.
         </p>
+        <p className="small">
+          <span className="up">Answered just now ({cmp.answered.length} of {VENUES.length}):</span>{" "}
+          <span className="dim">{cmp.answered.length ? cmp.answered.join(", ") : "nothing answered, so this page has no market reading at all"}</span>
+          {cmp.refused.length > 0 && (
+            <>
+              {" "}<span className="warn">Did not answer ({cmp.refused.length}):</span>{" "}
+              <span className="dim">
+                {cmp.refused.map((r) => `${r.venue} (${r.reason})`).join(", ")}. That is what this browser got back, not a statement about the venue's status.
+              </span>
+            </>
+          )}
+        </p>
+        {binanceRow && !binanceRow.error && (
+          <p className="dim small">
+            Binance is read here through data-api.binance.vision, its public data mirror, which is the endpoint that answered.
+            Binance's futures host fapi.binance.com did not answer from this browser when probed on 2026-12-10, so a live Binance
+            row here and an empty Derivatives or Futures panel are two different endpoints, not a contradiction.
+          </p>
+        )}
         {busy && quotes.length === 0 && <div className="dim">Reading tickers...</div>}
         {!busy && answering.length === 0 && <div className="warn">No venue answered. That is a network result, not a market result.</div>}
         {answering.length > 0 && (
