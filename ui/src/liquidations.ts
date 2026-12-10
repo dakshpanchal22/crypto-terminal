@@ -214,6 +214,11 @@ export type VenueBuffer = {
   /** Polls that did not happen on schedule. The gap is stated, never quietly counted as a quiet market. */
   gaps: number;
   newest: number;
+  /** Fills the first poll brought, which are the venue's own capped window and not something this tab watched. */
+  seeded: number;
+  /** Fills this tab actually saw arrive after that first poll. Kept apart so it can never share a denominator with
+   *  the seed: the seed has the venue's window behind it, the added fills have this tab's elapsed time. */
+  added: number;
 };
 
 const MAX_BUFFERED = 20000;
@@ -221,7 +226,7 @@ const MAX_BUFFERED = 20000;
 export function absorb(buf: VenueBuffer | undefined, venue: string, fills: Liq[], nowMs: number, pollMs = 60000): VenueBuffer {
   if (!buf) {
     const newest = fills.length ? Math.max(...fills.map((f) => f.time)) : 0;
-    return { venue, fills: fills.slice(0, MAX_BUFFERED), openedAt: nowMs, lastPollAt: nowMs, gaps: 0, newest };
+    return { venue, fills: fills.slice(0, MAX_BUFFERED), openedAt: nowMs, lastPollAt: nowMs, gaps: 0, newest, seeded: fills.length, added: 0 };
   }
   // Only rows newer than the newest already held are added: each poll repeats the venue's recent window, and adding
   // it whole would count the same fill again every minute. Rows that share a timestamp are kept as separate fills,
@@ -236,16 +241,28 @@ export function absorb(buf: VenueBuffer | undefined, venue: string, fills: Liq[]
     lastPollAt: nowMs,
     gaps: buf.gaps + missed,
     newest: Math.max(buf.newest, ...fresh.map((f) => f.time), 0),
+    seeded: buf.seeded,
+    added: buf.added + fresh.length,
   };
 }
 
-export type BufferRead = { minutes: number; fills: number; longUsd: number; shortUsd: number; perMin: number | null; gaps: number };
+export type BufferRead = {
+  minutes: number; fills: number; seeded: number; added: number;
+  longUsd: number; shortUsd: number;
+  /** Fills per minute this tab actually watched arrive. Never the seed over the tab's age: that would turn the
+   *  venue's capped window into a rate for a period it does not cover. */
+  perMin: number | null;
+  gaps: number;
+};
 
 export function readBuffer(buf: VenueBuffer, nowMs: number): BufferRead {
   let longUsd = 0, shortUsd = 0;
   for (const f of buf.fills) { if (f.side === "long") longUsd += f.usd; else shortUsd += f.usd; }
   const minutes = Math.max(0, (nowMs - buf.openedAt) / 60000);
-  return { minutes, fills: buf.fills.length, longUsd, shortUsd, perMin: minutes >= 1 ? buf.fills.length / minutes : null, gaps: buf.gaps };
+  return {
+    minutes, fills: buf.fills.length, seeded: buf.seeded, added: buf.added,
+    longUsd, shortUsd, perMin: minutes >= 1 && buf.added > 0 ? buf.added / minutes : null, gaps: buf.gaps,
+  };
 }
 
 export interface Cascade {
