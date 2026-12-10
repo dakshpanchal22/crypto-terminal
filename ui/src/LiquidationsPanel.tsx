@@ -5,7 +5,7 @@
 // on OKX a hundred records is about two and a half minutes of BTC, on Gate it is closer to an hour. So there is no
 // combined total here. Each venue is shown with the count it reported, the span those records cover, and the rate
 // that implies, because a rate is the only figure that survives being put next to another venue's rate.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
 import {
   absorb, cascade, cascadeTone, fetchLiquidationSamples, fetchLiquidationsMany, fillsPerMinute, formatUsd,
@@ -93,11 +93,11 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
         const fresh = majors.liqs.length ? Math.round((now - Math.max(...majors.liqs.map((l) => l.time))) / 1000) : null;
         return (
           <div className="small" style={{ marginBottom: 6 }}>
-            <b className={c.verdict === "forced" ? "down" : c.verdict === "elevated" ? undefined : "dim"}>Cascade read (BTC, ETH, SOL):</b>{" "}
-            <span className={c.verdict === "forced" ? "down" : "dim"}>{cascadeTone(c, { unavailable: majors.errors })}</span>
+            <b className={c.verdict === "forced" ? "down" : c.verdict === "elevated" ? undefined : "dim"}>Cascade read:</b>{" "}
+            <span className={c.verdict === "forced" ? "down" : "dim"}>{cascadeTone(c, { unavailable: majors.errors, pairs: "BTC, ETH and SOL" })}</span>
             <div className="dim">
-              Measured from {majors.liqs.length} venue records{seenAt ? `, newest ${fresh === null ? "none" : `${fresh}s`} old when last polled` : ""}
-              {c.ratio === null ? "" : `, trailing pace ${formatUsd(c.baselinePerMin)}/min over ${Math.round(c.minutes)} min`}.
+              Built from {majors.liqs.length} venue records across those three pairs{seenAt ? `, newest ${fresh === null ? "none" : `${fresh}s`} old when last polled` : ""}.
+              The table below is the one pair on screen, which is why its counts are smaller.
               OKX and Gate publish liquidations over REST, polled once a minute, so a cascade inside the last few seconds may not be in this count yet. Nothing is smoothed or filled in.
               {majors.errors.length ? ` Unavailable: ${majors.errors.join(", ")}.` : ""}
             </div>
@@ -110,26 +110,36 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
 
       {samples && (
         <>
-          <table className="deriv-table">
+          {/* Two lines per venue, because the two numbers this panel exists for are long and short and they were
+              being clipped: at 1440 the six-column table was 351px inside a 291px panel and the short figure rendered
+              as "$96". The venue line carries the count and the window it covers; the figures sit on the line beneath,
+              right-aligned, with the units in the header. Nothing scrolls sideways. */}
+          <table className="deriv-table liq-table">
             <thead>
-              <tr><th>Venue</th><th className="r">Fills</th><th className="r">Window</th><th className="r">Fills/min</th><th className="r">Longs</th><th className="r">Shorts</th></tr>
+              <tr><th>{symbol.replace("USDT", "-USDT")}: venue, fills, window</th><th className="r">Longs ($)</th><th className="r">Shorts ($)</th></tr>
             </thead>
             <tbody>
               {samples.map((s) => {
-                if (s.error) return <tr key={s.venue}><td>{s.venue}</td><td colSpan={5} className="dim small">no answer: {s.error.slice(0, 60)}</td></tr>;
+                if (s.error) return <tr key={s.venue}><td colSpan={3} className="dim small">{s.venue}: no answer, {s.error.slice(0, 60)}</td></tr>;
                 const span = sampleSpan(s.fills);
                 const perMin = fillsPerMinute(s.fills.length, span.ms);
                 let longUsd = 0, shortUsd = 0;
                 for (const f of s.fills) { if (f.side === "long") longUsd += f.usd; else shortUsd += f.usd; }
                 return (
-                  <tr key={s.venue}>
-                    <td>{s.venue}{s.capped ? <span className="dim small" title="the venue returned as many records as the request asked for, so the window ends at the cap"> *</span> : null}</td>
-                    <td className="r">{s.fills.length === 0 ? "0" : s.fills.length}</td>
-                    <td className="r">{s.fills.length === 0 ? "nothing reported" : spanText(span.ms)}{s.capped ? " (capped)" : ""}</td>
-                    <td className="r">{rate(perMin)}</td>
-                    <td className="r down">{formatUsd(longUsd)}</td>
-                    <td className="r up">{formatUsd(shortUsd)}</td>
-                  </tr>
+                  <Fragment key={s.venue}>
+                    <tr className="liq-venue">
+                      <td colSpan={3}>
+                        <b>{s.venue}</b>{s.capped ? <span className="dim" title="the venue returned as many records as the request asked for, so the window ends at the cap"> *</span> : null}{" "}
+                        {s.fills.length === 0 ? "nothing reported" : `${s.fills.length} fills in ${spanText(span.ms)}${s.capped ? " (capped)" : ""}`}
+                        {perMin === null ? "" : `, ${rate(perMin)}/min`}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td />
+                      <td className="r down">{formatUsd(longUsd)}</td>
+                      <td className="r up">{formatUsd(shortUsd)}</td>
+                    </tr>
+                  </Fragment>
                 );
               })}
             </tbody>
