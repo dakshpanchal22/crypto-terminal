@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { printSize, sizeUnit } from "./perpTape";
+import { parseBitgetTrades, parseOkxTrades, printSize, sizeUnit, streamSpec } from "./perpTape";
 import { backoffMs, mergePrints, tapeWindow } from "./perpTape";
 import type { Trade } from "./types";
 
@@ -50,5 +50,56 @@ describe("contract size", () => {
     expect(sizeUnit(0.01)).toBe("coins");
     expect(sizeUnit(null)).toBe("contracts");
     expect(sizeUnit(0)).toBe("contracts");
+  });
+});
+
+describe("venue tagging", () => {
+  it("tags every OKX print with its venue and converts contracts to coins", () => {
+    const rows = [{ px: "50000", sz: "2", ts: "1800000000000", side: "sell", tradeId: "11" }];
+    const out = parseOkxTrades(rows, 0.01);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ price: 50000, qty: 0.02, time: 1_800_000_000_000, isSell: true, venue: "OKX" });
+  });
+
+  it("tags Bitget prints and does not apply OKX's contract value to them", () => {
+    // Bitget reports the base-coin size already. Scaling it by a contract value would inflate every Bitget print.
+    const rows = [{ price: "50000", size: "2", ts: "1800000000000", side: "buy" }];
+    const out = parseBitgetTrades(rows);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ price: 50000, qty: 2, isSell: false, venue: "BITGET" });
+  });
+
+  it("skips a row without a usable price, size or time instead of guessing", () => {
+    const rows = [
+      { px: "0", sz: "1", ts: "1800000000000" },
+      { px: "50000", sz: "nope", ts: "1800000000000" },
+      { px: "50000", sz: "1" },
+      null,
+    ];
+    expect(parseOkxTrades(rows, null)).toHaveLength(0);
+    expect(parseOkxTrades("not an array", null)).toHaveLength(0);
+    expect(parseBitgetTrades(rows)).toHaveLength(0);
+    expect(parseBitgetTrades(undefined)).toHaveLength(0);
+  });
+
+  it("subscribes each venue to its own instrument and channel", () => {
+    const okx = streamSpec("OKX", "BTC");
+    expect(okx.url).toContain("okx.com");
+    expect(JSON.stringify(okx.subscribe)).toContain("BTC-USDT-SWAP");
+    const bitget = streamSpec("BITGET", "BTC");
+    expect(bitget.url).toContain("bitget.com");
+    expect(JSON.stringify(bitget.subscribe)).toContain("BTCUSDT");
+  });
+
+  it("keeps two venues' prints apart even when their trade ids collide", () => {
+    // Both venues number their own trades, so a bare id would let one venue's print swallow the other's.
+    const now = 1_800_000_000_000;
+    const okx: Trade = { id: 7, price: 100, qty: 1, time: now - 2000, isSell: false, venue: "OKX" };
+    const bitget: Trade = { id: 7, price: 101, qty: 2, time: now - 1000, isSell: true, venue: "BITGET" };
+    const merged = mergePrints([okx], [bitget], now);
+    expect(merged).toHaveLength(2);
+    expect(merged.map((x) => x.venue)).toEqual(["OKX", "BITGET"]);
+    // The same print arriving twice is still deduped.
+    expect(mergePrints(merged, [bitget], now)).toHaveLength(2);
   });
 });
