@@ -108,11 +108,12 @@ export function btcNetworkSummary(n: BtcNetwork, btcUsd: number | null): { label
   if (n.mempoolFeeBtc !== null) out.push({ label: "fees waiting", value: `${n.mempoolFeeBtc.toFixed(3)} BTC` });
   if (n.hashrateEhs !== null) out.push({ label: "hashrate", value: `${n.hashrateEhs.toFixed(1)} EH/s` });
   if (n.fees) {
-    const cost = txCostUsd(VB_TYPICAL, n.fees.fastest, btcUsd);
-    // Not "next block fee": this is the recommended-fees endpoint's fastest tier, which stops at 1 sat/vB and is not a
-    // measurement of the next block. The measured figure is printed beside the tier table, and the two must never both
-    // claim to be the next block.
-    out.push({ label: "API tier floor", value: `${n.fees.fastest} sat/vB${cost !== null ? ` (${cost < 0.01 ? "<$0.01" : "$" + cost.toFixed(2)} for ${VB_TYPICAL} vB)` : ""}` });
+    // The lowest number the endpoint returned, which is not always its fastest tier: on a quiet market all four come
+    // back at the 1 sat/vB floor, and on a busy one the fastest is the highest of the four. Calling the fastest tier a
+    // "floor" was wrong about its own number, so this prints the actual minimum and says what it is.
+    const lowest = Math.min(n.fees.fastest, n.fees.halfHour, n.fees.hour, n.fees.economy);
+    const cost = txCostUsd(VB_TYPICAL, lowest, btcUsd);
+    out.push({ label: "lowest API tier", value: `${lowest} sat/vB${cost !== null ? ` (${cost < 0.01 ? "<$0.01" : "$" + cost.toFixed(2)} for ${VB_TYPICAL} vB)` : ""}` });
   }
   return out;
 }
