@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { categoryTotals, loadDefi, type DefiSnapshot } from "./defi";
-import { pct, usdShort, pctOf } from "./format";
+import { dirClass, pct, pctOf, usdShort } from "./format";
 import { ago } from "./news";
 
 export function DefiView() {
@@ -31,7 +31,7 @@ export function DefiView() {
             </div>
             <table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>1d</th><th>7d</th><th>Chains</th></tr></thead><tbody>
               {rows.slice(0, 100).map((p, i) => <tr key={p.slug || p.name}><td>{i + 1}</td><td>{p.url ? <a href={p.url} target="_blank" rel="noreferrer noopener">{p.name}</a> : p.name}</td><td className="dim">{p.category}</td><td>{usdShort(p.tvl)}</td>
-                <td className={(p.d1 ?? 0) >= 0 ? "up" : "down"}>{pct(p.d1)}</td><td className={(p.d7 ?? 0) >= 0 ? "up" : "down"}>{pct(p.d7)}</td><td className="dim small">{p.chains.slice(0, 4).join(", ")}{p.chains.length > 4 ? ` +${p.chains.length - 4}` : ""}</td></tr>)}
+                <td className={dirClass(p.d1)}>{pct(p.d1)}</td><td className={dirClass(p.d7)}>{pct(p.d7)}</td><td className="dim small">{p.chains.slice(0, 4).join(", ")}{p.chains.length > 4 ? ` +${p.chains.length - 4}` : ""}</td></tr>)}
             </tbody></table>
           </>)}
           {tab === "chains" && <table><thead><tr><th>#</th><th>Chain</th><th>TVL</th><th>Share</th></tr></thead><tbody>{snap.chains.map((c, i) => <tr key={c.name}><td>{i + 1}</td><td>{c.name}</td><td>{usdShort(c.tvl)}</td><td className="dim">{totalTvl ? pctOf((c.tvl / totalTvl) * 100, 1) : ""}</td></tr>)}</tbody></table>}
