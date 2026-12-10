@@ -32,7 +32,17 @@ export interface TradeRecord {
   exitIndex: number; // index of the candle where the trade closed
   entryPrice: number;
   exitPrice: number;
+  /**
+   * What this trade did to the equity curve: the raw price move with both executions charged the way the
+   * curve charges them, so the trades are a decomposition of the curve and not a second opinion on it.
+   */
   returnPct: number; // net of fees and slippage
+  /**
+   * What the same trade made on the raw candle closes, before fees and slippage. returnPct minus this is
+   * everything the trade paid to be executed, so the trades and the equity curve can be reconciled: the
+   * summed difference has to match the cost drag the panel prints.
+   */
+  grossPct: number;
 }
 
 export interface Metrics {
@@ -130,9 +140,17 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
   let position: 0 | 1 | -1 = 0;
   let entryPrice = 0;
   let entryIndex = 0;
-  let entryFeePaid = 0;
 
   const secondsPerCandle = n > 1 ? (candles[n - 1].time - candles[0].time) / (n - 1) || 300 : 300;
+
+  // What the curve actually did while a position was open, with no cost charged: the very per-candle returns
+  // it compounds. A long telescopes to the price ratio; a short does not, so this is measured rather than
+  // derived, and the trade list stays an exact decomposition of the curve instead of a second opinion on it.
+  const grossWhile = (entry: number, exit: number, side: 1 | -1) => {
+    let v = 1;
+    for (let i = entry + 1; i <= exit; i++) v *= 1 + side * (closes[i] / closes[i - 1] - 1);
+    return v - 1;
+  };
 
   for (let i = from + 1; i < n; i++) {
     const priceRet = closes[i] / closes[i - 1] - 1;
@@ -147,15 +165,14 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
         if (position !== 0) {
           // close the open trade: exit slips against us and costs a fee
           const exitPrice = closes[i] * (1 - position * opts.slippageBps * 1e-4);
-          const gross = position * (exitPrice / entryPrice - 1);
-          const net = gross - entryFeePaid - opts.feeBps * 1e-4;
-          trades.push({ side: position, entryIndex, exitIndex: i, entryPrice, exitPrice, returnPct: net * 100 });
+          const raw = grossWhile(entryIndex, i, position);
+          const net = (1 + raw) * (1 - cost) * (1 - cost) - 1;
+          trades.push({ side: position, entryIndex, exitIndex: i, entryPrice, exitPrice, returnPct: net * 100, grossPct: raw * 100 });
           eq *= 1 - cost; // pay exit cost
         }
         if (desired !== 0) {
           entryPrice = closes[i] * (1 + desired * opts.slippageBps * 1e-4);
           entryIndex = i;
-          entryFeePaid = opts.feeBps * 1e-4;
           eq *= 1 - cost; // pay entry cost
         }
         position = desired;
@@ -164,12 +181,16 @@ export function runBacktest(candles: Candle[], opts: BacktestOptions): BacktestR
     equity[i] = eq;
   }
 
-  // close any trade still open at the last candle, so every trade is counted
+  // Close any trade still open at the last candle, so every trade is counted. This is a close like any
+  // other and it pays the exit like any other: the curve used to keep the last mark-to-market point
+  // uncharged while the trade list carried the exit, so a run that ended holding a position printed a
+  // headline return that omitted one execution and a trade list that included it.
   if (position !== 0) {
     const exitPrice = closes[n - 1] * (1 - position * opts.slippageBps * 1e-4);
-    const gross = position * (exitPrice / entryPrice - 1);
-    const net = gross - entryFeePaid - opts.feeBps * 1e-4;
-    trades.push({ side: position, entryIndex, exitIndex: n - 1, entryPrice, exitPrice, returnPct: net * 100 });
+    const raw = grossWhile(entryIndex, n - 1, position);
+    const net = (1 + raw) * (1 - cost) * (1 - cost) - 1;
+    trades.push({ side: position, entryIndex, exitIndex: n - 1, entryPrice, exitPrice, returnPct: net * 100, grossPct: raw * 100 });
+    equity[n - 1] *= 1 - cost; // pay the exit, exactly as the ordinary close above does
   }
 
   return { metrics: computeMetrics(equity, trades, closes, secondsPerCandle, from), trades, equity };
