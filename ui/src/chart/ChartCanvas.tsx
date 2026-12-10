@@ -242,7 +242,12 @@ export function ChartCanvas(p: Props) {
       indLine = items.join("   ");
     }
     const HEAD_ROW = 16, HEAD_PAD = 5, LEGEND_W = Math.max(80, plotW - 16);
-    const head1 = wrapLegend(priceLine, LEGEND_W, textW, 2);
+    // A compact pane (3, 4 or 6 charts) gets a third row for the price line when two will not carry it. At 1024 a
+    // pane is about 293px wide and holds roughly 32 characters per row, while the price line is about 82, so two
+    // rows cannot show the close, the change and the volume together. Three rows cost 16px of plot and keep every
+    // figure on screen at every width we support. A wide pane still uses one row: the wrap only adds rows it needs.
+    const priceRows = p.compact ? 3 : 2;
+    const head1 = wrapLegend(priceLine, LEGEND_W, textW, priceRows);
     const head2 = indLine ? wrapLegend(indLine, LEGEND_W, textW, 2) : { rows: [] as string[], overflow: false };
     const headRows = head1.rows.length + head2.rows.length;
     const headH = headRows ? HEAD_PAD * 2 + headRows * HEAD_ROW : 0;
@@ -893,4 +898,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                                                                                                                                                                          }
+                                                                                                                                                                         }
