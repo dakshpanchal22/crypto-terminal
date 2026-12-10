@@ -142,7 +142,9 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           {failed && !items.length
             ? "(feed read failed, nothing to count)"
             : items.length
-              ? `(${clusters.length} stories from ${items.length} headlines${up.length ? `, ${up.length} sources` : ""}${singleCount ? `, ${singleCount} with only one outlet` : ""})`
+              // The count of feeds that answered is printed against the number that were tried, so a panel showing
+              // fewer headlines than usual reads as a feed problem rather than a quiet news day.
+              ? `(${clusters.length} stories from ${items.length} headlines${sources.length ? `, ${up.length} of ${sources.length} sources answering` : ""}${singleCount ? `, ${singleCount} with only one outlet` : ""})`
               : busy ? "(reading the feeds...)" : "(the feeds answered and carried no stories)"}
         </span>
         {diff.added.length > 0 && <button className="news-new" onClick={() => setNewOnly((v) => !v)} title="Headlines that were not in the feed at your last check. Click to show only those.">{diff.added.length} new</button>}
@@ -252,9 +254,9 @@ export function NewsPanel({ symbol }: { symbol: string }) {
         <p className="small warn">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}. {sources.length - down.length} of {sources.length} sources are still answering.</p>
       )}
       {down.length > 0 && failureTone(down.length, sources.length) === "quiet" && (
-        <p className="small dim">{down.length} of {sources.length} sources unavailable ({down.map((s) => s.name).join(", ")}).</p>
+        <p className="small dim">{down.length} of {sources.length} sources unavailable ({down.map((s) => `${s.name}${s.error ? ` ${s.error}` : ""}`).join(", ")}). The stories below are everything the other {sources.length - down.length} carried.</p>
       )}
-      {when && <Fresh at={when} every="every minute" failedAt={failAt} />}
+      {when && <Fresh at={when} every="every minute" showAge failedAt={failAt} />}
       {when && (
         <p className="small dim">
           This is polling, not a live feed: a story
