@@ -46,6 +46,14 @@ export function FuturesView() {
     return () => { dead = true; clearInterval(t); };
   }, []);
 
+  // When every visible cell in one of the proxy columns is waiting, printing the whole sentence in each of them
+  // reads as a rendering fault rather than a wait. Then the note goes once under that column's header and the
+  // cells carry a short marker. When only some cells wait the sentence stays on the cell, because there it is
+  // local to those cells and worth saying where it is seen.
+  const allVenues = rows ? rows.flatMap((r) => r.venues) : [];
+  const oiAllWaiting = partial && allVenues.length > 0 && allVenues.every((v) => v.oiShiftPct == null);
+  const lsAllWaiting = partial && allVenues.length > 0 && allVenues.every((v) => v.longShort == null);
+
   const cas = useMemo(() => (liqs ? cascade(liqs, Date.now()) : null), [liqs]);
   const spotForCoin = rows?.find((r) => r.coin === coin)?.spot ?? null;
   const lad = useMemo(() => {
@@ -88,8 +96,8 @@ export function FuturesView() {
                 <th style={{ textAlign: "right", padding: "2px 8px" }}>Per year</th>
                 <th style={{ textAlign: "right", padding: "2px 8px" }}>Next settlement</th>
                 <th style={{ textAlign: "right", padding: "2px 8px" }}>Open interest</th>
-                <th style={{ textAlign: "right", padding: "2px 8px" }}>OI change</th>
-                <th style={{ textAlign: "right", padding: "2px 8px" }}>Long accounts</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>OI change{oiAllWaiting && <div style={{ fontWeight: 400 }}>via proxy, a few seconds</div>}</th>
+                <th style={{ textAlign: "right", padding: "2px 8px" }}>Long accounts{lsAllWaiting && <div style={{ fontWeight: 400 }}>via proxy, a few seconds</div>}</th>
                 <th style={{ textAlign: "right", padding: "2px 8px" }}>Basis vs spot</th>
               </tr>
             </thead>
@@ -105,8 +113,8 @@ export function FuturesView() {
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{pct(a.perYearPct, 1)}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.error ? "-" : untilFunding(v.nextFunding, seen || Date.now())}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }}>{fmtOi(v.oi, v.oiUnit)}</td>
-                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">{partial ? "via proxy, a few seconds" : "no free history"}</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
-                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? (partial ? "via proxy, a few seconds" : "-") : pctOf(v.longShort * 100, 1)}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">{partial ? (oiAllWaiting ? "\u2026" : "via proxy, a few seconds") : "no free history"}</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? (partial ? (lsAllWaiting ? <span className="dim">\u2026</span> : "via proxy, a few seconds") : "-") : pctOf(v.longShort * 100, 1)}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className={b === null ? "dim" : b >= 0 ? "up" : "down"}>{pct(b, 3)}</td>
                   </tr>
                 );
@@ -116,7 +124,7 @@ export function FuturesView() {
         </div>
       )}
 
-      {partial && <p className="dim small">Open-interest change and the long/short account split are fetched through the Krypto Shesha proxy and take a few seconds, where the venues' own numbers above arrive in well under one. A cell reading "via proxy, a few seconds" is waiting on that fetch, not stuck.</p>}
+      {partial && <p className="dim small">Open-interest change and the long/short account split are fetched through the Krypto Shesha proxy and take a few seconds, where the venues' own numbers above arrive in well under one. A cell reading "via proxy, a few seconds", or a column headed with that note and cells reading "\u2026", is waiting on that fetch, not stuck.</p>}
       <Fresh at={seen || null} every="60 s" failedAt={failAt} />
       <div className="small dim">
         Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
