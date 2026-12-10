@@ -9,14 +9,24 @@ const fmtP = (n: number) => (n >= 100 ? n.toFixed(2) : n >= 1 ? n.toFixed(4) : n
 
 function StoredHistory() {
   const [health, setHealth] = useState<Health | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  // Two reads, two states: a dead health check must not claim the history read failed, and a history read that
+  // returns an error payload must not look like an empty window.
+  const [healthErr, setHealthErr] = useState<string | null>(null);
+  const [histErr, setHistErr] = useState<string | null>(null);
   const [sym, setSym] = useState("BTC");
   const [hours, setHours] = useState(24);
   const [pts, setPts] = useState<Point[] | null>(null);
-  useEffect(() => { fetch(`${HISTORY_API}/api/health`).then((r) => r.json()).then(setHealth).catch((e) => setErr(String(e))); }, []);
+  useEffect(() => { fetch(`${HISTORY_API}/api/health`).then((r) => r.json()).then((j) => { setHealth(j); setHealthErr(null); }).catch((e) => setHealthErr(String(e?.message ?? e))); }, []);
   useEffect(() => {
-    let dead = false; setPts(null);
-    fetch(`${HISTORY_API}/api/history?symbol=${encodeURIComponent(sym)}&hours=${hours}`).then((r) => r.json()).then((j) => { if (!dead) setPts(Array.isArray(j.points) ? j.points : []); }).catch((e) => !dead && setErr(String(e)));
+    let dead = false; setPts(null); setHistErr(null);
+    fetch(`${HISTORY_API}/api/history?symbol=${encodeURIComponent(sym)}&hours=${hours}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (dead) return;
+        if (typeof j?.error === "string") { setHistErr(j.error); return; }
+        setPts(Array.isArray(j.points) ? j.points : []);
+      })
+      .catch((e) => { if (!dead) setHistErr(String(e?.message ?? e)); });
     return () => { dead = true; };
   }, [sym, hours]);
   const W = 640, H = 180;
@@ -34,9 +44,10 @@ function StoredHistory() {
         <select aria-label="Window" value={hours} onChange={(e) => setHours(Number(e.target.value))}>{[6, 24, 72, 168].map((h) => <option key={h} value={h}>{h}h</option>)}</select>
       </div>
       <div className="dim small" style={{ marginBottom: 6 }}>Snapshots of Coinbase Exchange 24h stats (USD pairs), written every 5 minutes by our own Cloudflare Worker into a D1 database. Not exchange-grade candles. Coverage starts at the first snapshot below.</div>
-      {err && <div className="warn">Could not reach the history API: {err}</div>}
+      {healthErr && <div className="small warn">The Worker's health check did not answer ({healthErr}), so the stored totals below are unknown. The chart is read separately.</div>}
+      {histErr && <div className="small warn">Could not read the stored history for {sym} over {hours}h: {histErr}. Nothing here says the window is empty, only that this read failed.</div>}
       {health && <div className="small">Stored: {health.snapshots} snapshot rows across {health.symbols.length} symbols, from {health.first ? fmtT(health.first) : "n/a"} to {health.last ? fmtT(health.last) : "n/a"}.{health.lastRun && <> Last run stored {health.lastRun.ok} symbols, {health.lastRun.failed} failed{health.lastRun.errors?.length ? ` (${health.lastRun.errors.join(", ")})` : ""}.</>}</div>}
-      {pts === null && !err && <div className="dim">reading the saved workspace...</div>}
+      {pts === null && !histErr && <div className="dim">reading the saved workspace...</div>}
       {pts && pts.length < 2 && <div className="dim">Not enough stored points for {sym} in the last {hours}h yet. Nothing is filled in.</div>}
       {path && first && last && (<>
         <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", maxWidth: W, background: "var(--bg2, #0b0b0b)", border: "1px solid var(--line)", marginTop: 6 }} role="img" aria-label={`${sym} stored price history`}>
