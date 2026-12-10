@@ -74,4 +74,31 @@ describe("comparison", () => {
     expect(one.bestBid?.venue).toBe("OKX");
     expect(one.bestAsk?.venue).toBe("OKX");
   });
+
+  it("measures each venue against the median mid and flags a venue that sits far from it", () => {
+    const c = compareQuotes([
+      quote("OKX", 100, 100.2, 5e8),
+      quote("Gate", 99.9, 100.05, 2e8),
+      quote("Kraken", 100.1, 100.3, 1e8),
+      // A venue quoting something other than this pair, or a stale ticker: plausible number, wrong market.
+      quote("Bitget", 130, 130.2, 1e7),
+    ], at);
+    expect(c.median).not.toBeNull();
+    const bitget = c.rows.find((r) => r.venue === "Bitget")!;
+    expect(Math.abs(bitget.devBps!)).toBeGreaterThan(2000);
+    const okx = c.rows.find((r) => r.venue === "OKX")!;
+    expect(Math.abs(okx.devBps!)).toBeLessThan(200);
+    expect(c.notes.some((n) => /Far from the median mid/.test(n) && /Bitget/.test(n))).toBe(true);
+  });
+
+  it("leaves the deviation empty for a venue in another currency or one that did not answer", () => {
+    const c = compareQuotes([
+      quote("OKX", 100, 100.2, 5e8),
+      quote("Coinbase", 100, 100.1, 1e8, "USD"),
+      { ...quote("Gate", null, null, null), error: "http 502" },
+    ], at);
+    expect(c.rows.find((r) => r.venue === "Coinbase")!.devBps).toBeNull();
+    expect(c.rows.find((r) => r.venue === "Gate")!.devBps).toBeNull();
+    expect(c.median).toBeCloseTo(100.1, 6);
+  });
 });
