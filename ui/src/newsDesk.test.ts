@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assetFilters, publicationOrder, clusterStories, corroboration, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
+import { assetFilters, marketMoves, publicationOrder, clusterStories, corroboration, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
 import type { NewsItem } from "./news";
 import type { StoryCluster } from "./newsDesk";
 
@@ -195,5 +195,24 @@ describe("publicationOrder", () => {
     const cluster = { lead: items[0], items, key: "k" } as unknown as StoryCluster;
     publicationOrder(cluster);
     expect(items.map((i: { source: string }) => i.source)).toEqual(["wire", "desk"]);
+  });
+});
+
+describe("marketMoves", () => {
+  it("reads BTC and ETH from the 24h tickers in that order", () => {
+    const out = marketMoves({ ETHUSDT: { last: 1469.59, changePct: 2.67 }, BTCUSDT: { last: 48783.06, changePct: 2.52 } });
+    expect(out.map((m) => m.sym)).toEqual(["BTC", "ETH"]);
+    expect(out[0].changePct).toBe(2.52);
+  });
+
+  it("leaves out a coin the exchange did not answer instead of printing it as flat", () => {
+    const out = marketMoves({ BTCUSDT: { last: 48783.06, changePct: -0.4 } });
+    expect(out).toHaveLength(1);
+    expect(out[0].sym).toBe("BTC");
+  });
+
+  it("drops a quote with a non-numeric field", () => {
+    const out = marketMoves({ BTCUSDT: { last: NaN, changePct: 1 } as never, ETHUSDT: { last: 1469, changePct: 0 } });
+    expect(out.map((m) => m.sym)).toEqual(["ETH"]);
   });
 });
