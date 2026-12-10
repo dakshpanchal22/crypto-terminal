@@ -463,6 +463,10 @@ html[data-theme="light"] .bt-verdict.cost { background: #fff8e8; }
   .bt-legacy td { display: block; width: auto; }
   .bt-legacy td.r { padding-left: 16px; text-align: left; }
   .bt-legacy td.bt-eq { display: none; }
+  /* The walk-forward table is six columns of short numbers. Tighter type fits it whole, which is better than
+     making the reader scroll the panel sideways for the last two columns. Nothing is dropped. */
+  .bt-folds { font-size: 10px; }
+  .bt-folds td, .bt-folds th { padding: 2px 3px; }
 }
 
 /* At exactly 1360 the full nav is one pixel from full and the tour button was the element that gave, wrapping
