@@ -7,6 +7,19 @@ const ok = (r: any): SizeResult => {
   return r;
 };
 
+describe("positionSize fee rate", () => {
+  it("a higher fee rate shrinks the size and still costs the same at the stop", () => {
+    const cheap = ok(positionSize({ equity: 10000, riskPct: 1, entry: 100, stop: 99, feeBps: 2 }));
+    const dear = ok(positionSize({ equity: 10000, riskPct: 1, entry: 100, stop: 99, feeBps: 10 }));
+    expect(dear.qty).toBeLessThan(cheap.qty);
+    expect(dear.feesRoundTrip).toBeGreaterThan(cheap.feesRoundTrip);
+    // The dollar loss at the stop is the chosen risk either way: the fee is inside it, not on top.
+    expect(dear.riskUsd).toBeCloseTo(cheap.riskUsd, 6);
+    const feePerUnit = ((100 + 99) * 10) / 1e4;
+    expect(dear.qty * 1 + dear.qty * feePerUnit).toBeCloseTo(100, 6);
+  });
+});
+
 describe("positionSize", () => {
   it("long: loses exactly riskPct including fees when stopped", () => {
     const r = ok(positionSize({ equity: 10000, riskPct: 1, entry: 100, stop: 95, feeBps: 10 }));
