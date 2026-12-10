@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseOkxFunding as parseFuturesOkxFunding } from "./derivatives";
-import { annualizeFunding, countdown, fetchFundingOi, fundingSpread, parseBitgetHistory, parseBitgetOi, parseBitgetTicker, parseGeckoRows, parseOkxFunding, parseOkxHistory, parseOkxOi, parseStoredDeriv, type FundingVenue } from "./derivdata";
+import { annualizeFunding, countdown, fetchFundingOi, fundingSpread, parseBitgetHistory, parseBitgetOi, parseBitgetTicker, parseGeckoRows, parseOkxFunding, parseOkxHistory, parseOkxOi, parseStoredDeriv, storedHistoryNote, type FundingVenue } from "./derivdata";
 
 const futuresRow = (venue: string) => ({ venue, fundingRate: null, intervalHours: 8, nextFundingTime: null, openInterestBase: null, openInterestUsd: null, markPrice: null, error: null });
 const mk = (venue: string, funding: number | null): FundingVenue => ({ venue, source: "aggregate", funding, intervalHours: 8, nextFunding: null, oiCcy: null, oiUsd: null, mark: null, history: [], error: null });
@@ -100,5 +100,21 @@ describe("stored collector history", () => {
     expect(parseStoredDeriv({ error: "deriv table not created yet" }).error).toBe("deriv table not created yet");
     const c = parseStoredDeriv({ venues: [{ venue: "V", last: { funding: "abc" }, oi_usd_change: { h1: { from: "x" } } }] }).venues[0];
     expect(c.funding).toBeNull(); expect(c.oiUsdChange.h1).toBeNull();
+  });
+});
+
+describe("stored history failures are worded for a visitor", () => {
+  it("never prints the server's own table name", () => {
+    const note = storedHistoryNote("deriv table not created yet");
+    expect(note).not.toContain("deriv");
+    expect(note).not.toContain("table not created");
+    expect(note).toContain("not available yet");
+    expect(note).toContain("live table above is unaffected");
+  });
+  it("says a timeout was a timeout and keeps unknown errors vague", () => {
+    expect(storedHistoryNote("no answer before the timeout")).toContain("did not answer in time");
+    const unknown = storedHistoryNote("boom");
+    expect(unknown).toContain("could not be read just now");
+    expect(unknown).not.toContain("boom");
   });
 });
