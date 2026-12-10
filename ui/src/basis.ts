@@ -41,6 +41,7 @@ export interface CarryRow {
   fundingApr: number | null; // annualised funding as a fraction, signed
   feeDragApr: number; // annualised cost of the round trip, from the stated assumption
   carryApr: number | null; // fundingApr - feeDragApr
+  carryNote: string; // plain words for what the carry column means on this row
   error: string | null; // why this row could not be computed
 }
 
@@ -125,9 +126,23 @@ export function carryRows(perp: PerpLeg[], spot: SpotLeg[], opts: { roundTripFee
       fundingApr,
       feeDragApr: drag,
       carryApr,
+      carryNote: carryNote(fundingApr, carryApr),
       error,
     };
   });
+}
+
+/**
+ * What the carry number means on this row, in plain words. A negative carry is
+ * not one thing: funding can be paying the wrong side, or funding can be fine
+ * and the fees still eat it. Saying which keeps the column honest.
+ */
+export function carryNote(fundingApr: number | null, carryApr: number | null): string {
+  if (fundingApr === null) return "this venue gave no funding rate";
+  if (fundingApr < 0) return "funding is negative here, so a short perp pays instead of collecting";
+  if (carryApr === null) return "";
+  if (carryApr < 0) return "funding is positive but the fee assumption outweighs it";
+  return "positive funding, above the fee assumption";
 }
 
 /**
