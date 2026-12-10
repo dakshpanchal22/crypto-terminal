@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fresh } from "./Fresh";
 import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
-import { assetFilters, clusterStories, corroboration, diffSnapshot, parseSnapshot, sourceQuality, takeSnapshot, type NewsSnapshot } from "./newsDesk";
+import { assetFilters, clusterStories, corroboration, diffSnapshot, parseSnapshot, publicationOrder, sourceQuality, takeSnapshot, type NewsSnapshot, type StoryCluster } from "./newsDesk";
 import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
 import { HISTORY_API } from "./hosted";
 import { NewsBrief } from "./NewsBrief";
@@ -26,7 +26,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const [onlyCoin, setOnlyCoin] = useState(false);
   const [assets, setAssets] = useState<string[]>([]);
   const [newOnly, setNewOnly] = useState(false);
-  const [open, setOpen] = useState<NewsItem | null>(null);
+  const [open, setOpen] = useState<StoryCluster | null>(null);
   const [brief, setBrief] = useState(false);
   const [prefetched, setPrefetched] = useState<BriefPayload | null>(null);
   const [briefBusy, setBriefBusy] = useState(false);
@@ -80,6 +80,9 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const diff = useMemo(() => diffSnapshot(snapshot, clusters), [snapshot, clusters]);
   const addedIds = useMemo(() => new Set(diff.added.map((i) => i.id)), [diff]);
   const chips = useMemo(() => assetFilters(clusters, 8), [clusters]);
+  // How much of tonight's news has a single carrier. Shown in the header because it is a fact about the feed a
+  // reader should feel, not a number to go looking for.
+  const singleCount = useMemo(() => clusters.filter((c) => corroboration(c).single).length, [clusters]);
 
   const shown = useMemo(() => clusters.filter((c) => {
     if (onlyCoin && !c.assets.includes(baseOf(symbol))) return false;
@@ -101,7 +104,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   return (
     <div className="panel news">
       <h3>
-        News <span className="dim">({clusters.length} stories from {items.length} headlines{up.length ? `, ${up.length} sources` : ""})</span>
+        News <span className="dim">({clusters.length} stories from {items.length} headlines{up.length ? `, ${up.length} sources` : ""}{singleCount ? `, ${singleCount} with only one outlet` : ""})</span>
         {diff.added.length > 0 && <button className="news-new" onClick={() => setNewOnly((v) => !v)} title="Headlines that were not in the feed at your last check. Click to show only those.">{diff.added.length} new</button>}
       </h3>
       <div className="toolbar">
@@ -138,7 +141,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           const corr = corroboration(c);
           return (
             <li key={c.key}>
-              <button className="news-row" onClick={() => setOpen(c.lead)} title="Open the detail view for this story">
+              <button className="news-row" onClick={() => setOpen(c)} title="Open the detail view for this story">
                 <span className="news-meta">
                   <span className="dim">{ago(c.lead.published, now)}</span>
                   <span className="news-src">{c.lead.source}</span>
@@ -176,14 +179,17 @@ export function NewsPanel({ symbol }: { symbol: string }) {
 
       {brief && <NewsBrief onClose={() => setBrief(false)} initial={prefetched} />}
 
-      {open && <StoryDetail item={open} onClose={() => setOpen(null)} />}
+      {open && <StoryDetail cluster={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
 
 /** One story, in depth. The article text is fetched by the Worker; the model's reading is kept separate. */
-function StoryDetail({ item, onClose }: { item: NewsItem; onClose: () => void }) {
+function StoryDetail({ cluster, onClose }: { cluster: StoryCluster; onClose: () => void }) {
+  const item = cluster.lead;
+  const timeline = publicationOrder(cluster);
+  const now = Date.now();
   const [data, setData] = useState<StoryPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -232,6 +238,26 @@ function StoryDetail({ item, onClose }: { item: NewsItem; onClose: () => void })
           Detected from the text, not a feed field, so it can miss a coin the article covers.
         </p>
         <a href={item.link} target="_blank" rel="noopener noreferrer">Read the full story at {item.source} ↗</a>
+
+        {timeline.length > 1 && (
+          <div className="news-timeline">
+            <h5>Publication order <span className="dim">({timeline.length} outlets carried this)</span></h5>
+            <p className="small dim">
+              In the order the outlets published it. That is not the order the facts happened: a smaller desk can publish
+              first, and a wire can sit on a fact for an hour. Nothing here says which outlet had it first.
+            </p>
+            <ol className="small">
+              {timeline.map((e) => (
+                <li key={`${e.source}-${e.published}-${e.title}`} className={e.lead ? "lead" : ""}>
+                  <span className="dim">{ago(e.published, now)}</span>{" "}
+                  <b>{e.source}</b>{" "}
+                  <a href={e.link} target="_blank" rel="noopener noreferrer">{e.title}</a>
+                  {e.lead && <span className="dim small"> · shown above</span>}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
 
         <div className="toolbar" style={{ marginTop: 10 }}>
           <button onClick={() => void run()} disabled={busy}>
