@@ -148,8 +148,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
             Reported in this window: each venue's own last answer, with the span those records cover. The two windows are not
             the same length, so the counts are not comparable and are not added together: OKX's {samples[0]?.limit ?? 100} records
             cover minutes, Gate's {samples[0]?.limit ?? 100} can cover an hour. A venue marked * had its window cut by that cap
-            rather than by a quiet market. OKX and Gate are the two venues readable from this browser; Binance and Bybit block this
-            region, so this is not the whole market.
+            rather than by a quiet market. This panel reads OKX and Gate only, so it is not the whole market.
             {partials > 0 ? ` One order can appear as more than one row when it fills in pieces: ${partials} of the ${answered.reduce((n, s) => n + s.fills.length, 0)} rows here are partial fills of a larger order.` : ""}
             {unvalued > 0 ? ` ${unvalued} rows could not be priced and are left out of the totals.` : ""}
             {failed.length ? ` Unavailable: ${failed.map((s) => s.venue).join(", ")}.` : ""}
