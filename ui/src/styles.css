@@ -76,6 +76,13 @@ button.active { background: #f5a623; color: #000; }
 .liq-table th:first-child { width: auto; }
 .liq-table .liq-venue td { border-bottom: none; padding-bottom: 0; }
 .liq-table .liq-venue + tr td { border-bottom: 1px solid var(--line); }
+
+/* Funding and open interest: the same defect the fills table had, one panel down. Three tables of five columns in a
+   265px column measured 297px wide at 1360, so the right column scrolled sideways and the open-interest figures were
+   the ones off the edge. Fixed layout and wrapping instead: nothing in this column may scroll sideways, at any width. */
+.fit-table { table-layout: fixed; width: 100%; }
+.fit-table th, .fit-table td { white-space: normal; overflow-wrap: anywhere; }
+.fit-table th:first-child, .fit-table td:first-child { width: 30%; }
 .deriv p { margin: 4px 0; }
 
 /* Alerts panel */
