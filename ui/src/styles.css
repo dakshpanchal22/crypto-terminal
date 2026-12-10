@@ -99,7 +99,7 @@ button.active { background: #f5a623; color: #000; }
    only thing that measures the panel itself; a media query would be right at one width and wrong at the next. */
 .panel.deriv { container-type: inline-size; }
 .stack-table th, .stack-table td { white-space: nowrap; }
-.stack-table td:first-child { white-space: normal; overflow-wrap: normal; }
+.stack-table td:first-child { white-space: normal; overflow-wrap: break-word; }
 .oi-ccy { display: block; }
 @container (max-width: 380px) {
   .stack-table thead { display: none; }
@@ -116,7 +116,9 @@ button.active { background: #f5a623; color: #000; }
   /* The colour carries direction on the change columns, so dim only the cells that have no direction to show. */
   .stack-table td:nth-child(n+3):not(.up):not(.down) { color: var(--dim); }
   .stack-table td[data-label]::before { content: attr(data-label) " "; }
-  .stack-table td:nth-child(5) .oi-ccy { display: inline; }
+  /* Open interest carries a second number (the coin amount). Letting it sit on its own line inside its cell keeps
+     that number on screen without widening the column enough to squeeze the venue name to nothing. */
+  .stack-table td:nth-child(5) { white-space: normal; }
 }
 .deriv p { margin: 4px 0; }
 
