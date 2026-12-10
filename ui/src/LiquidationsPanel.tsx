@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
 import { cascade, cascadeTone, fetchLiquidations, fetchLiquidationsMany, formatUsd, Liq, summarize, tone } from "./liquidations";
 import { num0 } from "./format";
+import { useOnScreen } from "./polling";
 
 const WINDOWS: [string, number][] = [["1h", 3600e3], ["4h", 4 * 3600e3], ["24h", 24 * 3600e3]];
 const MAJORS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
@@ -15,10 +16,12 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
   const [seenAt, setSeenAt] = useState(0);
   const [failAt, setFailAt] = useState<number | null>(null);
   const [retry, setRetry] = useState(0);
+  const onScreen = useOnScreen();
 
   useEffect(() => {
     let cancelled = false;
     setLiqs(null);
+    if (!onScreen) return;
     const load = () =>
       fetchLiquidations(symbol)
         .then((r) => {
@@ -51,7 +54,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
       clearInterval(t);
       clearInterval(t2);
     };
-  }, [symbol, retry]);
+  }, [symbol, retry, onScreen]);
 
   const s = liqs ? summarize(liqs, Date.now() - WINDOWS[win][1]) : null;
   const total = s ? s.longUsd + s.shortUsd : 0;
