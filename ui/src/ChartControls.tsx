@@ -20,6 +20,10 @@ export function ChartControls(p: Props) {
   const [cmpErr, setCmpErr] = useState<string | null>(null);
   const [sel, setSel] = useState("");
   const [name, setName] = useState("");
+  // At phone width this stack is eleven chart types, twenty-two indicators and a workspace row before the chart
+  // even starts. It collapses behind one control there so the chart is near the top of the page; on a wide screen
+  // the toggle is hidden and everything stays open.
+  const [open, setOpen] = useState(false);
 
   function addCompare() {
     const s = cleanPair(cmp);
@@ -30,6 +34,8 @@ export function ChartControls(p: Props) {
   }
   return (
     <div className="controls">
+      <button className="ctl-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide chart and panel controls" : "Chart and panel controls"}</button>
+      <div className={"ctl-body" + (open ? " open" : "")}>
       <div className="toolbar">
         <span className="dim small">Type</span>
         {CHART_TYPES.map((c) => <button key={c.id} className={p.chartType === c.id ? "active" : ""} onClick={() => p.setChartType(c.id)}>{c.label}</button>)}
@@ -54,6 +60,7 @@ export function ChartControls(p: Props) {
         <details className="menu"><summary>Panels</summary>
           <div className="menubody">{PANELS.map((id) => <label key={id} className="chip"><input type="checkbox" checked={p.panels[id]} onChange={(e) => p.setPanels({ ...p.panels, [id]: e.target.checked })} />{PANEL_LABELS[id]}</label>)}</div>
         </details>
+      </div>
       </div>
     </div>
   );
