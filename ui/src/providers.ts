@@ -18,8 +18,8 @@ export const PROVIDERS: Provider[] = [
   { id: "binance-spot", name: "Binance spot (data-api.binance.vision)", category: "exchange", pingUrl: "https://data-api.binance.vision/api/v3/ping", note: "Used by the chart, watchlist, order book and trades." },
   { id: "bitget", name: "Bitget", category: "exchange", pingUrl: "https://api.bitget.com/api/v2/public/time", note: "Public market data." },
   { id: "gate", name: "Gate.io", category: "exchange", pingUrl: "https://api.gateio.ws/api/v4/spot/time", note: "Public market data." },
-  { id: "kraken", name: "Kraken", category: "exchange", pingUrl: null, note: "Public API answered without browser (CORS) headers when tested, so it cannot be called from this site." },
-  { id: "kucoin", name: "KuCoin", category: "exchange", pingUrl: null, note: "Public API answered without browser (CORS) headers when tested, so it cannot be called from this site." },
+  { id: "kraken", name: "Kraken", category: "exchange", pingUrl: "https://api.kraken.com/0/public/Ticker?pair=XBTUSDT", note: "Spot tickers read directly in this browser: the Spot venues page and the Basis page both use them. Health is checked on the same endpoint those pages call." },
+  { id: "kucoin", name: "KuCoin", category: "exchange", pingUrl: null, note: "Not used: its public API answers without browser (CORS) headers when tested from this page, so no request here can reach it. Listed so the gap is visible rather than implied." },
   { id: "bybit", name: "Bybit", category: "exchange", pingUrl: null, note: "Blocked by region from the test environment (HTTP 403). Not bypassed." },
 ];
 
