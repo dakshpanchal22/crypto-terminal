@@ -14,9 +14,10 @@ import type { Depth } from "./types";
 import { BookCompare } from "./BookCompare";
 import { ReadFailed } from "./Fresh";
 import { useProviderRetry } from "./retry";
+import { fmtDay } from "./format";
 
 const fmt = (n: number, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : "-");
-const day = (sec: number) => new Date(sec * 1000).toLocaleDateString();
+const day = (sec: number) => fmtDay(sec * 1000);
 
 function EquityCurve({ equity }: { equity: number[] }) {
   const w = 260;
@@ -173,7 +174,6 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   const cls = (n: number) => (n > 0 ? "up" : n < 0 ? "down" : "dim");
   const presetBps = preset ? (mode === "maker" ? preset.makerPct : preset.takerPct) * 100 : null;
   const usingOwnFee = presetBps === null || Math.abs(presetBps - feeBps) > 1e-9;
-  const usedSlip = walkUsed ? walkUsed.bps : slipOverride ?? slip?.bps ?? null;
   const costGap = split?.ok && split.outGross && split.outSample && split.outGross.totalReturnPct > 0 && split.outSample.totalReturnPct <= 0;
 
   return (
@@ -197,7 +197,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
             onChange={(e) => { setFeeTouched(true); setFeeBps(Number(e.target.value)); }} />
         </label>
         <label>slippage (bps)
-          <input type="number" value={usedSlip ?? ""} placeholder="auto" min={0} step={0.1}
+          <input type="number" value={slipOverride ?? ""} placeholder="auto" min={0} step={0.1}
             onChange={(e) => setSlipOverride(Number(e.target.value))} />
         </label>
         <label>slippage from
@@ -212,7 +212,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           </select>
         </label>
         <label>order size ({baseOf(symbol)})
-          <input type="number" value={sizeShown} min={0} step="any" placeholder="none"
+          <input type="number" className="bt-size" value={sizeShown} min={0} step="any" placeholder="none"
             disabled={sizeMode === "spread"}
             onChange={(e) => { setWholeBookMode(false); setFrozen(null); setSize(e.target.value); setRefusal(null); }} />
         </label>
@@ -406,4 +406,4 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       )}
     </div>
   );
-}
+            }
