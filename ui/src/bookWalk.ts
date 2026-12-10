@@ -14,6 +14,7 @@
 //     window, so a historical backtest still cannot know what it would really have paid;
 //   - the test still fills at the candle close, which is not an executable price.
 import type { Depth } from "./types";
+import { slippageFromSpread, type SpreadReading } from "./costs";
 
 export type Side = "buy" | "sell";
 
@@ -104,3 +105,28 @@ export function walkProvenance(walk: BookWalk, venue: string, readAt: number | n
   const when = readAt ? new Date(readAt).toLocaleTimeString() : "an unknown time";
   return `Slippage walked ${trim(walk.size)} through ${walk.levels} ${walk.levels === 1 ? "level" : "levels"} of ${venue}'s book as this browser held it at ${when}: average fill ${walk.avgPrice.toFixed(2)} against a mid of ${walk.mid.toFixed(2)}.`;
 }
+
+export type AutoSlippage =
+  | { kind: "walk"; bps: number; walk: BookWalk }
+  | { kind: "spread"; bps: number; why: "no-size" | "no-book" }
+  | { kind: "refused"; reason: string };
+
+/**
+ * The one decision the panel makes about slippage, in one place so it can be tested without the panel.
+ * No size, or no book held for this pair: the spread model, unchanged, which is what the panel printed before
+ * the size field existed. A size and a book: the walk, or a refusal when the book cannot fill it.
+ */
+export function autoSlippage(o: {
+  readings: SpreadReading[];
+  failed: string[];
+  depth: Depth | null;
+  size: number;
+  side?: Side;
+}): AutoSlippage {
+  const spread = slippageFromSpread(o.readings, 5, o.failed);
+  if (!Number.isFinite(o.size) || o.size <= 0) return { kind: "spread", bps: spread.bps, why: "no-size" };
+  if (!o.depth) return { kind: "spread", bps: spread.bps, why: "no-book" };
+  const w = walkBook(o.depth, o.side ?? "buy", o.size);
+  if (!w.ok) return { kind: "refused", reason: w.reason };
+  return { kind: "walk", bps: w.walk.bps, walk: w.walk };
+    }
