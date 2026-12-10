@@ -370,3 +370,17 @@ button.active .dim, button.active .up, button.active .down, button.active .small
    dark fill. They follow the theme now, like every other surface. */
 html[data-theme="light"] .news-row:hover { background: #f3ecd6; }
 html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; color: var(--dim); }
+
+/* Phone width. The page never scrolls sideways, so a table wider than the screen used to be cut off with no way
+   to reach its right-hand columns. Every data table now scrolls inside its own box at this width, which keeps the
+   page itself fixed and makes the columns reachable by swiping the table. */
+@media (max-width: 760px) {
+  .page table, .panel table, .deriv-table, table.chain {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .page table th, .page table td, .panel table th, .panel table td { white-space: nowrap; }
+}
