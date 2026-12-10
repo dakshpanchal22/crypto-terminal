@@ -85,6 +85,8 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         <button className="navtoggle" aria-expanded={navOpen} onClick={() => setNavOpen((v) => !v)}>{navOpen ? "Hide sections" : "All sections"}</button>
         {TABS.map((t) => <Fragment key={t.key}>{nav(t.href, t.key, t.label, t.views.includes(route.view))}</Fragment>)}
         <span className="dim small navnote">research only, no trading</span>
+        {/* The permanent way back to the tour, so a demo can open it on purpose after the strip is dismissed. */}
+        <button className="tourbtn nav-tour" onClick={() => { window.location.hash = "#/"; window.dispatchEvent(new Event("ks:open-tour")); }}>Where to go</button>
         <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
         <span className="navstatus">{status}</span>
       </nav>
