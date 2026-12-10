@@ -90,6 +90,10 @@ export function NetworkView() {
   const [busy, setBusy] = useState(true);
   const [defi, setDefi] = useState<DefiData | null>(null);
   const [defiBusy, setDefiBusy] = useState(true);
+  // A rejected read here used to leave "Reading DefiLlama..." on screen forever, which is the worst shape a failure
+  // can take: it never resolves and never explains itself.
+  const [defiErr, setDefiErr] = useState<string | null>(null);
+  const [defiFailAt, setDefiFailAt] = useState<number | null>(null);
   const [chainDex, setChainDex] = useState<ChainDex[] | null>(null);
   const [chainDexBusy, setChainDexBusy] = useState(false);
   const [chainDexErr, setChainDexErr] = useState<string | null>(null);
@@ -141,10 +145,19 @@ export function NetworkView() {
   useEffect(() => {
     let dead = false;
     const load = async () => {
-      const d = await loadDefi();
-      if (dead) return;
-      setDefi(d);
-      setDefiBusy(false);
+      try {
+        const d = await loadDefi();
+        if (dead) return;
+        setDefi(d);
+        setDefiErr(null);
+        setDefiFailAt(null);
+      } catch (e) {
+        if (dead) return;
+        setDefiErr(String((e as Error)?.message ?? e).slice(0, 90));
+        setDefiFailAt(Date.now());
+      } finally {
+        if (!dead) setDefiBusy(false);
+      }
     };
     load();
     const t = window.setInterval(load, 10 * 60 * 1000);
@@ -248,8 +261,14 @@ export function NetworkView() {
         <p className="small dim">
           Chain TVL, spot DEX volume and stablecoin supply all come from DefiLlama's own aggregates, read by this browser. They move over hours, so the refresh is every ten minutes.
         </p>
-        <Fresh at={defi ? defi.at : null} every="10 min" staleAfterMs={1_200_000} />
+        <Fresh at={defi ? defi.at : null} every="10 min" staleAfterMs={1_200_000} failedAt={defiFailAt} />
         {defiBusy && !defi && <div className="dim">Reading DefiLlama...</div>}
+        {!defiBusy && !defi && (
+          <div className="warn">
+            Could not read DefiLlama: {defiErr ?? "no reason given"}. Nothing below is a zero: these figures are unknown
+            until a read lands, and the ten-minute retry is already running.
+          </div>
+        )}
         {defi?.errors.length ? <div className="warn">DefiLlama did not answer for {defi.errors.join("; ")}. Those figures are left blank rather than filled in.</div> : null}
         {defi && (
           <>
