@@ -129,7 +129,7 @@ export function BasisCarryView() {
                 <tr key={r.perpVenue} className={r.perp === null ? "unpriced" : r.sameVenue ? "" : "cross"}>
                   <td>{r.perpVenue}</td>
                   <td>{perInterval(r.fundingRate)}</td>
-                  <td className="dim">{r.intervalHours}h</td>
+                  <td className="dim">{r.fundingRate === null ? "-" : `${r.intervalHours}h`}</td>
                   <td className={r.fundingApr === null ? "dim" : r.fundingApr >= 0 ? "up" : "down"}>{apr(r.fundingApr)}</td>
                   {/* A row with no perp price has nothing to price against, so it does not name a
                       spot leg or wear a cross-venue tag: that would describe a comparison that
