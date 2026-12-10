@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freshness, hhmmss, num0, num2, price, pctOf, baseOf } from "./format";
+import { baseOf, dirClass, freshness, hhmmss, num0, num2, pctOf, price } from "./format";
 
 describe("panel freshness", () => {
   it("says nothing was read yet rather than showing a fake time", () => {
@@ -71,5 +71,19 @@ describe("baseOf", () => {
     expect(plain.stale).toBe(false);
     expect(plain.text).not.toContain("did not land");
     expect(plain.text.endsWith("local, refreshes 1 min")).toBe(true);
+  });
+});
+
+describe("dirClass", () => {
+  it("marks a gain up and a loss down", () => {
+    expect(dirClass(1.2)).toBe("up");
+    expect(dirClass(-0.3)).toBe("down");
+    expect(dirClass(0)).toBe("up");
+  });
+
+  it("never gives a missing value the gain colour", () => {
+    expect(dirClass(null)).toBe("dim");
+    expect(dirClass(undefined)).toBe("dim");
+    expect(dirClass(NaN)).toBe("dim");
   });
 });
