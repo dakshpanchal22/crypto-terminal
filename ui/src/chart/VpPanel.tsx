@@ -1,11 +1,12 @@
 import type { Trade, VpLevels, Stats, SetupKind } from "./vpstrategy";
+import { fmtDateTime } from "../format";
 import { KIND_LABEL, pendingTriggers } from "./vpstrategy";
 import { fmtPrice } from "./math";
 
 export type VpData = { levels: Map<number, VpLevels>; ranges: Map<number, [number, number]>; trades: Trade[]; all: Stats; byKind: Record<SetupKind, Stats>; days: number };
 const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
 const f2 = (x: number) => (Number.isFinite(x) ? x.toFixed(2) : "inf");
-const fmtT = (ts: number) => new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtT = (ts: number) => fmtDateTime(ts * 1000);
 const STATUS: Record<Trade["outcome"], string> = { open: "open", t1: "hit T1", stop: "stopped", time: "expired" };
 
 export function VpPanel({ data, candlesN, lastClose, lastTime, intraday, interval, atrVal }: { data: VpData; candlesN: number; lastClose: number; lastTime: number; intraday: boolean; interval: string; atrVal: number }) {
