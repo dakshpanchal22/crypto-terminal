@@ -393,3 +393,21 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
   .mainnav:not(.open) a:not(.active) { display: none; }
   .mainnav:not(.open) .navnote { display: none; }
 }
+
+/* The one-line "where to go" strip. It sits under the search bar, costs a single line, never covers the chart,
+   and the list only opens when the reader asks for it. */
+.tour { border-bottom: 1px solid var(--line-2); }
+.tour-line { display: flex; gap: 8px; align-items: center; padding: 3px 12px; }
+.tour-line .tourbtn { font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; background: transparent; color: var(--amber); border: 1px solid var(--line-2); padding: 2px 8px; cursor: pointer; }
+.tour-line .tourx { margin-left: auto; background: transparent; border: none; color: var(--dim); font: inherit; cursor: pointer; padding: 0 4px; }
+.tour-list { list-style: none; margin: 0; padding: 4px 12px 8px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.tour-list li { display: flex; gap: 6px; align-items: baseline; }
+.tour-list button { font: inherit; background: transparent; border: 1px solid var(--line-2); color: var(--text); padding: 2px 8px; cursor: pointer; }
+.tour-list button:hover { border-color: var(--amber); color: var(--amber-2); }
+@media (max-width: 760px) { .tour-line { flex-wrap: wrap; } .tour-list { flex-direction: column; } }
+
+/* The nav-row control that reopens the list mid-demo, and the phone rule: at phone width the strip itself takes
+   no height at all, so the chart is not pushed further down; the nav button is the way in. */
+.nav-tour { font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; background: transparent; color: var(--amber); border: 1px solid var(--line-2); padding: 4px 10px; cursor: pointer; }
+.nav-tour:hover { border-color: var(--amber); }
+@media (max-width: 760px) { .tour-line { display: none; } }
