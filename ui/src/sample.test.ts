@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { pinSample, sampleLine, intervalMs, loadRun, saveRun, sameInputs, runKey, type StoredRun } from "./sample";
+import { pinSample, sampleLine, intervalMs, loadRun, saveRun, sameInputs, inputDrift, runKey, type StoredRun } from "./sample";
 import { costSensitivity } from "./backtest";
 import type { Candle } from "./types";
 
@@ -78,10 +78,11 @@ describe("storing a run", () => {
 
   function run(over: Partial<StoredRun> = {}): StoredRun {
     return {
-      v: 1,
+      v: 2,
       sample,
       takenAtMs: Date.UTC(2026, 11, 10, 9, 45),
-      inputs: { feeBps: 10, slippageBps: 5.2, splitPct: 70, size: 0.5 },
+      inputs: { feeBps: 10, splitPct: 70, size: 0.5 },
+      resolvedSlippageBps: 5.2,
       split: { ok: false, reason: "not a real run", splitIndex: 0, inBars: 0, outBars: 0, inPct: 70, clamped: false,
         inFromTime: 0, inToTime: 0, outFromTime: 0, outToTime: 0, candidates: [], chosen: null,
         inSample: null, outSample: null, inGross: null, outGross: null, outTrades: [],
@@ -98,6 +99,7 @@ describe("storing a run", () => {
     const back = loadRun(sample);
     expect(back?.takenAtMs).toBe(Date.UTC(2026, 11, 10, 9, 45));
     expect(back?.inputs.feeBps).toBe(10);
+    expect(back?.resolvedSlippageBps).toBe(5.2);
   });
 
   it("never returns a run for a different sample, even if one is stored under a similar key", () => {
@@ -121,12 +123,27 @@ describe("storing a run", () => {
     expect(saveRun(run())).toBe(true);
   });
 
-  it("tells a rerun from a different run by its inputs", () => {
-    const a = { feeBps: 10, slippageBps: 5.2, splitPct: 70, size: 0.5 };
+  it("tells a rerun from a different run by the choices, not by what the market measured", () => {
+    const a = { feeBps: 10, splitPct: 70, size: 0.5 };
     expect(sameInputs(a, { ...a })).toBe(true);
     expect(sameInputs(a, { ...a, feeBps: 8 })).toBe(false);
-    expect(sameInputs(a, { ...a, slippageBps: 5.3 })).toBe(false);
+    expect(sameInputs(a, { ...a, splitPct: 60 })).toBe(false);
     expect(sameInputs(a, { ...a, size: null })).toBe(false);
+  });
+
+  it("names what the visitor changed since a stored run", () => {
+    const stored = { feeBps: 10, splitPct: 70, size: 0.5 };
+    expect(inputDrift(stored, { ...stored })).toEqual([]);
+    expect(inputDrift(stored, { feeBps: 8, splitPct: 60, size: null })).toEqual([
+      "fee 10 bps → 8 bps",
+      "fit 70% → 60%",
+      "size 0.5 → none",
+    ]);
+  });
+
+  it("drops a v1 entry rather than guess which part of it the visitor chose", () => {
+    localStorage.setItem(runKey(sample), JSON.stringify({ ...run(), v: 1 }));
+    expect(loadRun(sample)).toBeNull();
   });
 });
 
