@@ -56,4 +56,17 @@ describe("baseOf", () => {
     expect(baseOf("ETHUSDT")).toBe("ETH");
     expect(baseOf("BTC")).toBe("BTC");
   });
+
+  it("names a failed read instead of passing the last good one off as current", () => {
+    const at = Date.UTC(2026, 11, 10, 0, 20, 14);
+    const failedAt = at + 60_000;
+    const f = freshness(at, failedAt + 2_000, { every: "1 min", failedAt });
+    expect(f.stale).toBe(true);
+    expect(f.text).toContain("did not land");
+    expect(f.text).toContain("last good read");
+    // An older failure than the read itself is not news: the read landed after it.
+    expect(freshness(at, at + 2_000, { every: "1 min", failedAt: at - 60_000 }).stale).toBe(false);
+    // No failure at all keeps the old wording exactly.
+    expect(freshness(at, at + 2_000, { every: "1 min" }).text).toBe("read " + new Date(at).toLocaleTimeString("en-GB", { hour12: false, timeZone: "Asia/Calcutta" }) + " local, refreshes 1 min");
+  });
 });
