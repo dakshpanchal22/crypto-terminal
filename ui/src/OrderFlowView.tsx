@@ -285,8 +285,11 @@ export function OrderFlowView() {
           {PERP_COINS.map((c) => <button key={c} className={c === coin ? "active" : ""} onClick={() => setCoin(c)}>{c}</button>)}
           <span className="dim small">bar</span>
           {OF_INTERVALS.map((i) => <button key={i} className={i === interval ? "active" : ""} onClick={() => setIntervalValue(i)}>{i}</button>)}
-          <span className={"status " + (tapeStatus.connected ? "up" : "down")}>{tapeStatus.connected ? `live ${tapeStatus.venue} tape` : tapeStatus.note ?? "tape offline"}</span>
-          <span className={"status " + (bitgetStatus.connected ? "up" : "down")}>{bitgetStatus.connected ? "live Bitget tape" : bitgetStatus.note ?? "Bitget offline"}</span>
+          <span className={"status " + (tapeStatus.connected ? "up" : "down")}>
+            {tapeStatus.connected ? "OKX tape live" : `OKX tape ${tapeStatus.note ?? "offline"}`}
+            {", "}
+            {bitgetStatus.connected ? "Bitget tape live" : `Bitget tape ${bitgetStatus.note ?? "offline"}`}
+          </span>
           {tapeStatus.reconnects > 0 && <span className="dim small">{tapeStatus.reconnects} reconnect{tapeStatus.reconnects === 1 ? "" : "s"}{tapeStatus.gapFilled ? `, ${tapeStatus.gapFilled} prints backfilled` : ""}</span>}
           {trades.length === 0 && <span className="dim small">start step: {stage}</span>}
         </div>
@@ -313,7 +316,7 @@ export function OrderFlowView() {
         {!grid && <div className="dim">Waiting for prints. The ladder fills as the tape covers bars.</div>}
         {grid && (<>
           <p className="dim small">
-            {grid.times.length} bars of {interval}, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are diagonal imbalances, the footprint convention: a buy band is highlighted when its buy volume is at least three times the sell volume in the band one tick below it, and a sell band is the mirror. Both sides of that diagonal have to have traded, the heavier one has to be at least 1% of the busiest cell in the bar, and the lighter one at least 2%, so neither a band that is merely one-sided nor a cell of rounding dust next to a heavy band is flagged.
+            The last {grid.times.length} of the {fp?.bars ?? grid.times.length} tape-covered {interval} bars, {num0(grid.prints)} prints bucketed onto one {grid.rows.length}-row ladder across {px(grid.rows[0].lo)} to {px(grid.rows[grid.rows.length - 1].hi)}. Left number is sell-side volume, right is buy-side. Highlighted cells are diagonal imbalances, the footprint convention: a buy band is highlighted when its buy volume is at least three times the sell volume in the band one tick below it, and a sell band is the mirror. Both sides of that diagonal have to have traded, the heavier one has to be at least 1% of the busiest cell in the bar, and the lighter one at least 2%, so neither a band that is merely one-sided nor a cell of rounding dust next to a heavy band is flagged.
           </p>
           <div className="of-wrap">
             <table className="of-grid">
@@ -521,4 +524,4 @@ export function OrderFlowView() {
       </div>
     </div>
   );
-    }
+}
