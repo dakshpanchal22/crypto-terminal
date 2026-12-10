@@ -52,6 +52,9 @@ export function BasisCarryView() {
 
   useEffect(() => {
     let dead = false;
+    // Basis is one coin's perp against that coin's spot. Clear the last coin's legs on a switch so a slow or failed
+    // read cannot present them as this coin's basis.
+    setPerp([]); setSpot([]); setReadAt(null); setFailAt(null);
     const load = () => {
       const at = Date.now();
       const symbol = `${base}USDT`;
