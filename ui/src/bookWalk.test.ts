@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoSlippage, depthFor, topOfBook, walkBook, walkProvenance } from "./bookWalk";
+import { autoSlippage, depthFor, topOfBook, walkBook, walkProvenance, wholeBookSize } from "./bookWalk";
 import { slippageFromSpread } from "./costs";
 import type { Depth } from "./types";
 
@@ -138,5 +138,28 @@ describe("autoSlippage", () => {
   it("refuses instead of falling back when the size is bigger than the book", () => {
     const auto = autoSlippage({ readings, failed, depth: normal, size: 11 });
     expect(auto.kind).toBe("refused");
+  });
+});
+
+describe("wholeBookSize", () => {
+  it("never asks for more than the book holds, so the button cannot trip the refusal", () => {
+    const d = book([["100", "0.123456789"]], [["100.02", "0.987654321"], ["100.05", "0.5"]]);
+    const s = wholeBookSize(d, "buy");
+    expect(s).not.toBe(null);
+    expect(s!).toBeLessThanOrEqual(depthFor(d, "buy"));
+    const w = walkBook(d, "buy", s!);
+    expect(w.ok).toBe(true);
+    if (w.ok) expect(w.walk.levels).toBe(2);
+  });
+
+  it("uses the side the order would hit", () => {
+    const d = book([["99", "2"]], [["101", "0.5"]]);
+    expect(wholeBookSize(d, "sell")).toBe(2);
+    expect(wholeBookSize(d, "buy")).toBe(0.5);
+  });
+
+  it("is null when that side holds nothing, rather than offering a zero size", () => {
+    expect(wholeBookSize(book([["100", "1"]], []), "buy")).toBe(null);
+    expect(wholeBookSize(null, "buy")).toBe(null);
   });
 });
