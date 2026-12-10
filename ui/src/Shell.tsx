@@ -3,7 +3,7 @@ import { Logo } from "./Logo";
 import { TABS } from "./tabs";
 import { parseRoute, assetHref } from "./router";
 import { ScreenContext } from "./polling";
-import { loadRegistry, loadIndex, loadAddressMap, searchIndex, searchAddressMap, looksLikeAddress, networkLabel, kindLabel, type Registry, type IndexAsset, type WireAddressMap } from "./registry";
+import { loadRegistry, loadIndex, loadAddressManifest, loadAddressShard, searchIndex, searchAddressShard, addressShardKey, looksLikeAddress, networkLabel, kindLabel, type Registry, type IndexAsset } from "./registry";
 import { AssetsView } from "./AssetsView";
 import { AssetProfile } from "./AssetProfile";
 import { useTheme, setTheme } from "./theme";
@@ -68,18 +68,25 @@ function useSearchIndex() {
   return { assets, err, start };
 }
 
-/** The contract-address map, fetched the first time a query looks like an address and never before. A name or ticker
- *  search stays on the small index; a pasted address is what asks for this. */
-function useAddressMap(wanted: boolean) {
-  const [map, setMap] = useState<WireAddressMap | null>(null);
+/** The contract-address lookup, and only when the query looks like an address: the shard list first, then the one
+ *  shard that could hold it. A shard that fails to load is an error the box says out loud, never a "no match", and a
+ *  character no address starts with is a real answer rather than a missing file. */
+function useAddressLookup(query: string, wanted: boolean) {
+  const [rows, setRows] = useState<number[] | null>(null);
+  const [pending, setPending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const asked = useRef(false);
   useEffect(() => {
-    if (!wanted || map || asked.current) return;
-    asked.current = true;
-    loadAddressMap().then(setMap).catch((e) => { setErr(String(e.message ?? e)); asked.current = false; });
-  }, [wanted, map]);
-  return { map, err };
+    if (!wanted) { setRows(null); setErr(null); setPending(false); return; }
+    let dead = false;
+    const key = addressShardKey(query);
+    setPending(true); setErr(null);
+    loadAddressManifest()
+      .then((m) => (key in m.shards ? loadAddressShard(key) : null))
+      .then((sh) => { if (dead) return; setRows(sh ? searchAddressShard(sh, query, 8) : []); setPending(false); })
+      .catch((e) => { if (dead) return; setErr(String(e.message ?? e)); setRows(null); setPending(false); });
+    return () => { dead = true; };
+  }, [query, wanted]);
+  return { rows, pending, err };
 }
 
 function SearchBox() {
@@ -88,18 +95,15 @@ function SearchBox() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const isAddr = looksLikeAddress(q);
-  const { map: addrMap, err: addrErr } = useAddressMap(isAddr);
-  // A pasted address is looked up in the address map; its hits point at rows of the index, so the index is needed for
-  // the label as well. Names and tickers never touch the address map.
+  const { rows: addrRows, pending: addrPending, err: addrErr } = useAddressLookup(q.trim(), isAddr);
+  // A pasted address is looked up in its shard; its hits point at rows of the index, so the index is needed for the
+  // label as well. Names and tickers never touch the address shards.
   const hits = useMemo(() => {
     const query = q.trim();
     if (!query) return [];
-    if (isAddr) {
-      if (!addrMap || !assets) return [];
-      return searchAddressMap(addrMap, query, 8).map((row) => assets[row]).filter((a): a is IndexAsset => !!a);
-    }
+    if (isAddr) return addrRows && assets ? addrRows.map((row) => assets[row]).filter((a): a is IndexAsset => !!a) : [];
     return assets ? searchIndex(assets, query, 8) : [];
-  }, [assets, addrMap, q, isAddr]);
+  }, [assets, addrRows, q, isAddr]);
   useEffect(() => { if (isAddr) start(); }, [isAddr, start]);
   useEffect(() => {
     const f = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
@@ -108,7 +112,7 @@ function SearchBox() {
   }, []);
   // What the dropdown says while it is still fetching. "No match" is only ever printed when the thing that answers
   // the question is actually here: an address still being looked up is not a miss.
-  const pending = isAddr ? (!addrMap && !addrErr ? "looking that address up in the contract map..." : !assets ? "loading the asset index..." : null)
+  const pending = isAddr ? (addrPending ? "looking that address up in the contract map..." : !assets && !err ? "loading the asset index..." : null)
     : (!assets && !err ? "the asset index is still loading, results appear here when it lands" : null);
   const failed = isAddr ? addrErr : err;
   return (
@@ -120,7 +124,7 @@ function SearchBox() {
         <div className="dropdown">
           {pending && <div className="dim row">{pending}</div>}
           {!pending && failed && <div className="dim row">{isAddr ? "the contract map did not load" : "the asset index did not load"}: {failed}</div>}
-          {!pending && !failed && hits.length === 0 && <div className="dim row">{isAddr ? "No contract address in the snapshot matches that." : "No match in the registry index."}</div>}
+          {!pending && !failed && hits.length === 0 && <div className="dim row">{isAddr ? "No contract address in the snapshot starts with that." : "No match in the registry index."}</div>}
           {hits.map((a) => (
             <a key={a.id} className="row hit" href={assetHref(a.id)} onClick={() => setOpen(false)}>
               <b>{a.symbol.toUpperCase()}</b> {a.name} <span className="dim">{kindLabel(a)}{a.network ? ` on ${networkLabel(a.network)}` : ""}{a.rank ? ` #${a.rank}` : ""}</span>
