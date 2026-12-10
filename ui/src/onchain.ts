@@ -4,6 +4,8 @@
 
 export interface FeeTiers { fastest: number; halfHour: number; hour: number; economy: number }
 
+export interface NextBlock { medianFee: number | null; nTx: number | null; feeHigh: number | null; vsizeMb: number | null }
+
 export interface BtcNetwork {
   height: number | null;
   mempoolTx: number | null;
@@ -11,6 +13,8 @@ export interface BtcNetwork {
   mempoolFeeBtc: number | null;
   fees: FeeTiers | null;
   hashrateEhs: number | null;
+  /** mempool.space's own projection for the block being mined, which is not the same thing as its recommended tiers. */
+  nextBlock: NextBlock | null;
   error: string | null;
 }
 
@@ -35,6 +39,22 @@ export function parseMempool(j: any): { count: number | null; vsizeMb: number | 
     vsizeMb: vsize === null ? null : vsize / 1e6,
     // mempool.space reports total_fee in satoshis.
     feeBtc: fee === null ? null : fee / 1e8,
+  };
+}
+
+/** The next block mempool.space projects: its median fee per vB, how many transactions it holds, and its top fee.
+ *  This is measured from the mempool itself, so it survives the recommended-fees endpoint flooring every tier at
+ *  one sat/vB: when the market is below that floor the tiers all read 1 while this still shows the real median. */
+export function parseNextBlock(j: any): NextBlock | null {
+  const b = Array.isArray(j) ? j[0] : null;
+  if (!b) return null;
+  const range = Array.isArray(b.feeRange) ? b.feeRange : [];
+  const vsize = num(b.blockVSize);
+  return {
+    medianFee: num(b.medianFee),
+    nTx: num(b.nTx),
+    feeHigh: range.length ? num(range[range.length - 1]) : null,
+    vsizeMb: vsize === null ? null : vsize / 1e6,
   };
 }
 
