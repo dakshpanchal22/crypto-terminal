@@ -2,7 +2,7 @@
 // know what the right answer must be.
 
 import { describe, expect, it } from "vitest";
-import { runBacktest, scoreAt, walkForward, windowStartIndex, WARMUP } from "./backtest";
+import { judge, runBacktest, scoreAt, splitAndFit, walkForward, windowStartIndex, WARMUP } from "./backtest";
 import { Candle } from "./types";
 
 function candlesFromCloses(closes: number[]): Candle[] {
@@ -125,5 +125,144 @@ describe("windowed replay", () => {
     expect(windowStartIndex(cs, cs[10].time * 1000 + 1)).toBe(11);
     expect(windowStartIndex(cs, cs[0].time * 1000 - 5000)).toBe(0);
     expect(windowStartIndex(cs, cs[cs.length - 1].time * 1000 + 5000)).toBe(-1);
+  });
+});
+
+describe("judge", () => {
+  it("says the edge does not survive when the fitted part made money and the held-back part lost", () => {
+    const v = judge(12, -3, 5);
+    expect(v.kind).toBe("edge-dies");
+    expect(v.headline).toBe("This rule's edge does not survive out of sample.");
+  });
+
+  it("says there is nothing to test when the fitted part itself lost money", () => {
+    const v = judge(-2, 9, 1);
+    expect(v.kind).toBe("no-edge-in-sample");
+    expect(v.headline).toContain("no edge to test");
+  });
+
+  it("says the edge weakens when the held-back part kept less than half", () => {
+    expect(judge(20, 4, 0).kind).toBe("edge-weakens");
+    expect(judge(20, 9.99, 0).kind).toBe("edge-weakens");
+    expect(judge(20, 10, 0).kind).toBe("edge-holds");
+  });
+
+  it("only claims survival when the held-back part made money and kept at least half", () => {
+    const v = judge(20, 12, 5);
+    expect(v.kind).toBe("edge-holds");
+    expect(v.headline).toBe("The edge survives out of sample.");
+  });
+
+  it("does not call it a win when it survived but lost to just holding the coin", () => {
+    const v = judge(20, 12, 30);
+    expect(v.kind).toBe("edge-holds");
+    expect(v.headline).toContain("lost to simply holding");
+  });
+
+  it("does not call a held-back window with no trades a failure", () => {
+    const v = judge(14, 0, 3, 0);
+    expect(v.kind).toBe("no-trade-out-of-sample");
+    expect(v.headline).toContain("produced no result");
+  });
+
+  it("is unknown when the replay produced no number", () => {
+    expect(judge(NaN, 1, 1).kind).toBe("unknown");
+    expect(judge(1, Infinity, 1).kind).toBe("unknown");
+  });
+});
+
+describe("splitAndFit", () => {
+  const data = wave(800);
+  const cfg = { splitPct: 70, feeBps: 10, slippageBps: 5 };
+
+  it("splits the window at the requested share and holds the rest back", () => {
+    const r = splitAndFit(data, cfg);
+    expect(r.ok).toBe(true);
+    expect(r.inBars).toBe(560);
+    expect(r.outBars).toBe(240);
+    expect(r.inBars + r.outBars).toBe(data.length);
+    expect(r.inPct).toBeCloseTo(70, 6);
+    expect(r.inFromTime).toBe(data[0].time);
+    expect(r.inToTime).toBe(data[559].time);
+    expect(r.outFromTime).toBe(data[560].time);
+    expect(r.outToTime).toBe(data[799].time);
+  });
+
+  it("measures the held-back part on the held-back stretch only", () => {
+    const r = splitAndFit(data, cfg);
+    const closes = data.map((c) => c.close);
+    expect(r.outSample!.buyHoldPct).toBeCloseTo((closes[799] / closes[560] - 1) * 100, 6);
+  });
+
+  it("opens no held-back trade before the split, so nothing leaks backwards", () => {
+    const r = splitAndFit(data, cfg);
+    expect(r.outTrades.length).toBe(r.outSample!.trades);
+    for (const t of r.outTrades) expect(t.entryIndex).toBeGreaterThanOrEqual(r.splitIndex);
+  });
+
+  it("keeps the best candidate that actually traded, and reports every combination it tried", () => {
+    const r = splitAndFit(data, cfg);
+    const best = Math.max(...r.candidates.filter((c) => c.trades > 0).map((c) => c.netPct));
+    expect(r.candidates.length).toBe(8); // four thresholds, long-only on and off
+    expect(r.chosen!.trades).toBeGreaterThan(0);
+    expect(r.chosen!.netPct).toBeCloseTo(best, 10);
+    expect(r.chosen!.threshold).toBeGreaterThanOrEqual(1);
+    expect(r.chosen!.threshold).toBeLessThanOrEqual(4);
+  });
+
+  it("shows costs can only take money away, on both parts", () => {
+    const r = splitAndFit(data, cfg);
+    expect(r.inGross!.totalReturnPct).toBeGreaterThanOrEqual(r.inSample!.totalReturnPct);
+    expect(r.outGross!.totalReturnPct).toBeGreaterThanOrEqual(r.outSample!.totalReturnPct);
+  });
+
+  it("trades the same candles gross and net, so the gap is costs and nothing else", () => {
+    const r = splitAndFit(data, cfg);
+    expect(r.outGross!.trades).toBe(r.outSample!.trades);
+    expect(r.inGross!.trades).toBe(r.inSample!.trades);
+  });
+
+  it("refuses a window too short to fit and hold back", () => {
+    const r = splitAndFit(wave(60), cfg);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain("candles");
+    expect(r.verdict.kind).toBe("unknown");
+  });
+
+  it("clamps a split that would leave too little on one side, and says it clamped", () => {
+    const r = splitAndFit(wave(150), { ...cfg, splitPct: 50 });
+    expect(r.ok).toBe(true);
+    expect(r.clamped).toBe(true);
+    expect(r.inBars).toBeGreaterThanOrEqual(WARMUP + 40);
+    expect(r.outBars).toBeGreaterThanOrEqual(20);
+  });
+
+  it("is deterministic", () => {
+    const a = splitAndFit(data, cfg);
+    const b = splitAndFit(data, cfg);
+    expect(a.chosen).toEqual(b.chosen);
+    expect(a.verdict).toEqual(b.verdict);
+  });
+});
+
+describe("splitAndFit with a rule that never trades", () => {
+  it("says so instead of crowning a rule that does nothing", () => {
+    const flat = candlesFromCloses(Array(400).fill(100));
+    // on a flat series the votes never reach four, so no version of the rule opens a position
+    const r = splitAndFit(flat, { splitPct: 70, feeBps: 10, slippageBps: 5, thresholdGrid: [4] });
+    expect(r.ok).toBe(false);
+    expect(r.verdict.kind).toBe("no-trade-in-sample");
+    expect(r.chosen).toBeNull();
+    expect(r.reason).toContain("Nothing was tested");
+    // the search still ran, so the reader can see how many combinations were tried
+    expect(r.candidates.length).toBe(2);
+  });
+
+  it("never picks a zero-trade version over one that traded and lost", () => {
+    // fees this high make every trade a loser, so a do-nothing version would otherwise win at 0.00
+    const r = splitAndFit(wave(800), { splitPct: 70, feeBps: 2000, slippageBps: 0 });
+    expect(r.ok).toBe(true);
+    expect(r.chosen!.trades).toBeGreaterThan(0);
+    expect(r.chosen!.netPct).toBeLessThan(0);
   });
 });
