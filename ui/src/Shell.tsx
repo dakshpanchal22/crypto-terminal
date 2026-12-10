@@ -65,49 +65,11 @@ function SearchBox({ reg, err }: { reg: Registry | null; err: string | null }) {
   );
 }
 
-/** A table wider than its panel looks complete on a phone: the scrollbar is invisible until you touch it,
- *  so a reader never learns there are more columns. This marks every box that actually has more to the right
- *  and pins a badge inside it. It is display:none above phone width, so desktop is untouched, and the badge
- *  hides again once the reader reaches the end, so it never claims more than there is. */
-function useOverflowCue() {
-  useEffect(() => {
-    const seen = new WeakSet<HTMLElement>();
-    let queued: number | null = null;
-    const mark = (el: HTMLElement) => {
-      const more = el.scrollWidth - el.clientWidth > 4;
-      el.classList.toggle("has-overflow-right", more);
-      let cue = el.querySelector<HTMLElement>(":scope > .more-cue");
-      if (more && !cue) {
-        cue = document.createElement("div");
-        cue.className = "more-cue";
-        cue.textContent = "more to the right \u2192";
-        el.appendChild(cue);
-      }
-      if (cue) cue.style.visibility = el.scrollWidth - el.clientWidth - el.scrollLeft > 4 ? "" : "hidden";
-      if (!seen.has(el)) {
-        seen.add(el);
-        el.addEventListener("scroll", () => mark(el), { passive: true });
-      }
-    };
-    const scan = () => {
-      queued = null;
-      document.querySelectorAll<HTMLElement>(".panel, .of-wrap").forEach(mark);
-    };
-    const queue = () => { if (queued === null) queued = window.setTimeout(scan, 150); };
-    scan();
-    const mo = new MutationObserver(queue);
-    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
-    window.addEventListener("resize", queue);
-    return () => { mo.disconnect(); window.removeEventListener("resize", queue); if (queued !== null) window.clearTimeout(queued); };
-  }, []);
-}
-
 export function Shell({ children, status }: { children: ReactNode; status: ReactNode }) {
   const [navOpen, setNavOpen] = useState(false);
   const route = useRoute();
   const { reg, err } = useRegistry();
   const theme = useTheme();
-  useOverflowCue();
   const nav = (href: string, key: string, label: string, on: boolean) => (
     <a href={href} className={on ? "active" : ""}><span className="fk">{key}</span> {label}</a>
   );
