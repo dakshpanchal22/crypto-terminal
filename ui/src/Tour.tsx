@@ -26,7 +26,10 @@ export function Tour({ entries }: { entries: TourEntry[] }) {
     <div className="tour">
       {!gone && (
         <div className="tour-line">
-          <span className="dim small">New here? Six things worth finding:</span>
+          <span className="dim small tour-lead">New here? Six things worth finding:</span>
+          {/* The phone gets the same invitation in one short phrase: the strip is hidden on a phone only because it
+              was long, and a cold visitor there had nothing but a search box. */}
+          <span className="dim small tour-short">Six things worth finding</span>
           <button className="tourbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide the list" : "Show the list"}</button>
           <button className="tourx" aria-label="Dismiss this introduction for good" onClick={() => { setGone(true); setOpen(false); try { window.localStorage.setItem(TOUR_KEY, "1"); } catch { /* storage blocked: the strip simply returns next visit */ } }}>x</button>
         </div>
