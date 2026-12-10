@@ -63,7 +63,7 @@ describe("cascade read", () => {
     expect(c.verdict).toBe("forced");
     expect(c.side).toBe("long");
     expect(c.ratio).toBeGreaterThan(4);
-    expect(cascadeTone(c)).toMatch(/forced/);
+    expect(cascadeTone(c)).toMatch(/^Forced/);
   });
 
   it("refuses to call it quiet when a venue did not answer", () => {
@@ -95,7 +95,7 @@ describe("cascade read", () => {
     expect(c.windowCovered).toBe(false);
     expect(c.count).toBe(0);
     const text = cascadeTone(c, { pairs: "BTC, ETH and SOL" });
-    expect(text).toMatch(/Across BTC, ETH and SOL: no records inside the last minute/);
+    expect(text).toMatch(/^No records inside the last minute across BTC, ETH and SOL\./);
     expect(text).toMatch(/newest of the 30 records is 17\.0 minutes old/);
     expect(text).toMatch(/cannot say whether anything is being forced right now/);
     expect(text).not.toMatch(/Nothing forced/);
@@ -106,7 +106,7 @@ describe("cascade read", () => {
     const quiet = Array.from({ length: 30 }, (_, i) => ev(2 + i, 10_000, "long"));
     const c = cascade([...quiet, ev(0.5, 1, "long")], now);
     expect(c.windowCovered).toBe(true);
-    expect(cascadeTone(c)).toMatch(/no fills in the last minute|nothing forced/);
+    expect(cascadeTone(c)).toMatch(/No fills in the last minute|Nothing forced/);
   });
 
   it("prints both halves of the comparison or neither, never the phrase alone", () => {
