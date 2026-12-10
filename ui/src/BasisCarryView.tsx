@@ -118,16 +118,23 @@ export function BasisCarryView() {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.perpVenue} className={r.sameVenue ? "" : "cross"}>
+                <tr key={r.perpVenue} className={r.perp === null ? "unpriced" : r.sameVenue ? "" : "cross"}>
                   <td>{r.perpVenue}</td>
                   <td>{perInterval(r.fundingRate)}</td>
                   <td className="dim">{r.intervalHours}h</td>
                   <td className={r.fundingApr === null ? "dim" : r.fundingApr >= 0 ? "up" : "down"}>{apr(r.fundingApr)}</td>
+                  {/* A row with no perp price has nothing to price against, so it does not name a
+                      spot leg or wear a cross-venue tag: that would describe a comparison that
+                      was never made. */}
                   <td>
-                    {r.spotVenue}
-                    {!r.sameVenue && r.spotVenue !== "-" && <span className="tag-cross small">cross-venue</span>}
+                    {r.perp === null ? <span className="dim">-</span> : (
+                      <>
+                        {r.spotVenue}
+                        {!r.sameVenue && r.spotVenue !== "-" && <span className="tag-cross small">cross-venue</span>}
+                      </>
+                    )}
                   </td>
-                  <td>{px(r.spot)}</td>
+                  <td>{r.perp === null ? <span className="dim">-</span> : px(r.spot)}</td>
                   <td>{px(r.perp)}</td>
                   <td className={r.basisBps === null ? "dim" : r.basisBps >= 0 ? "up" : "down"}>{bps(r.basisBps)}</td>
                   <td className="dim">{age(oldestLegAge(r, now))}</td>
