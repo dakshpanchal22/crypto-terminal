@@ -12,6 +12,13 @@ export const fmtDay = (ms: number): string => {
   return `${String(d.getDate()).padStart(2, "0")} ${m} ${d.getFullYear()}`;
 };
 
+/** Date and time together, in the same order everywhere: 07 Dec 2026 14:32. */
+export const fmtDateTime = (ms: number): string => {
+  const d = new Date(ms);
+  if (!Number.isFinite(d.getTime())) return "-";
+  return `${fmtDay(ms)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
 export const hhmmss = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 export interface Freshness { text: string; stale: boolean }
