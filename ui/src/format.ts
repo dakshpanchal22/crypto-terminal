@@ -53,6 +53,9 @@ export const dirClass = (n: number | null | undefined): string =>
  */
 export const qtyShort = (v: number | null): string => {
   if (v === null || !Number.isFinite(v)) return "-";
+  // Zero is a number, not a precision problem: without this it fell through to five decimals and printed 0.00000
+  // beside a scale label of -2.6k.
+  if (v === 0) return "0";
   const a = Math.abs(v);
   if (a >= 1000) return `${(v / 1000).toFixed(1)}k`;
   if (a >= 10) return v.toFixed(0);
