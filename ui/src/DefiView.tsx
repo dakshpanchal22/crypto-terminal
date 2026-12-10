@@ -24,7 +24,7 @@ export function DefiView() {
         {err && <ReadFailed what="the DeFi snapshot" why={err} onRetry={retry.retryNow} retry={retry} />}
         {!snap && !err && <div className="dim">reading the DeFi snapshot...</div>}
         {snap && (<>
-          <p className="dim small">Top {snap.protocols.length} protocols by TVL, {snap.chains.length} chains, {snap.stables.length} stablecoins. Refreshed daily at deploy, not live. TVL follows DefiLlama methodology. Entries categorised CEX are exchange reserves, not DeFi. Sources: {snap.sources.map((s) => `${s.id} ${s.ok ? "ok" : "FAILED"}`).join(", ")}.</p>
+          <p className="dim small">Top {snap.protocols.length} protocols by TVL, {snap.chains.length} chains, {snap.stables.length} stablecoins. Refreshed daily at deploy, not live. TVL is the value locked in each protocol's contracts, not trading volume: the Network tab's DEX table lists several of the same names with their 24-hour volume, and those are different measures that normally differ in size. TVL follows DefiLlama methodology. Entries categorised CEX are exchange reserves, not DeFi. Sources: {snap.sources.map((s) => `${s.id} ${s.ok ? "ok" : "FAILED"}`).join(", ")}.</p>
           {/* Chain TVL and protocol TVL are different series: a protocol is counted on every chain it sits on.
               Printing the chain total above the protocol table made a reader compare it with a protocol row and
               find the "total" smaller than one item, so it now sits on the tab it belongs to. */}
