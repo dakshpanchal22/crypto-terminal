@@ -4,11 +4,13 @@
 // sit side by side so the cost gap is visible, and when a rule only worked where it was fitted the panel says so
 // in words instead of leaving the reader to compare two percentages.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { runBacktest, splitAndFit, walkForward, BacktestResult, FoldResult, SplitResult } from "./backtest";
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
 import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
+import { walkBook, walkProvenance } from "./bookWalk";
+import type { Depth } from "./types";
 import { BookCompare } from "./BookCompare";
 import { ReadFailed } from "./Fresh";
 import { useProviderRetry } from "./retry";
@@ -34,12 +36,20 @@ function EquityCurve({ equity }: { equity: number[] }) {
   );
 }
 
-export function BacktestPanel({ symbol, interval }: { symbol: string; interval: string }) {
+export function BacktestPanel({ symbol, interval, depth = null, venueName = "this browser" }: { symbol: string; interval: string; depth?: Depth | null; venueName?: string }) {
   const [venue, setVenue] = useState(FEE_PRESETS[0].id);
   const [mode, setMode] = useState<FeeMode>("taker");
   const [feeBps, setFeeBps] = useState(() => feeBpsFor(FEE_PRESETS[0].id, "taker") ?? 10);
   const [feeTouched, setFeeTouched] = useState(false);
   const [slipOverride, setSlipOverride] = useState<number | null>(null);
+  // Slippage mode and order size. The default is auto-from-the-book, but with no size entered there is nothing to
+  // walk, so the figure stays exactly what this panel printed before the field existed.
+  const [sizeMode, setSizeMode] = useState<"book" | "spread">("book");
+  const [size, setSize] = useState("");
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [walkUsed, setWalkUsed] = useState<{ bps: number; line: string } | null>(null);
+  const depthAt = useRef<number | null>(null);
+  useEffect(() => { if (depth) depthAt.current = Date.now(); }, [depth]);
   const [slip, setSlip] = useState<SlippageModel | null>(null);
   const [splitPct, setSplitPct] = useState(70);
   const [split, setSplit] = useState<SplitResult | null>(null);
@@ -65,11 +75,25 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
     if (bps !== null && !feeTouched) setFeeBps(bps);
   };
 
+  const sizeN = Number(size);
+  const wantWalk = slipOverride === null && sizeMode === "book" && Number.isFinite(sizeN) && sizeN > 0;
+  // What the field says it will use, before the run: a refusal has to be visible before the press, not after it.
+  const preview = wantWalk ? walkBook(depth, "buy", sizeN) : null;
+
   const run = () => {
     if (busyRef.current) {
       console.debug("[backtest] press ignored: a run is already in flight");
       return;
     }
+    // Refuse before anything is fetched: a size the held book cannot fill has no number, and printing one anyway
+    // is the failure this field exists to prevent.
+    const walk = wantWalk ? walkBook(depth, "buy", sizeN) : null;
+    if (walk && !walk.ok) {
+      setRefusal(walk.reason);
+      setStatus(null);
+      return;
+    }
+    setRefusal(null);
     busyRef.current = true;
     const started = Date.now();
     console.debug(`[backtest] run start ${symbol} ${interval} fee=${feeBps} slip=${slipOverride ?? "auto"} split=${splitPct}%`);
@@ -88,7 +112,12 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
         const candles = c as Candle[];
         const model = slippageFromSpread(spreads.readings, 5, spreads.failed);
         setSlip(model);
-        const costs = { feeBps, slippageBps: slipOverride ?? model.bps };
+        // A walk wins over the spread when there is one; the spread is the stated fallback, never a silent one.
+        const used = walk && walk.ok
+          ? { bps: walk.walk.bps, line: walkProvenance(walk.walk, venueName, depthAt.current) }
+          : null;
+        setWalkUsed(used);
+        const costs = { feeBps, slippageBps: used ? used.bps : slipOverride ?? model.bps };
         const r = splitAndFit(candles, { ...costs, splitPct });
         setSplit(r);
         // The number this panel used to print: one pass over the whole window at two votes, nothing held back.
@@ -120,7 +149,7 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
   const cls = (n: number) => (n > 0 ? "up" : n < 0 ? "down" : "dim");
   const presetBps = preset ? (mode === "maker" ? preset.makerPct : preset.takerPct) * 100 : null;
   const usingOwnFee = presetBps === null || Math.abs(presetBps - feeBps) > 1e-9;
-  const usedSlip = slipOverride ?? slip?.bps ?? null;
+  const usedSlip = walkUsed ? walkUsed.bps : slipOverride ?? slip?.bps ?? null;
   const costGap = split?.ok && split.outGross && split.outSample && split.outGross.totalReturnPct > 0 && split.outSample.totalReturnPct <= 0;
 
   return (
@@ -147,11 +176,21 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
           <input type="number" value={usedSlip ?? 5} min={0} step={0.1}
             onChange={(e) => setSlipOverride(Number(e.target.value))} />
         </label>
+        <label>slippage from
+          <select value={sizeMode} onChange={(e) => { setSizeMode(e.target.value as "book" | "spread"); setRefusal(null); }}>
+            <option value="book">auto: walk the book</option>
+            <option value="spread">auto: half the spread</option>
+          </select>
+        </label>
+        <label>order size ({baseOf(symbol)})
+          <input type="number" value={size} min={0} step="any" placeholder="none"
+            onChange={(e) => { setSize(e.target.value); setRefusal(null); }} />
+        </label>
         <label>fit on (%)
           <input type="number" value={splitPct} min={50} max={90} step={5}
             onChange={(e) => setSplitPct(Number(e.target.value))} />
         </label>
-        <button onClick={run} disabled={busy}>{busy ? "Running..." : "Run backtest"}</button>
+        <button onClick={run} disabled={busy || (preview !== null && !preview.ok)}>{busy ? "Running..." : "Run backtest"}</button>
       </div>
       <p className="dim small">
         {preset
@@ -161,6 +200,25 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
         {" "}Coinbase has no preset here: its Advanced fee table is behind a sign-in, so there is no public number to quote.
         {slip && <> {slip.basis}</>}
         {slipOverride !== null && <> Slippage is overridden to {slipOverride} bps by you.</>}
+        {sizeMode === "book" && !wantWalk && <> No order size entered, so this uses half the tightest live spread: the same figure this panel printed before the size field existed.</>}
+        {walkUsed && <> {walkUsed.line}</>}
+        {!depth && sizeMode === "book" && wantWalk && <> The browser is not holding a book for {symbol}, so this run used the spread model instead of a walk.</>}
+      </p>
+      {(refusal ?? (preview && !preview.ok ? preview.reason : null)) && (
+        <div className="warn small">
+          {refusal ?? (preview && !preview.ok ? preview.reason : "")} Nothing is printed for a size the depth held here cannot fill.
+        </div>
+      )}
+      {preview && preview.ok && !refusal && (
+        <p className="dim small">
+          {preview.walk.bps.toFixed(2)} bps for {size} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
+        </p>
+      )}
+      <p className="dim small">
+        The book walked here is today's top levels as this browser holds them for {symbol}, not the book during the
+        test window, so a historical backtest still cannot know what it would really have paid. The walk is taken on
+        the ask side; a sell pays the bid side, which is its mirror. This also does nothing about the fill at the
+        candle close, which is a separate assumption.
       </p>
       {status && <p className="dim">{status}</p>}
       {err && <ReadFailed what="the candles for this test" why={err} onRetry={retry.retryNow} retry={retry} />}
