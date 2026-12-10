@@ -89,7 +89,8 @@ describe("comparison", () => {
       { ...quote("Kraken", null, null, null), error: "no row" },
     ], at);
     expect(c.tightestBps).toBeCloseTo(((100.02 - 100) / 100.01) * 10_000, 4);
-    expect(c.notes.join(" ")).toContain("Not answering: Kraken");
+    expect(c.refused).toEqual([{ venue: "Kraken", reason: "no row" }]);
+    expect(c.notes.join(" ")).not.toContain("Not answering");
     expect(c.rows.find((r) => r.venue === "Kraken")!.error).toBe("no row");
   });
   it("handles a single venue and no venues at all", () => {
