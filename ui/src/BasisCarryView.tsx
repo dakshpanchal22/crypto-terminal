@@ -149,7 +149,7 @@ export function BasisCarryView() {
                       but "now" next to an empty basis reads as if this row were priced. */}
                   <td className="dim">{r.perp === null ? "-" : age(oldestLegAge(r, now))}</td>
                   <td className={r.carryApr === null ? "dim" : r.carryApr >= 0 ? "up" : "down"}>{apr(r.carryApr)}</td>
-                  <td className="dim small">{r.error ?? r.carryNote}</td>
+                  <td className="dim small" title={r.rawError ?? undefined}>{r.error ?? r.carryNote}</td>
                 </tr>
               ))}
             </tbody>
