@@ -145,7 +145,9 @@ export function BasisCarryView() {
                   <td>{r.perp === null ? <span className="dim">-</span> : px(r.spot)}</td>
                   <td>{px(r.perp)}</td>
                   <td className={r.basisBps === null ? "dim" : r.basisBps >= 0 ? "up" : "down"}>{bps(r.basisBps)}</td>
-                  <td className="dim">{age(oldestLegAge(r, now))}</td>
+                  {/* A row with no perp price has no basis, so it has no oldest leg either: the spot quote is fresh,
+                      but "now" next to an empty basis reads as if this row were priced. */}
+                  <td className="dim">{r.perp === null ? "-" : age(oldestLegAge(r, now))}</td>
                   <td className={r.carryApr === null ? "dim" : r.carryApr >= 0 ? "up" : "down"}>{apr(r.carryApr)}</td>
                   <td className="dim small">{r.error ?? r.carryNote}</td>
                 </tr>
