@@ -26,6 +26,8 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
   const [errors, setErrors] = useState<string[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [tradeNote, setTradeNote] = useState<string | null>(null);
+  // Without the contract value the tape sizes are contract counts, so the chart says so.
+  const [ctVal, setCtVal] = useState<number | null>(null);
   const [tapeWindow, setTapeWindow] = useState(0);
   const [tapeStatus, setTapeStatus] = useState<TapeStatus>({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: null });
   const [depth, setDepth] = useState<Depth | null>(null);
@@ -85,13 +87,14 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       const saved = available ? await hydrateTape(key) : [];
       if (dead) return;
       if (saved.length) { push(saved); flushedMs = saved[saved.length - 1].time; }
-      const ctVal = await fetchCtVal(coin);
+      const cv = await fetchCtVal(coin);
       if (dead) return;
+      setCtVal(cv);
       const seed = await fetchPerpTrades(coin).catch(() => ({ trades: [], windowMs: 0, errors: [] as string[] }));
       if (dead) return;
       if (seed.trades.length) push(seed.trades);
       if (seed.errors.length) setTradeNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
-      handle = openPerpTape(coin, ctVal, push, (st: TapeStatus) => { if (!dead) setTapeStatus(st); });
+      handle = openPerpTape(coin, cv, push, (st: TapeStatus) => { if (!dead) setTapeStatus(st); });
       if (available) {
         flushTimer = window.setInterval(() => {
           const fresh = buffer.filter((t) => t.time > flushedMs);
@@ -188,6 +191,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
             />
           )}
           {tradeNote && <div className="dim small">{tradeNote}. The measured footprint and delta need the tape; without it the chart falls back to the model.</div>}
+          {ctVal === null && <div className="warn small">Contract size could not be read from OKX, so print sizes on this chart are contract counts, not coins.</div>}
         </div>
 
         <div className="small" style={{ display: "grid", gap: 6 }}>
