@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { freshness } from "./format";
+import type { Retry } from "./retry";
 
 /** The site's single way of showing how old a panel is. Re-renders itself so a panel that stopped
  *  refreshing turns into a visible warning instead of quietly looking current. */
@@ -14,13 +15,18 @@ export function Fresh({ at, every, staleAfterMs = 180_000, failedAt = null }: { 
 }
 
 /** A first read that failed. Panels use this instead of leaving "reading..." on screen forever: it says what
- *  could not be read, why, and offers a retry, so a dead feed never looks like a slow one. */
-export function ReadFailed({ what, why, onRetry }: { what: string; why?: string | null; onRetry: () => void }) {
+ *  could not be read, why, and offers a retry, so a dead feed never looks like a slow one. Pass `retry` (from
+ *  useProviderRetry) and the panel also retries on its own, with a countdown, so a visitor who does nothing is
+ *  never stuck in a dead panel. */
+export function ReadFailed({ what, why, onRetry, retry }: { what: string; why?: string | null; onRetry: () => void; retry?: Retry }) {
   const reason = (why ?? "").trim();
   return (
     <p className="small warn">
       Could not read {what}{reason ? `: ${reason}` : "."}{" "}
-      <button onClick={onRetry}>Retry</button>
+      <button onClick={retry ? retry.retryNow : onRetry}>Retry</button>
+      {retry && retry.nextInS !== null && (
+        <span className="dim"> retrying in {retry.nextInS}s{retry.attempt > 0 ? ` (attempt ${retry.attempt + 1})` : ""}</span>
+      )}
     </p>
   );
 }
