@@ -27,8 +27,9 @@ describe("bitcoin network", () => {
     const rows = btcNetworkSummary({ height: 979464, mempoolTx: 1000, mempoolVsizeMb: 34.1, mempoolFeeBtc: 0.063, fees: { fastest: 1, halfHour: 1, hour: 1, economy: 1 }, hashrateEhs: 1018.8, nextBlock: null, error: null }, 50_000);
     const labels = rows.map((r) => r.label);
     expect(labels).toContain("block height");
-    expect(labels).toContain("API tier floor");
+    expect(labels).toContain("lowest API tier");
     expect(labels).not.toContain("next block fee");
+    expect(labels).not.toContain("API tier floor");
     const bare = btcNetworkSummary({ height: null, mempoolTx: null, mempoolVsizeMb: null, mempoolFeeBtc: null, fees: null, hashrateEhs: null, nextBlock: null, error: "down" }, null);
     expect(bare).toEqual([]);
   });
