@@ -8,6 +8,7 @@ import { Fresh } from "./Fresh";
 import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
 import { HISTORY_API } from "./hosted";
 import { dirClass } from "./format";
+import { useOnScreen } from "./polling";
 
 const pct = (x: number | null, d = 4) => (x === null || !Number.isFinite(x) ? "-" : (x * 100).toFixed(d) + "%");
 const num = (x: number | null, d = 0) => (x === null || !Number.isFinite(x) ? "-" : x.toLocaleString("en-US", { maximumFractionDigits: d }));
@@ -39,9 +40,11 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   const [busy, setBusy] = useState(true);
   const [stored, setStored] = useState<StoredDeriv | null>(null);
   const [storedErr, setStoredErr] = useState<string | null>(null);
+  const onScreen = useOnScreen();
 
   useEffect(() => {
     let dead = false;
+    if (!onScreen) return;
     // Funding and open interest belong to one coin. Drop the last coin's rows and its stored snapshot on a switch,
     // so a slow or failed read can never leave them on screen under the new symbol.
     setRows([]); setWhen(null); setFailAt(null); setBusy(true); setStored(null); setStoredErr(null);
@@ -57,7 +60,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
     load();
     const t = setInterval(load, 60000);
     return () => { dead = true; clearInterval(t); };
-  }, [base]);
+  }, [base, onScreen]);
 
   const spread = fundingSpread(rows);
   const totalOi = rows.reduce((a, r) => a + (r.oiUsd ?? 0), 0);
