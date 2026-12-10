@@ -21,7 +21,7 @@ export function mergePrints(existing: Trade[], incoming: Trade[], now = Date.now
   if (!incoming.length) return existing;
   // The key includes the venue: OKX and Bitget both number their own trades, so a bare id would let one venue's
   // print silently swallow the other's.
-  const key = (t: Trade) => `${t.venue ?? "OKX"}:${t.id}`;
+  const key = (t: Trade) => `${t.venue ?? "unknown"}:${t.id}`;
   const seen = new Set<string>();
   const out: Trade[] = [];
   for (const t of existing) { const k = key(t); if (!seen.has(k)) { seen.add(k); out.push(t); } }
