@@ -19,6 +19,17 @@ export const fmtDateTime = (ms: number): string => {
   return `${fmtDay(ms)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
+/** The visitor's own zone, named, with its real offset so a half-hour zone reads correctly (GMT+5:30, not GMT+5).
+ *  A chart axis full of bare clock times never says whose clock it is, so this is what the chart prints beside them. */
+export function localZoneLabel(d: Date = new Date()): string {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
+  const off = -d.getTimezoneOffset();
+  const abs = Math.abs(off);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return `${tz} (GMT${off >= 0 ? "+" : "-"}${h}${m ? ":" + String(m).padStart(2, "0") : ""})`;
+}
+
 export const hhmmss = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 export interface Freshness { text: string; stale: boolean }
