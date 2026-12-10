@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { parseOkxFunding as parseFuturesOkxFunding } from "./derivatives";
 import { annualizeFunding, countdown, fetchFundingOi, fundingSpread, parseBitgetHistory, parseBitgetOi, parseBitgetTicker, parseGeckoRows, parseOkxFunding, parseOkxHistory, parseOkxOi, parseStoredDeriv, type FundingVenue } from "./derivdata";
 
+const futuresRow = (venue: string) => ({ venue, fundingRate: null, intervalHours: 8, nextFundingTime: null, openInterestBase: null, openInterestUsd: null, markPrice: null, error: null });
 const mk = (venue: string, funding: number | null): FundingVenue => ({ venue, source: "aggregate", funding, intervalHours: 8, nextFunding: null, oiCcy: null, oiUsd: null, mark: null, history: [], error: null });
 
 describe("funding maths", () => {
@@ -21,10 +23,21 @@ describe("funding maths", () => {
 describe("parsers on real payload shapes", () => {
   it("reads OKX funding, history, open interest and mark", () => {
     const r = parseOkxFunding({ data: [{ fundingRate: "0.0000123", nextFundingTime: "1796840000000", fundingTime: "1796810000000" }] }, mk("OKX", null));
-    expect(r.funding).toBeCloseTo(0.0000123, 12); expect(r.nextFunding).toBe(1796840000000);
+    expect(r.funding).toBeCloseTo(0.0000123, 12);
+    // fundingTime is the next settlement; nextFundingTime is the one after it. Counting to the wrong one put the
+    // F1 clock eight hours late while the Futures page showed the right one for the same venue.
+    expect(r.nextFunding).toBe(1796810000000);
+    expect(r.intervalHours).toBeCloseTo(30000000 / 3600000, 9);
     expect(parseOkxHistory({ data: [{ fundingRate: "0.0003" }, { fundingRate: "-0.0001" }] })).toEqual([-0.0001, 0.0003]);
     const oi = parseOkxOi({ data: [{ oiCcy: "32334.4", oiUsd: "1571772689.4" }] }, r);
     expect(oi.oiCcy).toBeCloseTo(32334.4, 6); expect(oi.oiUsd).toBeCloseTo(1571772689.4, 2);
+  });
+  it("agrees with the futures page on when OKX settles, from the same feed", () => {
+    const payload = { data: [{ fundingRate: "0.0000123", fundingTime: "1796810000000", nextFundingTime: "1796840000000" }] };
+    const terminal = parseOkxFunding(payload, mk("OKX", null));
+    const futures = parseFuturesOkxFunding(payload, futuresRow("OKX"));
+    expect(terminal.nextFunding).toBe(futures.nextFundingTime);
+    expect(countdown(terminal.nextFunding, 1796790000000)).toBe("5h 33m");
   });
   it("reads Bitget ticker, open interest and history", () => {
     const r = parseBitgetTicker({ data: [{ lastPr: "48602.3", fundingRate: "0.0001", nextFundingTime: "1796840000000" }] }, mk("Bitget", null));
