@@ -109,7 +109,10 @@ export function btcNetworkSummary(n: BtcNetwork, btcUsd: number | null): { label
   if (n.hashrateEhs !== null) out.push({ label: "hashrate", value: `${n.hashrateEhs.toFixed(1)} EH/s` });
   if (n.fees) {
     const cost = txCostUsd(VB_TYPICAL, n.fees.fastest, btcUsd);
-    out.push({ label: "next block fee", value: `${n.fees.fastest} sat/vB${cost !== null ? ` (${cost < 0.01 ? "<$0.01" : "$" + cost.toFixed(2)} for ${VB_TYPICAL} vB)` : ""}` });
+    // Not "next block fee": this is the recommended-fees endpoint's fastest tier, which stops at 1 sat/vB and is not a
+    // measurement of the next block. The measured figure is printed beside the tier table, and the two must never both
+    // claim to be the next block.
+    out.push({ label: "API tier floor", value: `${n.fees.fastest} sat/vB${cost !== null ? ` (${cost < 0.01 ? "<$0.01" : "$" + cost.toFixed(2)} for ${VB_TYPICAL} vB)` : ""}` });
   }
   return out;
 }
