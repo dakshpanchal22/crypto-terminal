@@ -1,3 +1,4 @@
+import { fmtDateTime, fmtDay } from "./format";
 import { useEffect, useState } from "react";
 import { registryStats, type Registry } from "./registry";
 import { SOURCES, MODE_LABEL } from "./sources";
@@ -39,12 +40,12 @@ export function CoverageView({ reg, err }: { reg: Registry | null; err: string |
             <tr><td>Coins / tokens / unclassified</td><td>{stats.coins.toLocaleString()} / {stats.tokens.toLocaleString()} / {stats.unclassified.toLocaleString()}</td></tr>
             <tr><td>Active / inactive / activity unknown</td><td>{stats.active.toLocaleString()} / {stats.inactive.toLocaleString()} / {stats.unknownActivity.toLocaleString()}</td></tr>
             <tr><td>Cross-referenced to a second provider</td><td>{stats.withSecondSource.toLocaleString()} (exact name+ticker match, unverified)</td></tr>
-            <tr><td>Snapshot generated</td><td>{reg.generatedAt} ({ageLabel(Date.parse(reg.generatedAt), now)})</td></tr>
+            <tr><td>Snapshot generated</td><td>{fmtDay(Date.parse(reg.generatedAt))} ({ageLabel(Date.parse(reg.generatedAt), now)})</td></tr>
           </tbody></table>
         )}
         {reg && (
           <table><thead><tr><th>Snapshot source</th><th>Status</th><th>Records</th><th>Fetched</th></tr></thead><tbody>
-            {reg.sources.map((s) => <tr key={s.id}><td>{s.id}</td><td className={s.ok ? "up" : "down"}>{s.ok ? "ok" : "failed: " + (s.error ?? "")}</td><td>{s.count.toLocaleString()}</td><td className="dim">{s.fetchedAt}</td></tr>)}
+            {reg.sources.map((s) => <tr key={s.id}><td>{s.id}</td><td className={s.ok ? "up" : "down"}>{s.ok ? "ok" : "failed: " + (s.error ?? "")}</td><td>{s.count.toLocaleString()}</td><td className="dim">{fmtDateTime(Date.parse(s.fetchedAt))}</td></tr>)}
           </tbody></table>
         )}
       </div>
@@ -77,4 +78,4 @@ export function CoverageView({ reg, err }: { reg: Registry | null; err: string |
       </div>
     </div>
   );
-      }
+}
