@@ -23,6 +23,40 @@ export type WireRegistry = { version: 1; generatedAt: string; sources: SourceSta
 
 const KINDS: AssetKind[] = ["coin", "token", "unclassified"];
 
+/** The search index: what the header box matches on, and nothing else. One row per asset:
+ *  [id, symbol, name, kind, active (1/0/-1), rank, primary network]. Contract addresses are most of the full
+ *  snapshot's bytes and only an asset page renders one, so they stay in the full registry.
+ *  Both files are written by one generator from one snapshot and carry the same generatedAt; the deploy smoke check
+ *  asserts that, because two files that can disagree is a new way for the site to contradict itself. */
+export type WireIndexAsset = [string, string, string, string, number, number, string];
+export type WireIndex = { version: 1; generatedAt: string; assets: WireIndexAsset[] };
+
+/** What the header search holds per asset: enough to match and to label a result, and no addresses. */
+export type IndexAsset = { id: string; symbol: string; name: string; kind: AssetKind; active: boolean | null; rank: number | null; network: string };
+
+export function indexFromWire(w: WireRegistry): WireIndex {
+  return {
+    version: 1,
+    generatedAt: w.generatedAt,
+    assets: (w.assets ?? []).map((a) => [a[0], a[1], a[2], a[4], a[5], a[6], a[3] && a[3].length ? a[3][0][0] : ""] as WireIndexAsset),
+  };
+}
+
+export function unpackIndex(w: WireIndex): IndexAsset[] {
+  const out: IndexAsset[] = [];
+  for (const a of w.assets ?? []) {
+    if (!Array.isArray(a) || typeof a[0] !== "string") continue;
+    out.push({
+      id: a[0], symbol: a[1] ?? "", name: a[2] ?? "",
+      kind: KINDS.includes(a[3] as AssetKind) ? (a[3] as AssetKind) : "unclassified",
+      active: a[4] === 1 ? true : a[4] === 0 ? false : null,
+      rank: a[5] > 0 ? a[5] : null,
+      network: a[6] || "",
+    });
+  }
+  return out;
+}
+
 export function unpack(w: WireRegistry): Registry {
   const assets: RegAsset[] = [];
   for (const a of w.assets ?? []) {
@@ -93,6 +127,33 @@ export function searchRegistry(reg: Registry, query: string, limit = 20): Search
   return hits.slice(0, limit);
 }
 
+/** The header search: the same scoring as searchRegistry, over the index. It deliberately cannot match a contract
+ *  address, because the index carries none: the box says "name or ticker" and does not claim more than it can do.
+ *  Address lookup lives on the asset page, which loads the full snapshot and renders the addresses. */
+export function searchIndex(assets: IndexAsset[], query: string, limit = 8): IndexAsset[] {
+  const l = query.trim().toLowerCase();
+  if (l.length === 0) return [];
+  const scored: { a: IndexAsset; score: number }[] = [];
+  for (const a of assets) {
+    const id = a.id.toLowerCase(), sym = a.symbol.toLowerCase(), name = a.name.toLowerCase();
+    let score = 0;
+    if (id === l) score = 100;
+    else if (sym === l) score = 90;
+    else if (name === l) score = 85;
+    else if (sym.startsWith(l)) score = 70;
+    else if (name.startsWith(l)) score = 60;
+    else if (id.includes(l) || name.includes(l)) score = 40;
+    else if (l.length >= 3 && sym.includes(l)) score = 30;
+    if (score > 0) scored.push({ a, score });
+  }
+  scored.sort((x, y) =>
+    y.score - x.score ||
+    (x.a.rank ?? 1e9) - (y.a.rank ?? 1e9) ||
+    x.a.name.length - y.a.name.length ||
+    x.a.id.localeCompare(y.a.id));
+  return scored.slice(0, limit).map((h) => h.a);
+}
+
 /** Assets sharing a ticker. Shown so the user can see the symbol is ambiguous. */
 export function sameSymbol(reg: Registry, asset: RegAsset): RegAsset[] {
   const s = asset.symbol.toLowerCase();
@@ -103,7 +164,7 @@ export function networkLabel(id: string): string {
   return id.split("-").map((w) => (w.length ? w[0].toUpperCase() + w.slice(1) : w)).join(" ");
 }
 
-export function kindLabel(a: RegAsset): string {
+export function kindLabel(a: Pick<RegAsset, "kind" | "active">): string {
   const status = a.active === false ? ", inactive" : a.active === true ? ", active" : ", activity unknown";
   const k = a.kind === "coin" ? "coin" : a.kind === "token" ? "token" : "unclassified";
   return k + status;
@@ -135,4 +196,17 @@ export function loadRegistry(): Promise<Registry> {
       .catch((e) => { cache = null; throw e; });
   }
   return cache;
+}
+
+let indexCache: Promise<IndexAsset[]> | null = null;
+/** Loads the header search index once. Small enough to prefetch on idle; the full snapshot is for asset pages. */
+export function loadIndex(): Promise<IndexAsset[]> {
+  if (!indexCache) {
+    const url = `${import.meta.env.BASE_URL}data/registry-index.json`;
+    indexCache = fetch(url)
+      .then((r) => { if (!r.ok) throw new Error(`registry index not found (HTTP ${r.status})`); return r.json() as Promise<WireIndex>; })
+      .then(unpackIndex)
+      .catch((e) => { indexCache = null; throw e; });
+  }
+  return indexCache;
 }
