@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { watchScrollHints } from "./scrollHint";
 import { LiquidationsPanel } from "./LiquidationsPanel";
 import { SpotPanel } from "./SpotPanel";
 import { RiskPanel } from "./RiskPanel";
@@ -56,6 +57,9 @@ export default function App() {
   const currentWs = (): Workspace => ({ name: "", symbol, interval, chartType, ind, compare, panels });
   const applyWs = (w: Workspace) => { setSymbol(w.symbol); setIntervalValue(w.interval); setChartType(w.chartType); setInd(w.ind); setCompare(w.compare); setPanels(w.panels); };
   const cmpKey = compare.join(",");
+  // A sideways-scrollable panel has to say so, on every panel, not only the wide tables.
+  useEffect(() => watchScrollHints(), []);
+
   useEffect(() => {
     const syms = cmpKey ? cmpKey.split(",") : [];
     if (syms.length === 0) { setCmpList([]); setCmpErr(null); return; }
@@ -207,4 +211,4 @@ export default function App() {
       <footer className="dim small">Krypto Shesha, co-powered by Shesha Fintech and AI. Research tool. Public market data only. No real orders, ever. Paper trading uses fake money.</footer>
     </div>
   );
-}
+        }
