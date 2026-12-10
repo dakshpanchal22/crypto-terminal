@@ -69,6 +69,18 @@ describe("venue tagging", () => {
     expect(out[0]).toMatchObject({ price: 50000, qty: 2, isSell: false, venue: "BITGET" });
   });
 
+  it("drops a Bitget print with no aggressor side instead of assuming it was a buy", () => {
+    // A guessed side would silently corrupt every bucket the print lands in, and the cell would still look measured.
+    const rows = [
+      { price: "50000", size: "1", ts: "1800000000000" },
+      { price: "50000", size: "1", ts: "1800000000000", side: "unknown" },
+      { price: "50000", size: "2", ts: "1800000000000", side: "sell" },
+    ];
+    const out = parseBitgetTrades(rows);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ qty: 2, isSell: true });
+  });
+
   it("skips a row without a usable price, size or time instead of guessing", () => {
     const rows = [
       { px: "0", sz: "1", ts: "1800000000000" },
