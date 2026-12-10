@@ -18,6 +18,7 @@ import { CloudPanel } from "./CloudPanel";
 import { AssistantPanel } from "./AssistantPanel";
 import { buildContext } from "./assistant";
 import { useCandleHistory } from "./useCandleHistory";
+import { candleRefreshMs, useOnScreen } from "./polling";
 import { ALL_INTERVALS } from "./chart/math";
 import { FundingOiPanel } from "./FundingOiPanel";
 import { fetchOiUsd } from "./derivdata";
@@ -43,16 +44,23 @@ const INTERVALS = ALL_INTERVALS;
 export default function App() {
   const [symbol, setSymbol] = useState("BTCUSDT");
   const [interval, setIntervalValue] = useState("5m");
+  // Declared before the candle read: what is on screen decides how often the candles may be read.
+  const onScreen = useOnScreen();
+  const [panels, setPanelsState] = useState<PanelState>(loadPanels);
+  const setPanels = (p: PanelState) => { setPanelsState(p); savePanels(p); };
+  const [tab, setTab] = useState<"chart" | "backtest" | "cloud" | "ai">(/ws=[A-Za-z0-9_-]{16,64}/.test(location.hash) ? "cloud" : "chart");
   const live = useEngine(symbol);
-  const { candles: history, error, refreshError, refreshFailedSince, loadingOlder, reachedStart, loadOlder } = useCandleHistory(symbol, interval);
+  // The candles are read for the chart, but the signal panel and the alert rules read them too, and both stay
+  // on screen on the Backtest tab and keep working behind a section page. So the cadence follows the fastest
+  // reader that is actually on, and stops when there is none (polling.ts). A hidden chart never polls.
+  const barsReaderOn = panels.signal || panels.alerts;
+  const { candles: history, error, refreshError, refreshFailedSince, loadingOlder, reachedStart, loadOlder } = useCandleHistory(symbol, interval, candleRefreshMs(tab, barsReaderOn, onScreen));
   const theme = useTheme();
   const [chartType, setChartType] = useState<ChartType>("candles");
   const [ind, setInd] = useState<Indicators>(DEFAULT_IND);
   const [compare, setCompare] = useState<string[]>([]);
   const [cmpList, setCmpList] = useState<{ symbol: string; candles: Candle[] }[]>([]);
   const [cmpErr, setCmpErr] = useState<string | null>(null);
-  const [panels, setPanelsState] = useState<PanelState>(loadPanels);
-  const setPanels = (p: PanelState) => { setPanelsState(p); savePanels(p); };
   const [workspaces, setWorkspacesState] = useState<Workspace[]>(loadWorkspaces);
   const setWorkspaces = (w: Workspace[]) => { setWorkspacesState(w); saveWorkspaces(w); };
   const currentWs = (): Workspace => ({ name: "", symbol, interval, chartType, ind, compare, panels });
@@ -64,13 +72,15 @@ export default function App() {
   useEffect(() => {
     const syms = cmpKey ? cmpKey.split(",") : [];
     if (syms.length === 0) { setCmpList([]); setCmpErr(null); return; }
+    // Comparison lines are drawn on the chart and nowhere else, so they are not read while the chart is away.
+    if (!onScreen || tab !== "chart") return;
     let dead = false;
     const go = () => Promise.all(syms.map((s) => fetchCmp(s, interval, 1000).then((c) => ({ symbol: s, candles: c })).catch(() => null)))
       .then((r) => { if (dead) return; const ok = r.filter((x): x is { symbol: string; candles: Candle[] } => !!x); setCmpList(ok); setCmpErr(ok.length === syms.length ? null : `Could not load ${syms.filter((s) => !ok.some((o) => o.symbol === s)).join(", ")} (Binance spot pairs only)`); });
     go();
     const t = setInterval(go, 30000);
     return () => { dead = true; clearInterval(t); };
-  }, [cmpKey, interval]);
+  }, [cmpKey, interval, onScreen, tab]);
   // Keeps the stored 5-minute history fresh while the terminal is open (the Worker refreshes when older than 5 min).
   useEffect(() => {
     const ping = () => { fetch(`${HISTORY_API}/api/health`).catch(() => {}); };
@@ -79,7 +89,6 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
   const [layout, setLayout] = useState<1 | 2 | 3 | 4 | 6>(1);
-  const [tab, setTab] = useState<"chart" | "backtest" | "cloud" | "ai">(/ws=[A-Za-z0-9_-]{16,64}/.test(location.hash) ? "cloud" : "chart");
   const [funding, setFunding] = useState<number | null>(null);
   const prevFunding = useRef<number | null>(null);
   const [oi, setOi] = useState<{ symbol: string; venue: string; usd: number } | null>(null);
