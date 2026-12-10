@@ -12,3 +12,15 @@ export function Fresh({ at, every, staleAfterMs = 180_000, failedAt = null }: { 
   const f = freshness(at, Date.now(), { every, staleAfterMs, failedAt });
   return <p className={`small ${f.stale ? "warn" : "dim"}`}>{f.text}.</p>;
 }
+
+/** A first read that failed. Panels use this instead of leaving "reading..." on screen forever: it says what
+ *  could not be read, why, and offers a retry, so a dead feed never looks like a slow one. */
+export function ReadFailed({ what, why, onRetry }: { what: string; why?: string | null; onRetry: () => void }) {
+  const reason = (why ?? "").trim();
+  return (
+    <p className="small warn">
+      Could not read {what}{reason ? `: ${reason}` : "."}{" "}
+      <button onClick={onRetry}>Retry</button>
+    </p>
+  );
+}
