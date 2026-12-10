@@ -388,10 +388,12 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
 .more-left { box-shadow: inset 16px 0 14px -14px rgba(245, 166, 35, .85); }
 .more-left.more-right { box-shadow: inset 16px 0 14px -14px rgba(245, 166, 35, .85), inset -16px 0 14px -14px rgba(245, 166, 35, .85); }
 
-/* Phone width: the twelve-section nav collapses to the active tab plus one control, so a visitor sees a price
-   before four rows of labels. Above this width the control is hidden and the full nav renders as before. */
+/* Narrow windows: the twelve-section nav collapses to the active tab plus one control, so a visitor sees a price
+   before four rows of labels. It used to collapse only at phone width, which left a band from about 1100 to 1355
+   where the full nav was wider than the window and the whole page scrolled sideways. It now collapses at the same
+   1360 breakpoint as the layout, so the page changes once as the window narrows instead of twice. */
 .navtoggle { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 1359.98px) {
   .navtoggle { display: inline-block; }
   .mainnav:not(.open) a:not(.active) { display: none; }
   .mainnav:not(.open) .navnote { display: none; }
@@ -417,13 +419,14 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
 /* The brief outline that marks a panel the tour just jumped to, so the eye lands where the jump went. */
 .jump-hit { outline: 1px solid var(--amber); outline-offset: 2px; }
 
-/* Below 1100px the chart takes the top of the page. On a projector the chart is the product and a watchlist is
-   not, so the watchlist, signal and alerts panels move under it instead of above it. The coin row and the
-   timeframe row live inside the main column, so they stay directly above the chart where they drive it. Nothing
-   changes at or above 1100px. A flex column rather than a grid order, because the grid carries a fixed height
+/* Below 1360px the chart takes the top of the page. On a laptop or a projector the chart is the product and a
+   watchlist is not, so the watchlist, signal and alerts panels move under it instead of above it, laid out as cards
+   rather than one long column. The coin row and the timeframe row live inside the main column, so they stay
+   directly above the chart where they drive it. This is the same 1360 breakpoint as the nav, so the page changes
+   once as the window narrows. A flex column rather than a grid order, because the grid carries a fixed height
    further up this file and squeezing three rows into it made the panels overlap the chart. */
-@media (max-width: 1099.98px) {
+@media (max-width: 1359.98px) {
   .grid { display: flex; flex-direction: column; height: auto; }
   .col-main { order: -1; overflow: visible; min-width: 0; max-width: 100%; }
-  .col-left, .col-right { overflow: visible; }
+  .col-left, .col-right { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; overflow: visible; }
 }
