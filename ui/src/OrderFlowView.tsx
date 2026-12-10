@@ -56,6 +56,7 @@ export function OrderFlowView() {
   // When the 20s candle refresh stops answering the ladder keeps drawing the last good read, so it has to say so.
   const [candleAt, setCandleAt] = useState<number | null>(null);
   const [candleErr, setCandleErr] = useState<string | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const bars = useRef(24);
 
   useEffect(() => {
@@ -63,12 +64,12 @@ export function OrderFlowView() {
     setCandles([]); setErrors([]);
     setCandleErr(null); setCandleAt(null);
     fetchPerpCandles(coin, interval, 300)
-      .then((r) => { if (!dead) { setCandles(r.candles); setVenue(r.venue); setErrors(r.errors); setCandleAt(Date.now()); setCandleErr(null); } })
+      .then((r) => { if (!dead) { setCandles(r.candles); setVenue(r.venue); setErrors(r.errors); setCandleAt(Date.now()); setCandleErr(null); setFailAt(null); } })
       .catch((e) => !dead && setErrors([String(e.message ?? e)]));
     const t = window.setInterval(() => {
       fetchPerpCandles(coin, interval, 60)
-        .then((r) => { if (!dead) { if (r.candles.length) setCandles(r.candles); setCandleAt(Date.now()); setCandleErr(null); } })
-        .catch((e) => { if (!dead) setCandleErr(String(e?.message ?? e)); });
+        .then((r) => { if (!dead) { if (r.candles.length) setCandles(r.candles); setCandleAt(Date.now()); setCandleErr(null); setFailAt(null); } })
+        .catch((e) => { if (!dead) { setCandleErr(String(e?.message ?? e)); setFailAt(Date.now()); } });
     }, 20_000);
     return () => { dead = true; window.clearInterval(t); };
   }, [coin, interval]);
@@ -228,7 +229,7 @@ export function OrderFlowView() {
         </div>
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
         {candleErr && <div className="warn">The candle refresh stopped answering ({candleErr}), so the ladder below is the last good read rather than the current one.</div>}
-        <Fresh at={candleAt} every="20 s" />
+        <Fresh at={candleAt} every="20 s" failedAt={failAt} />
         {ctVal === null && (
           <div className="warn">
             Contract size could not be read from OKX, so every size on this page is in contracts, not coins. The read is retried
@@ -386,4 +387,4 @@ export function OrderFlowView() {
       </div>
     </div>
   );
-}
+      }
