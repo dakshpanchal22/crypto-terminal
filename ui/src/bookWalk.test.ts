@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { depthFor, topOfBook, walkBook, walkProvenance } from "./bookWalk";
+import type { Depth } from "./types";
+
+const book = (bids: [string, string][], asks: [string, string][]): Depth => ({ bids, asks });
+
+// mid = 100.00
+const normal = book(
+  [["99.9", "2"], ["99.8", "3"], ["99.7", "5"]],
+  [["100.1", "2"], ["100.2", "3"], ["100.3", "5"]],
+);
+
+describe("topOfBook", () => {
+  it("finds the mid from the best bid and ask", () => {
+    expect(topOfBook(normal)).toEqual({ bid: 99.9, ask: 100.1, mid: 100 });
+  });
+
+  it("refuses a one-sided or crossed book", () => {
+    expect(topOfBook(book([["99.9", "1"]], []))).toBeNull();
+    expect(topOfBook(book([], [["100.1", "1"]]))).toBeNull();
+    expect(topOfBook(book([["101", "1"]], [["100", "1"]]))).toBeNull();
+    expect(topOfBook(null)).toBeNull();
+  });
+});
+
+describe("walkBook", () => {
+  it("prices a buy inside the best level at half the spread", () => {
+    const r = walkBook(normal, "buy", 1);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // one unit at 100.1 against a mid of 100 is 10 bps
+    expect(r.walk.bps).toBeCloseTo(10, 9);
+    expect(r.walk.avgPrice).toBeCloseTo(100.1, 9);
+    expect(r.walk.levels).toBe(1);
+  });
+
+  it("walks past the best level and averages the fill, never interpolating", () => {
+    const r = walkBook(normal, "buy", 4); // 2 at 100.1, 2 at 100.2
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.walk.avgPrice).toBeCloseTo((2 * 100.1 + 2 * 100.2) / 4, 9);
+    expect(r.walk.levels).toBe(2);
+    expect(r.walk.bps).toBeCloseTo(((100.15 - 100) / 100) * 1e4, 9);
+  });
+
+  it("lands exactly on a level boundary without spilling into the next level", () => {
+    const r = walkBook(normal, "buy", 2); // exactly the first ask
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.walk.levels).toBe(1);
+    expect(r.walk.avgPrice).toBeCloseTo(100.1, 9);
+  });
+
+  it("refuses a size larger than the whole book instead of extrapolating", () => {
+    const r = walkBook(normal, "buy", 11); // the asks hold 10
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toContain("holds 10");
+    expect(r.reason).toContain("asked for 11");
+  });
+
+  it("prices a sell against the bids, symmetrically", () => {
+    const r = walkBook(normal, "sell", 1);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.walk.avgPrice).toBeCloseTo(99.9, 9);
+    expect(r.walk.bps).toBeCloseTo(10, 9);
+  });
+
+  it("handles a book with a single level", () => {
+    const thin = book([["99", "1"]], [["101", "1"]]);
+    const one = walkBook(thin, "buy", 1);
+    expect(one.ok).toBe(true);
+    if (!one.ok) return;
+    expect(one.walk.levels).toBe(1);
+    expect(one.walk.bps).toBeCloseTo(100, 9); // 101 against a mid of 100
+    const tooBig = walkBook(thin, "buy", 2);
+    expect(tooBig.ok).toBe(false);
+  });
+
+  it("refuses a thin book and a missing book rather than guessing", () => {
+    expect(walkBook(book([["99.9", "0.1"]], [["100.1", "0.1"]]), "buy", 1).ok).toBe(false);
+    expect(walkBook(null, "buy", 1).ok).toBe(false);
+    expect(walkBook(normal, "buy", 0).ok).toBe(false);
+    expect(walkBook(normal, "buy", Number.NaN).ok).toBe(false);
+  });
+
+  it("counts what the held book could fill", () => {
+    expect(depthFor(normal, "buy")).toBeCloseTo(10, 9);
+    expect(depthFor(normal, "sell")).toBeCloseTo(10, 9);
+    expect(depthFor(null, "buy")).toBe(0);
+  });
+
+  it("names the book and the time it was read", () => {
+    const r = walkBook(normal, "buy", 4);
+    if (!r.ok) throw new Error("expected a walk");
+    const line = walkProvenance(r.walk, "Binance", 1700000000000);
+    expect(line).toContain("Binance");
+    expect(line).toContain("2 levels");
+    expect(line).toContain("average fill 100.15");
+  });
+});
