@@ -25,6 +25,8 @@ export interface Trade {
   qty: number;
   time: number; // ms
   isSell: boolean; // true when the aggressor was a seller
+  /** Which venue printed it. Undefined on older single-venue data, which is all OKX. */
+  venue?: string;
 }
 
 export interface Depth {
