@@ -104,7 +104,9 @@ export function FuturesView() {
             <tbody>
               {rows.map((r) => r.venues.map((v, i) => {
                 const a = annualise(v.funding, v.intervalHours);
-                const bp = basisPinned(v.mark, v.markAt, r.spot, r.spotAt);
+                // The venue carries the basis its own two legs produced; the pinned pair is only the fallback for a
+                // payload that predates it.
+                const bp = v.basisPct !== undefined ? { pct: v.basisPct, gapMs: null } : basisPinned(v.mark, v.markAt, r.spot, r.spotAt);
                 const b = bp.pct;
                 return (
                   <tr key={r.coin + v.venue}>
@@ -125,6 +127,12 @@ export function FuturesView() {
               }))}
             </tbody>
           </table>
+          <p className="dim small" style={{ marginTop: 6 }}>
+            Basis is each venue's mark against that venue's own spot where this browser can read it (OKX and Bitget),
+            and against OKX's spot otherwise, with both legs read in the same call. The Basis page (F13) uses the same
+            rule and names the spot venue on every row. A venue whose two legs could not be read together prints no
+            basis rather than a pair from different moments.
+          </p>
         </div>
       )}
 
