@@ -8,6 +8,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [at, setAt] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -18,6 +19,13 @@ export function SpotPanel({ symbol }: { symbol: string }) {
         setQuotes(r.quotes);
         setAt(Date.now());
         setErrors(r.errors);
+        setFailAt(null);
+      })
+      .catch((e) => {
+        // A rejected read used to leave the panel looking current: name the failed attempt instead.
+        if (cancelled) return;
+        setFailAt(Date.now());
+        setErrors([String((e as Error)?.message ?? e).slice(0, 60)]);
       });
     load();
     const t = setInterval(load, 10000);
@@ -53,7 +61,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
         </>
       )}
       {errors.length > 0 && <p className="small dim">Unavailable: {errors.join(", ")}.</p>}
-      <Fresh at={at} every="10 s" />
+      <Fresh at={at} every="10 s" failedAt={failAt} />
             <p className="small dim">Research only. Ignores fees, transfer time and depth.</p>
     </div>
   );
