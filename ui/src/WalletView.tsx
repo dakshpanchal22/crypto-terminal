@@ -34,6 +34,7 @@ export function WalletView() {
   const [tokErr, setTokErr] = useState<string | null>(null);
   // The tab used to be an empty search box. Two latest blocks prove the explorers answer before anyone types anything.
   const [heads, setHeads] = useState<{ btc: BtcBlock | null; eth: EthBlock | null; at: number | null; err: string | null }>({ btc: null, eth: null, at: null, err: null });
+  const [failAt, setFailAt] = useState<number | null>(null);
 
   useEffect(() => {
     let dead = false;
@@ -43,7 +44,10 @@ export function WalletView() {
         get(`${BS}/blocks`, 12000).then(parseEthBlocks).catch(() => null),
       ]);
       if (dead) return;
-      setHeads({ btc: b, eth: e, at: Date.now(), err: b || e ? null : "neither explorer answered" });
+      // Only a read that produced a block head is stamped as current; a dead explorer pair keeps the last
+      // good time and is named separately.
+      setHeads((h) => ({ btc: b, eth: e, at: b || e ? Date.now() : h.at, err: b || e ? null : "neither explorer answered" }));
+      setFailAt(b || e ? null : Date.now());
     };
     void load();
     const t = window.setInterval(load, 60_000);
@@ -93,7 +97,7 @@ export function WalletView() {
             </tbody></table>
           </div>
         )}
-        <Fresh at={heads.at} every="1 min" />
+        <Fresh at={heads.at} every="1 min" failedAt={failAt} />
         <div className="toolbar">
           <input aria-label="Address or transaction" placeholder="0x address, 0x tx hash, bc1... address or txid" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} style={{ width: 520 }} />
           <button onClick={() => void go()} disabled={busy}>{busy ? "looking up..." : "look up"}</button>
