@@ -23,30 +23,69 @@ export interface LiqSummary {
   biggest: Liq | null;
 }
 
-export function parseOkx(j: any, ctVal: number): Liq[] {
+/** What one venue's answer can honestly support, beyond the fills themselves. */
+export type VenueSample = {
+  venue: "OKX" | "Gate";
+  fills: Liq[];
+  /** The record limit the request asked for. */
+  limit: number;
+  /** True when the venue returned as many rows as we asked for: the window was cut by the cap, not quiet. */
+  capped: boolean;
+  /** Rows where the filled size was smaller than the order: one order can arrive as more than one row. */
+  partials: number;
+  /** Rows the venue returned that could not be valued (no contract size for that instrument). */
+  unvalued: number;
+  error?: string;
+};
+
+/** One venue's rows, plus the two facts about them a reader needs: how many were partial fills, and how many could
+ *  not be priced. A row is a fill, not an order, and an order filled in pieces arrives as several rows. */
+export type ParsedVenue = { fills: Liq[]; partials: number; unvalued: number };
+
+export function parseOkxDetail(j: any, ctVal: number, instId?: string): ParsedVenue {
   const out: Liq[] = [];
+  let unvalued = 0;
   for (const group of j?.data ?? []) {
+    // The contract value belongs to one instrument. A group for a different instrument (a dated future, say) has a
+    // different size unit, so its rows are counted as unvalued rather than multiplied by the wrong number.
+    const ok = !instId || !group?.instId || group.instId === instId;
     for (const d of group.details ?? []) {
       const price = Number(d.bkPx);
       const sz = Number(d.sz);
       if (!(price > 0) || !(sz > 0)) continue;
+      if (!ok || !(ctVal > 0)) { unvalued++; continue; }
       out.push({ venue: "OKX", time: Number(d.ts ?? d.time), price, usd: sz * ctVal * price, side: d.posSide === "short" ? "short" : "long" });
     }
   }
-  return out;
+  return { fills: out, partials: 0, unvalued };
 }
 
-/** Gate: size > 0 means a long position was liquidated, size < 0 a short. */
-export function parseGate(j: any, multiplier: number): Liq[] {
-  if (!Array.isArray(j)) return [];
+export function parseGateDetail(j: any, multiplier: number): ParsedVenue {
+  if (!Array.isArray(j)) return { fills: [], partials: 0, unvalued: 0 };
   const out: Liq[] = [];
+  let partials = 0;
+  let unvalued = 0;
   for (const d of j) {
     const size = Number(d.size);
     const price = Number(d.fill_price);
     if (!size || !(price > 0)) continue;
+    const orderSize = Number(d.order_size);
+    // Gate reports the filled size and the order size separately, so a partly filled order is visible as one: the
+    // same order can arrive as several rows, which is the thing a reader would otherwise read as several liquidations.
+    if (Number.isFinite(orderSize) && orderSize !== 0 && Math.abs(size) !== Math.abs(orderSize)) partials++;
+    if (!(multiplier > 0)) { unvalued++; continue; }
     out.push({ venue: "Gate", time: Number(d.time) * 1000, price, usd: Math.abs(size) * multiplier * price, side: size > 0 ? "long" : "short" });
   }
-  return out;
+  return { fills: out, partials, unvalued };
+}
+
+export function parseOkx(j: any, ctVal: number): Liq[] {
+  return parseOkxDetail(j, ctVal).fills;
+}
+
+/** Gate: size > 0 means a long position was liquidated, size < 0 a short. */
+export function parseGate(j: any, multiplier: number): Liq[] {
+  return parseGateDetail(j, multiplier).fills;
 }
 
 export function summarize(liqs: Liq[], sinceMs: number): LiqSummary {
@@ -90,33 +129,123 @@ async function getJson(url: string): Promise<any> {
   }
 }
 
-/** Fetch recent liquidations from both venues. A venue that fails is skipped and named in `errors`. */
-export async function fetchLiquidations(symbol: string): Promise<{ liqs: Liq[]; errors: string[] }> {
+/** The record limit asked of both venues. What it means differs by venue: on OKX 100 records covers about two and a
+ *  half minutes of BTC, on Gate 100 records covers about an hour, and Gate often has fewer than 100 to give. That is
+ *  why a count is never compared across venues without the span it covers and the rate it implies. */
+export const LIQ_LIMIT = 100;
+
+/** Each venue's answer with its own count, span and cap, so nothing is summed across two different windows. */
+export async function fetchLiquidationSamples(symbol: string): Promise<VenueSample[]> {
   const base = symbol.replace("USDT", "");
-  const errors: string[] = [];
-  const liqs: Liq[] = [];
   const [okx, gate] = await Promise.allSettled([
-    (async () => {
+    (async (): Promise<VenueSample> => {
       const [liq, inst] = await Promise.all([
-        getJson(`https://www.okx.com/api/v5/public/liquidation-orders?instType=SWAP&uly=${base}-USDT&state=filled&limit=100`),
+        getJson(`https://www.okx.com/api/v5/public/liquidation-orders?instType=SWAP&uly=${base}-USDT&state=filled&limit=${LIQ_LIMIT}`),
         getJson(`https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=${base}-USDT-SWAP`),
       ]);
-      return parseOkx(liq, Number(inst?.data?.[0]?.ctVal ?? 0));
+      const instId = `${base}-USDT-SWAP`;
+      const p = parseOkxDetail(liq, Number(inst?.data?.[0]?.ctVal ?? 0), instId);
+      const raw = (liq?.data ?? []).reduce((n: number, grp: any) => n + (grp.details?.length ?? 0), 0);
+      return { venue: "OKX", fills: p.fills, limit: LIQ_LIMIT, capped: raw >= LIQ_LIMIT, partials: p.partials, unvalued: p.unvalued };
     })(),
-    (async () => {
+    (async (): Promise<VenueSample> => {
       const [liq, c] = await Promise.all([
-        getJson(`https://api.gateio.ws/api/v4/futures/usdt/liq_orders?contract=${base}_USDT&limit=100`),
+        getJson(`https://api.gateio.ws/api/v4/futures/usdt/liq_orders?contract=${base}_USDT&limit=${LIQ_LIMIT}`),
         getJson(`https://api.gateio.ws/api/v4/futures/usdt/contracts/${base}_USDT`),
       ]);
-      return parseGate(liq, Number(c?.quanto_multiplier ?? 0));
+      const p = parseGateDetail(liq, Number(c?.quanto_multiplier ?? 0));
+      const raw = Array.isArray(liq) ? liq.length : 0;
+      return { venue: "Gate", fills: p.fills, limit: LIQ_LIMIT, capped: raw >= LIQ_LIMIT, partials: p.partials, unvalued: p.unvalued };
     })(),
   ]);
-  if (okx.status === "fulfilled") liqs.push(...okx.value);
-  else errors.push("OKX");
-  if (gate.status === "fulfilled") liqs.push(...gate.value);
-  else errors.push("Gate");
+  const out: VenueSample[] = [];
+  if (okx.status === "fulfilled") out.push(okx.value);
+  else out.push({ venue: "OKX", fills: [], limit: LIQ_LIMIT, capped: false, partials: 0, unvalued: 0, error: String((okx.reason as Error)?.message ?? okx.reason ?? "no answer") });
+  if (gate.status === "fulfilled") out.push(gate.value);
+  else out.push({ venue: "Gate", fills: [], limit: LIQ_LIMIT, capped: false, partials: 0, unvalued: 0, error: String((gate.reason as Error)?.message ?? gate.reason ?? "no answer") });
+  return out;
+}
+
+/** Fetch recent liquidations from both venues. A venue that fails is skipped and named in `errors`. */
+export async function fetchLiquidations(symbol: string): Promise<{ liqs: Liq[]; errors: string[] }> {
+  const samples = await fetchLiquidationSamples(symbol);
+  const liqs: Liq[] = [];
+  const errors: string[] = [];
+  for (const s of samples) {
+    if (s.error) errors.push(s.venue);
+    liqs.push(...s.fills);
+  }
   liqs.sort((a, b) => b.time - a.time);
   return { liqs, errors };
+}
+
+/** The window a set of records actually covers, which is the only thing that makes two venues' counts comparable. */
+export function sampleSpan(fills: Liq[]): { ms: number; oldest: number | null; newest: number | null } {
+  if (!fills.length) return { ms: 0, oldest: null, newest: null };
+  let oldest = Infinity, newest = -Infinity;
+  for (const f of fills) { if (f.time < oldest) oldest = f.time; if (f.time > newest) newest = f.time; }
+  return { ms: newest - oldest, oldest, newest };
+}
+
+/** Fills per minute over the span the records cover. Null when the span is too short to divide by: a hundred records
+ *  inside two seconds is a rate nobody should print as a market pace. */
+export function fillsPerMinute(count: number, spanMs: number): number | null {
+  if (!(spanMs >= 5000) || count <= 0) return null;
+  return (count / spanMs) * 60000;
+}
+
+/** A span in words: "9s", "2m 31s", "56m", "1h 4m". */
+export function spanText(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60), r = s % 60;
+  if (m < 60) return r ? `${m}m ${r}s` : `${m}m`;
+  const h = Math.floor(m / 60), rm = m % 60;
+  return rm ? `${h}h ${rm}m` : `${h}h`;
+}
+
+/** What this tab has seen since it opened. The feeds give no totals, so the only longer window that can be built is
+ *  the one made by polling, and it is labelled as exactly that rather than passed off as a market window. */
+export type VenueBuffer = {
+  venue: string;
+  fills: Liq[];
+  openedAt: number;
+  lastPollAt: number;
+  /** Polls that did not happen on schedule. The gap is stated, never quietly counted as a quiet market. */
+  gaps: number;
+  newest: number;
+};
+
+const MAX_BUFFERED = 20000;
+
+export function absorb(buf: VenueBuffer | undefined, venue: string, fills: Liq[], nowMs: number, pollMs = 60000): VenueBuffer {
+  if (!buf) {
+    const newest = fills.length ? Math.max(...fills.map((f) => f.time)) : 0;
+    return { venue, fills: fills.slice(0, MAX_BUFFERED), openedAt: nowMs, lastPollAt: nowMs, gaps: 0, newest };
+  }
+  // Only rows newer than the newest already held are added: each poll repeats the venue's recent window, and adding
+  // it whole would count the same fill again every minute. Rows that share a timestamp are kept as separate fills,
+  // because the venues do report several fills at the same instant.
+  const fresh = fills.filter((f) => f.time > buf.newest);
+  const merged = fresh.length ? [...buf.fills, ...fresh] : buf.fills;
+  const missed = nowMs - buf.lastPollAt > pollMs * 1.5 ? 1 : 0;
+  return {
+    venue,
+    fills: merged.slice(-MAX_BUFFERED),
+    openedAt: buf.openedAt,
+    lastPollAt: nowMs,
+    gaps: buf.gaps + missed,
+    newest: Math.max(buf.newest, ...fresh.map((f) => f.time), 0),
+  };
+}
+
+export type BufferRead = { minutes: number; fills: number; longUsd: number; shortUsd: number; perMin: number | null; gaps: number };
+
+export function readBuffer(buf: VenueBuffer, nowMs: number): BufferRead {
+  let longUsd = 0, shortUsd = 0;
+  for (const f of buf.fills) { if (f.side === "long") longUsd += f.usd; else shortUsd += f.usd; }
+  const minutes = Math.max(0, (nowMs - buf.openedAt) / 60000);
+  return { minutes, fills: buf.fills.length, longUsd, shortUsd, perMin: minutes >= 1 ? buf.fills.length / minutes : null, gaps: buf.gaps };
 }
 
 export interface Cascade {
