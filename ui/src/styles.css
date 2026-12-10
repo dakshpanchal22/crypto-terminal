@@ -381,9 +381,9 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
 
 /* The mark a scrollable panel carries while there is more to see in that direction. Inset shadows sit inside the
    panel's own box, so they never change its size or push a table's columns around. */
-.panel.more-right, .of-wrap.more-right { box-shadow: inset -16px 0 14px -14px rgba(245, 166, 35, .85); }
-.panel.more-left, .of-wrap.more-left { box-shadow: inset 16px 0 14px -14px rgba(245, 166, 35, .85); }
-.panel.more-left.more-right, .of-wrap.more-left.more-right { box-shadow: inset 16px 0 14px -14px rgba(245, 166, 35, .85), inset -16px 0 14px -14px rgba(245, 166, 35, .85); }
+.more-right { box-shadow: inset -16px 0 14px -14px rgba(245, 166, 35, .85); }
+.more-left { box-shadow: inset 16px 0 14px -14px rgba(245, 166, 35, .85); }
+.more-left.more-right { box-shadow: inset 16px 0 14px -14px rgba(245, 166, 35, .85), inset -16px 0 14px -14px rgba(245, 166, 35, .85); }
 
 /* Phone width: the twelve-section nav collapses to the active tab plus one control, so a visitor sees a price
    before four rows of labels. Above this width the control is hidden and the full nav renders as before. */
