@@ -327,3 +327,12 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .news-chips { flex-wrap: wrap; gap: 4px; }
 .asset-chip.active { background: var(--amber, #ffa21f); color: #111; border-color: var(--amber, #ffa21f); }
 .news-changed { margin: 6px 0 2px; }
+
+/* Publication order in the story view. The heading was inheriting the browser default and reading as dim grey on the
+   dark modal, so it gets the same amber h5 treatment as the other story sections. */
+.news-timeline { margin: 12px 0 0; }
+.news-timeline h5 { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber, #f0a030); }
+.news-timeline ol { margin: 6px 0 0; padding-left: 18px; }
+.news-timeline li { margin-bottom: 4px; }
+.news-timeline a { color: #9cc4ff; text-decoration: none; }
+.news-timeline a:hover { text-decoration: underline; }
