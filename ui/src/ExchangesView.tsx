@@ -4,6 +4,7 @@ import { cachedJson } from "./profile";
 import { exchangesUrl, parseExchanges, type Exchange } from "./exchanges";
 import { compare, deviations, fetchSpot, verdict, baseOf, type Quote } from "./spot";
 import { cleanPair, isPair } from "./chartTools";
+import { useProviderRetry } from "./retry";
 
 export function ExchangesView() {
   const [ex, setEx] = useState<Exchange[] | null>(null);
@@ -15,8 +16,11 @@ export function ExchangesView() {
   const [at, setAt] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
   const [retry, setRetry] = useState(0);
+  const [dirNonce, setDirNonce] = useState(0);
+  const dirRetry = useProviderRetry(!!err, () => setDirNonce((n) => n + 1));
+  const quoteRetry = useProviderRetry(!quotes || quotes.length === 0 ? !!failAt : false, () => setRetry((n) => n + 1));
 
-  useEffect(() => { cachedJson<unknown>(exchangesUrl, 600_000).then(({ data }) => setEx(parseExchanges(data))).catch((e) => setErr(String(e.message ?? e))); }, []);
+  useEffect(() => { setErr(null); cachedJson<unknown>(exchangesUrl, 600_000).then(({ data }) => setEx(parseExchanges(data))).catch((e) => setErr(String(e.message ?? e))); }, [dirNonce]);
   useEffect(() => {
     let dead = false; setQuotes(null);
     const go = () => fetchSpot(pair)
@@ -38,7 +42,7 @@ export function ExchangesView() {
           <span className="dim small">asset: {baseOf(pair)} (USDT pairs; Coinbase is USD)</span>
         </div>
         {(!c || c.quotes.length === 0) && (failed.length > 0 || failAt) && (
-          <ReadFailed what="venue tickers" why={failed.join(", ")} onRetry={() => setRetry((n) => n + 1)} />
+          <ReadFailed what="venue tickers" why={failed.join(", ")} onRetry={() => setRetry((n) => n + 1)} retry={quoteRetry} />
         )}
         {(!c || c.quotes.length === 0) && failed.length === 0 && !failAt && <div className="dim">reading venue tickers...</div>}
         {c && c.quotes.length > 0 && (<>
@@ -52,7 +56,7 @@ export function ExchangesView() {
       </div>
       <div className="panel">
         <h3>Exchange directory <small>top 30 by CoinGecko trust score, volume is CoinGecko's figure</small></h3>
-        {err && <div className="warn">Unavailable: {err}</div>}
+        {err && <ReadFailed what="the CoinGecko exchange directory" why={err} onRetry={dirRetry.retryNow} retry={dirRetry} />}
         {!ex && !err && <div className="dim">reading the CoinGecko exchange directory...</div>}
         {ex && ex.length === 0 && <div className="warn">CoinGecko returned no exchange rows.</div>}
         {ex && ex.length > 0 && <table><thead><tr><th>#</th><th>Exchange</th><th>Trust</th><th>24h volume (BTC)</th><th>Est.</th><th>Country</th></tr></thead><tbody>
