@@ -56,7 +56,16 @@ export function countdown(next: number | null, now = Date.now()): string {
 // ---- OKX (direct) ----
 export function parseOkxFunding(j: any, r: FundingVenue): FundingVenue {
   const d = j?.data?.[0];
-  if (d) { r.funding = Number(d.fundingRate); r.nextFunding = Number(d.nextFundingTime) || Number(d.fundingTime) || null; r.intervalHours = d.nextFundingTime && d.fundingTime ? 8 : 8; }
+  if (d) {
+    // OKX publishes fundingTime (the next settlement) and nextFundingTime (the one after it). Counting to
+    // nextFundingTime puts the clock eight hours late, which is what the F1 table used to do.
+    const next = Number(d.fundingTime);
+    const after = Number(d.nextFundingTime);
+    r.funding = Number(d.fundingRate);
+    r.nextFunding = Number.isFinite(next) && next > 0 ? next : (Number.isFinite(after) && after > 0 ? after : null);
+    const gap = (after - next) / 3600000;
+    r.intervalHours = Number.isFinite(gap) && gap > 0 && gap <= 24 ? gap : 8;
+  }
   return r;
 }
 export function parseOkxHistory(j: any): number[] {
