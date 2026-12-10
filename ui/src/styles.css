@@ -411,3 +411,5 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
 .nav-tour { font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; background: transparent; color: var(--amber); border: 1px solid var(--line-2); padding: 4px 10px; cursor: pointer; }
 .nav-tour:hover { border-color: var(--amber); }
 @media (max-width: 760px) { .tour-line { display: none; } }
+/* The brief outline that marks a panel the tour just jumped to, so the eye lands where the jump went. */
+.jump-hit { outline: 1px solid var(--amber); outline-offset: 2px; }
