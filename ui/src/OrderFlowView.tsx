@@ -7,7 +7,7 @@ import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, sizeUnit, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
-import { absorption, barImbalance, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, barImbalance, deltaSeries, diagonalFlags, divergenceRate, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
 import { num0, qtyShort } from "./format";
 import { Fresh } from "./Fresh";
 import { BookHeatmap } from "./BookHeatmap";
@@ -167,6 +167,8 @@ export function OrderFlowView() {
   // A divergence whose bar is not on the chart cannot be marked, so it must not be counted either. The caption and
   // the marks are both built from this list, which is why they cannot disagree.
   const divsDrawn = useMemo(() => divs.filter((d) => series.some((p) => p.time === d.time)), [divs, series]);
+  // What the rule says about its own selectivity: a flag on almost every bar is not information.
+  const divRate = useMemo(() => divergenceRate(series, 3, 2), [series]);
   const abs = useMemo(() => absorption(trades, candles, intervalSec), [trades, candles, intervalSec]);
   const sess = useMemo(() => sessions(Date.now(), 3).map((w) => ({ w, p: sessionProfile(trades, w.fromMs, w.toMs, 36) })), [trades]);
   const big = useMemo(() => (trades.length ? bigPrints(trades, trades[0].time, trades[trades.length - 1].time + 1, 15) : []), [trades]);
@@ -418,6 +420,9 @@ export function OrderFlowView() {
             Bars are delta per {interval} bar (green positive, red negative, scale {qty(maxDelta)}). The amber line is cumulative delta over the same bars, drawn on its own scale from {qty(cumLo)} to {qty(cumHi)}; it starts at the oldest bar the tape covers, so it is a window reading, not a session reading.
           </p>
           <p className="dim small">
+            Flag rate: {divRate.flagged} of {divRate.bars} bars ({divRate.ratePct}%) meet the rule, and without the 2% cumulative-delta gate {divRate.ungated} would, so the gate removed {divRate.gateRemoved} of {divRate.ungated} candidates. A rate near 100% would mean the rule is always on and carries no information; this is the number to judge it by, not the count alone.
+          </p>
+          <p className="dim small">
             Divergences (price against cumulative delta, {divs.length} flagged, {divsDrawn.length} marked below{divs.length === divsDrawn.length ? "" : `, ${divs.length - divsDrawn.length} not drawn because their bar is no longer on the chart`}): {divs.length === 0 ? "none in this window" : divsDrawn.slice(-5).map((d) => `${hm(d.time)} ${d.kind} (${d.note})`).join(", ")}. Each one is also marked on the chart: a dot at the bottom for a bullish divergence, at the top for a bearish one, at that bar's time. This is a heuristic over 3-bar swings with a 2% delta move required, not a signal.
           </p>
         </>)}
@@ -489,4 +494,4 @@ export function OrderFlowView() {
       </div>
     </div>
   );
-}
+                }
