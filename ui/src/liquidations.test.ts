@@ -67,6 +67,13 @@ describe("cascade read", () => {
     expect(cascadeTone(c)).toMatch(/Forced/);
   });
 
+  it("refuses to call it quiet when a venue did not answer", () => {
+    const c = cascade([], now);
+    expect(cascadeTone(c, { unavailable: ["OKX"] })).toMatch(/Cannot read the cascade/);
+    expect(cascadeTone(c, { unavailable: ["OKX"] })).toMatch(/no data, not a quiet market/);
+    expect(cascadeTone(c)).toMatch(/Not enough/);
+  });
+
   it("stays quiet on a small burst even at a big ratio", () => {
     const quiet = Array.from({ length: 30 }, (_, i) => ev(2 + i, 500, "long")); // $500/min
     const c = cascade([...quiet, ev(0.1, 20_000, "short")], now);
