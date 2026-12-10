@@ -46,6 +46,9 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   // walk, so the figure stays exactly what this panel printed before the field existed.
   const [sizeMode, setSizeMode] = useState<"book" | "spread">("book");
   const [size, setSize] = useState("");
+  // "The whole book" is a mode, not a one-off number: the book moves every tick, and a size copied from one
+  // snapshot is over the next one within a second, which turns an honest affordance into an accidental refusal.
+  const [wholeBookMode, setWholeBookMode] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [walkUsed, setWalkUsed] = useState<{ bps: number; line: string } | null>(null);
   // What the result on screen was actually computed with. The inputs can change after a run, and a percentage
@@ -78,21 +81,29 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
     if (bps !== null && !feeTouched) setFeeBps(bps);
   };
 
-  const sizeN = Number(size);
+  const held = wholeBookSize(depth, "buy");
+  const lastHeld = useRef<number | null>(null);
+  if (held !== null) lastHeld.current = held;
+  const tracking = wholeBookMode ? held ?? lastHeld.current : null;
+  const sizeN = tracking ?? Number(size);
+  const sizeShown = tracking !== null ? String(tracking) : size;
   const wantWalk = slipOverride === null && sizeMode === "book" && Number.isFinite(sizeN) && sizeN > 0;
   // What the field says it will use, before the run: a refusal has to be visible before the press, not after it.
   const preview = wantWalk ? walkBook(depth, "buy", sizeN) : null;
-  // One click that fills the size with everything resting on the side a buy would hit: the market's size, not ours.
-  const wholeBook = wholeBookSize(depth, "buy");
+  // One click that sizes the order to everything resting on the side a buy would hit: the market's size, not ours.
+  const wholeBook = held;
 
   const run = () => {
     if (busyRef.current) {
       console.debug("[backtest] press ignored: a run is already in flight");
       return;
     }
+    // In whole-book mode the size is read off the book at the moment of the press, not from the render before it,
+    // so the press prices what is actually resting there rather than a snapshot the stream has already moved past.
+    const pressSize = wholeBookMode ? wholeBookSize(depth, "buy") ?? sizeN : sizeN;
     // Refuse before anything is fetched: a size the held book cannot fill has no number, and printing one anyway
     // is the failure this field exists to prevent.
-    const walk = wantWalk ? walkBook(depth, "buy", sizeN) : null;
+    const walk = wantWalk ? walkBook(depth, "buy", pressSize) : null;
     if (walk && !walk.ok) {
       setRefusal(walk.reason);
       setStatus(null);
@@ -123,7 +134,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           : null;
         setWalkUsed(used);
         const costs = { feeBps, slippageBps: used ? used.bps : slipOverride ?? model.bps };
-        setRanAt({ size: used ? sizeN : null, bps: costs.slippageBps, feeBps });
+        setRanAt({ size: used ? pressSize : null, bps: costs.slippageBps, feeBps });
         const r = splitAndFit(candles, { ...costs, splitPct });
         setSplit(r);
         // The number this panel used to print: one pass over the whole window at two votes, nothing held back.
@@ -189,12 +200,13 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           </select>
         </label>
         <label>order size ({baseOf(symbol)})
-          <input type="number" value={size} min={0} step="any" placeholder="none"
-            onChange={(e) => { setSize(e.target.value); setRefusal(null); }} />
+          <input type="number" value={sizeShown} min={0} step="any" placeholder="none"
+            onChange={(e) => { setWholeBookMode(false); setSize(e.target.value); setRefusal(null); }} />
         </label>
-        {wholeBook !== null && (
-          <button type="button" className="bt-whole" onClick={() => { setSize(String(wholeBook)); setRefusal(null); }}>
-            use the whole book ({wholeBook} {baseOf(symbol)})
+        {(wholeBook !== null || wholeBookMode) && (
+          <button type="button" className={wholeBookMode ? "bt-whole on" : "bt-whole"}
+            onClick={() => { setWholeBookMode(!wholeBookMode); setRefusal(null); }}>
+            {wholeBookMode ? `following the whole book (${wholeBook ?? lastHeld.current} ${baseOf(symbol)}) - click to stop` : `use the whole book (${wholeBook} ${baseOf(symbol)})`}
           </button>
         )}
         <label>fit on (%)
@@ -222,7 +234,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       )}
       {preview && preview.ok && !refusal && (
         <p className="dim small">
-          {fmtBps(preview.walk.bps)} bps for {size} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
+          {fmtBps(preview.walk.bps)} bps for {sizeN} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
         </p>
       )}
       <p className="dim small">
