@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoSlippage, depthFor, topOfBook, walkBook, walkProvenance, wholeBookSize } from "./bookWalk";
+import { autoSlippage, depthFor, runModelNote, sizeFieldText, topOfBook, walkBook, walkProvenance, wholeBookSize } from "./bookWalk";
 import { slippageFromSpread } from "./costs";
 import type { Depth } from "./types";
 
@@ -161,5 +161,36 @@ describe("wholeBookSize", () => {
   it("is null when that side holds nothing, rather than offering a zero size", () => {
     expect(wholeBookSize(book([["100", "1"]], []), "buy")).toBe(null);
     expect(wholeBookSize(null, "buy")).toBe(null);
+  });
+});
+
+describe("sizeFieldText", () => {
+  it("holds the size the run used rather than the live book that moved after it", () => {
+    expect(sizeFieldText(0.157, 1.2542, "")).toBe("0.157");
+  });
+  it("tracks the book when no run has happened yet", () => {
+    expect(sizeFieldText(null, 1.2542, "")).toBe("1.2542");
+  });
+  it("shows what the visitor typed when neither applies", () => {
+    expect(sizeFieldText(null, null, "0.5")).toBe("0.5");
+  });
+});
+
+describe("runModelNote", () => {
+  const spread = "Slippage is half the tightest usable live spread: 0.002 bps on Bitget, so 0.001 bps per execution. It does not model order size walking the book.";
+  it("says nothing about the spread model when the run walked the book", () => {
+    const note = runModelNote({ walkLine: "Slippage walked 0.157 through 20 levels.", spreadBasis: spread, size: 0.157, noBook: false });
+    expect(note).toBe("Slippage walked 0.157 through 20 levels.");
+    expect(note).not.toContain("half the tightest live spread");
+    expect(note).not.toContain("does not model order size");
+  });
+  it("explains the spread model when that is what ran, and says the size was not used", () => {
+    const note = runModelNote({ walkLine: null, spreadBasis: spread, size: null, noBook: false });
+    expect(note).toContain("half the tightest live spread");
+    expect(note).toContain("No order size entered");
+  });
+  it("states the fallback when a size was asked for but no book was held", () => {
+    const note = runModelNote({ walkLine: null, spreadBasis: spread, size: 2, noBook: true });
+    expect(note).toContain("not holding a book");
   });
 });
