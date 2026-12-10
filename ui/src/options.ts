@@ -69,6 +69,10 @@ export function putCallRatio(o: Opt[]): number | null {
  *  A rough, commonly quoted heuristic. It assumes all open interest is held to expiry. */
 export function maxPain(chain: Strike[]): number | null {
   if (chain.length === 0) return null;
+  // With no open interest every strike costs the same zero, so the first one would win by accident.
+  // An expiry nobody holds is not a max pain of the lowest strike: refuse it.
+  const anyOi = chain.some((s) => (s.call?.oi ?? 0) > 0 || (s.put?.oi ?? 0) > 0);
+  if (!anyOi) return null;
   let best: number | null = null, bestPay = Infinity;
   for (const k of chain) {
     let pay = 0;
