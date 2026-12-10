@@ -13,6 +13,7 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
   const [input, setInput] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [at, setAt] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const syms = lists[active] ?? [];
   const key = syms.join(",");
 
@@ -23,8 +24,8 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
     let dead = false;
     const go = () => fetch(`${REST}/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-      .then((j) => { if (!dead) { setQuotes(parseTickers(j)); setMsg(null); setAt(Date.now()); } })
-      .catch((e) => { if (!dead) setMsg("Prices unavailable: " + String(e.message ?? e)); });
+      .then((j) => { if (!dead) { setQuotes(parseTickers(j)); setMsg(null); setAt(Date.now()); setFailAt(null); } })
+      .catch((e) => { if (!dead) { setMsg("Prices unavailable: " + String(e.message ?? e)); setFailAt(Date.now()); } });
     go();
     const t = setInterval(go, 15000);
     return () => { dead = true; clearInterval(t); };
@@ -75,7 +76,7 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
       {syms.length === 0 && <p className="dim small">Empty list. Add a pair below.</p>}
       <div className="toolbar"><input aria-label="Add pair" placeholder="Add pair, e.g. LINKUSDT" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} style={{ width: 150 }} /><button onClick={() => void add()}>add</button></div>
       {msg && <p className="small down">{msg}</p>}
-      <Fresh at={at} every="15 s" />
+      <Fresh at={at} every="15 s" failedAt={failAt} />
             <p className="small dim">Saved in this browser only. Order book and trades stream for the six default pairs only.</p>
     </div>
   );
