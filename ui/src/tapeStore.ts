@@ -37,15 +37,18 @@ export function capBytes(prints: Trade[], maxBytes = MAX_BYTES): Trade[] {
 /** Stored prints plus a live batch: dedupe by trade id, oldest first, pruned by age and trimmed to the byte cap.
  *  This is the path a reload takes, and it must not double-count a print that was stored and then streamed again. */
 export function hydrateThenMerge(stored: Trade[], incoming: Trade[], now: number, maxAgeMs = MAX_AGE_MS, maxBytes = MAX_BYTES): Trade[] {
-  const seen = new Set<number>();
+  // The key includes the venue, because OKX and Bitget each number their own trades and a bare id
+  // would let one venue's stored print swallow the other's live one.
+  const key = (t: Trade) => `${t.venue ?? "OKX"}:${t.id}`;
+  const seen = new Set<string>();
   const out: Trade[] = [];
-  for (const t of stored) if (!seen.has(t.id)) { seen.add(t.id); out.push(t); }
-  for (const t of incoming) if (!seen.has(t.id)) { seen.add(t.id); out.push(t); }
+  for (const t of stored) { const k = key(t); if (!seen.has(k)) { seen.add(k); out.push(t); } }
+  for (const t of incoming) { const k = key(t); if (!seen.has(k)) { seen.add(k); out.push(t); } }
   out.sort((a, b) => a.time - b.time);
   return capBytes(pruneOld(out, now, maxAgeMs), maxBytes);
 }
 
-interface Row { key: string; series: string; id: number; price: number; qty: number; time: number; isSell: boolean }
+interface Row { key: string; series: string; id: number; price: number; qty: number; time: number; isSell: boolean; venue?: string }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -95,7 +98,7 @@ export async function hydrateTape(k: TapeKey, now = Date.now(), maxAgeMs = MAX_A
       req.onerror = () => resolve(out);
     } catch { resolve(out); }
   });
-  const prints: Trade[] = rows.map((r) => ({ id: r.id, price: r.price, qty: r.qty, time: r.time, isSell: r.isSell }));
+  const prints: Trade[] = rows.map((r) => ({ id: r.id, price: r.price, qty: r.qty, time: r.time, isSell: r.isSell, venue: r.venue ?? "OKX" }));
   prints.sort((a, b) => a.time - b.time);
   const kept = capBytes(pruneOld(prints, now, maxAgeMs), maxBytes);
   if (kept.length !== prints.length) void pruneTape(now, maxAgeMs);
@@ -114,7 +117,7 @@ export async function appendTape(k: TapeKey, prints: Trade[]): Promise<number> {
       const tx = db.transaction(STORE, "readwrite");
       const os = tx.objectStore(STORE);
       for (const t of prints) {
-        const row: Row = { key: recordKey(k, t.id), series, id: t.id, price: t.price, qty: t.qty, time: t.time, isSell: t.isSell };
+        const row: Row = { key: recordKey(k, t.id), series, id: t.id, price: t.price, qty: t.qty, time: t.time, isSell: t.isSell, venue: t.venue ?? "OKX" };
         os.put(row);
         written += 1;
       }
