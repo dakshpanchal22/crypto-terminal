@@ -6,6 +6,7 @@ import { fmtDateTime, localZoneLabel } from "../format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candle, Trade } from "../types";
 import { bollinger, ema, macd, rsi, sma } from "../indicators";
+import { wrapLegend } from "./legend";
 import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
@@ -216,11 +217,42 @@ export function ChartCanvas(p: Props) {
     clampView();
     const vis = S.slice(Math.max(0, lo), hi + 1);
 
+    // ---- header layout, measured before the plot ----
+    // The two legend lines are part of the pane, not a banner over it: they are laid out first, the price scale
+    // starts under them, and the axis stops where they end. That is what keeps the top tick label out of the same
+    // corner as the indicator line, and it is why the line wraps inside the plot width instead of running under the
+    // axis and off the canvas edge. Nothing is dropped to make it fit: a figure that will not fit in the rows a pane
+    // can spare ends in an ellipsis, and the whole line is carried in the canvas hover title.
+    const hov = mouse.current;
+    let li = n - 1;
+    if (hov && hov.x >= 0 && hov.x <= plotW && hov.y >= 0 && hov.y <= height - TIME_H) li = Math.max(0, Math.min(n - 1, Math.round(idxAt(hov.x))));
+    const k = S[li];
+    const textW = (t: string) => g.measureText(t).width;
+    const chg = k && k.open ? ((k.close / k.open - 1) * 100) : 0;
+    const priceLine = !k ? "" : model.cmp ? `${symbol} vs ${[p.compareSymbol, ...model.extra.map((e) => e.symbol)].filter(Boolean).join(", ")}  (% from first shared candle)` : `${symbol} ${interval}  O ${fmtPrice(k.open)}  H ${fmtPrice(k.high)}  L ${fmtPrice(k.low)}  C ${fmtPrice(k.close)}  ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%  Vol ${fmtVol(k.volume)}${chartType === "renko" ? "  (Renko brick = ATR14)" : ""}${chartType === "linebreak" ? "  (3-line break)" : ""}${chartType === "heikin" ? "  (Heikin-Ashi)" : ""}`;
+    let indLine = "";
+    if (k && !model.cmp) {
+      const at = (a: ArrayLike<number> | null | undefined) => (a && Number.isFinite(a[li]) ? a[li] : null);
+      const items: string[] = [];
+      const pr = (lab: string, v: number | null) => { if (v !== null) items.push(`${lab} ${fmtPrice(v)}`); };
+      const os = (lab: string, v: number | null) => { if (v !== null) items.push(`${lab} ${Math.abs(v) >= 1000 ? fmtVol(v) : v.toFixed(2)}`); };
+      pr(`EMA${prm.emaA}`, at(model.e20)); pr(`EMA${prm.emaB}`, at(model.e50)); pr(`SMA${prm.sma}`, at(model.s200)); pr("BB up", at(model.bbU)); pr("BB lo", at(model.bbL)); pr("VWAP", at(model.vw)); pr("HMA", at(model.hm)); pr(`${mtf} EMA20`, at(model.mt));
+      pr("ST", at(model.st?.line)); pr("SAR", at(model.ps?.sar));
+      os("RSI", at(model.rsi)); os("MACD", at(model.macd?.line)); os("Sig", at(model.macd?.signal)); os("ATR", at(model.atr)); os("StK", at(model.stoch?.k)); os("ADX", at(model.adx?.adx)); os("CCI", at(model.cci)); os("%R", at(model.willr)); os("MFI", at(model.mfi)); os("ROC", at(model.roc)); os("SRSI", at(model.srsi?.k)); os("CMF", at(model.cmf)); os("OBV", at(model.obv));
+      indLine = items.join("   ");
+    }
+    const HEAD_ROW = 16, HEAD_PAD = 5, LEGEND_W = Math.max(80, plotW - 16);
+    const head1 = wrapLegend(priceLine, LEGEND_W, textW, 2);
+    const head2 = indLine ? wrapLegend(indLine, LEGEND_W, textW, 2) : { rows: [] as string[], overflow: false };
+    const headRows = head1.rows.length + head2.rows.length;
+    const headH = headRows ? HEAD_PAD * 2 + headRows * HEAD_ROW : 0;
+    canvas.title = head1.overflow || head2.overflow ? [priceLine, indLine].filter(Boolean).join("\n") : "";
+
     // needs older data?
     if (lo < 40 && !reachedStart && !loadingOlder) onNeedOlder();
 
     // main pane scale
-    const mainTop = 8, mainBot = MAIN_H - 4;
+    const mainTop = headH + 8, mainBot = MAIN_H - 4;
     let rng: { min: number; max: number } | null;
     if (model.cmp) {
       const vals: number[] = [];
@@ -581,15 +613,13 @@ export function ChartCanvas(p: Props) {
       top += SUB_H;
     }
 
-    // crosshair + legend
-    const m = mouse.current;
-    let li = n - 1;
+    // crosshair (the candle under the pointer was settled in the header layout above)
+    const m = hov;
     if (m && m.x >= 0 && m.x <= plotW && m.y >= 0 && m.y <= height - TIME_H) {
-      const i = Math.max(0, Math.min(n - 1, Math.round(idxAt(m.x)))); li = i;
-      const x = Math.round(xOf(i)) + 0.5;
+      const x = Math.round(xOf(li)) + 0.5;
       g.strokeStyle = col.mute; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, height - TIME_H); g.moveTo(0, m.y + 0.5); g.lineTo(plotW, m.y + 0.5); g.stroke(); g.setLineDash([]);
       if (m.y < MAIN_H) tag(g, plotW, m.y, model.cmp ? sc.p(m.y).toFixed(2) + "%" : fmtPrice(sc.p(m.y)), col.a, "#000", false, true);
-      g.fillStyle = col.a; const lab = fmtFull(S[i].time), tw = g.measureText(lab).width + 12; g.fillRect(Math.max(0, Math.min(plotW - tw, x - tw / 2)), height - TIME_H + 1, tw, TIME_H - 2); g.fillStyle = "#000"; g.textAlign = "center"; g.fillText(lab, Math.max(tw / 2, Math.min(plotW - tw / 2, x)), height - TIME_H / 2);
+      g.fillStyle = col.a; const lab = fmtFull(S[li].time), tw = g.measureText(lab).width + 12; g.fillRect(Math.max(0, Math.min(plotW - tw, x - tw / 2)), height - TIME_H + 1, tw, TIME_H - 2); g.fillStyle = "#000"; g.textAlign = "center"; g.fillText(lab, Math.max(tw / 2, Math.min(plotW - tw / 2, x)), height - TIME_H / 2);
     }
     if (!m && ext.current !== null) { const xi = Math.round(xOf(timeToIndex(times, ext.current, step))) + 0.5; if (xi >= 0 && xi <= plotW) { g.strokeStyle = col.mute; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xi, 0); g.lineTo(xi, height - TIME_H); g.stroke(); g.setLineDash([]); } }
     if (replayT !== null && candles.length) {
@@ -600,28 +630,20 @@ export function ChartCanvas(p: Props) {
       const label = `REPLAY ${stamp}${vpData ? ` · ${closed.length} VP setups closed · ${hits} hit T1` : ""}`;
       g.font = "10px monospace"; g.textAlign = "center";
       const bwid = g.measureText(label).width + 16;
-      g.fillStyle = col.a; g.fillRect(plotW - bwid - 6, 6, bwid, 16);
-      g.fillStyle = "#000"; g.fillText(label, plotW - 6 - bwid / 2, 17);
+      g.fillStyle = col.a; g.fillRect(plotW - bwid - 6, headH + 6, bwid, 16);
+      g.fillStyle = "#000"; g.fillText(label, plotW - 6 - bwid / 2, headH + 17);
       g.textAlign = "left";
     }
-    const k = S[li];
-    if (k) {
-      const chg = k.open ? ((k.close / k.open - 1) * 100) : 0;
-      g.textAlign = "left"; g.fillStyle = col.text;
-      const txt = model.cmp ? `${symbol} vs ${[p.compareSymbol, ...model.extra.map((e) => e.symbol)].filter(Boolean).join(", ")}  (% from first shared candle)` : `${symbol} ${interval}  O ${fmtPrice(k.open)}  H ${fmtPrice(k.high)}  L ${fmtPrice(k.low)}  C ${fmtPrice(k.close)}  ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%  Vol ${fmtVol(k.volume)}${chartType === "renko" ? "  (Renko brick = ATR14)" : ""}${chartType === "linebreak" ? "  (3-line break)" : ""}${chartType === "heikin" ? "  (Heikin-Ashi)" : ""}`;
-      g.fillStyle = col.bg + "cc"; g.fillRect(4, 22, g.measureText(txt).width + 10, 16); g.fillStyle = chg >= 0 ? col.up : col.down; g.fillText(txt, 8, 30);
-      if (!model.cmp) {
-        const at = (a: ArrayLike<number> | null | undefined) => (a && Number.isFinite(a[li]) ? a[li] : null);
-        const items: string[] = [];
-        const pr = (lab: string, v: number | null) => { if (v !== null) items.push(`${lab} ${fmtPrice(v)}`); };
-        const os = (lab: string, v: number | null) => { if (v !== null) items.push(`${lab} ${Math.abs(v) >= 1000 ? fmtVol(v) : v.toFixed(2)}`); };
-        pr(`EMA${prm.emaA}`, at(model.e20)); pr(`EMA${prm.emaB}`, at(model.e50)); pr(`SMA${prm.sma}`, at(model.s200)); pr("BB up", at(model.bbU)); pr("BB lo", at(model.bbL)); pr("VWAP", at(model.vw)); pr("HMA", at(model.hm)); pr(`${mtf} EMA20`, at(model.mt));
-        pr("ST", at(model.st?.line)); pr("SAR", at(model.ps?.sar));
-        os("RSI", at(model.rsi)); os("MACD", at(model.macd?.line)); os("Sig", at(model.macd?.signal)); os("ATR", at(model.atr)); os("StK", at(model.stoch?.k)); os("ADX", at(model.adx?.adx)); os("CCI", at(model.cci)); os("%R", at(model.willr)); os("MFI", at(model.mfi)); os("ROC", at(model.roc)); os("SRSI", at(model.srsi?.k)); os("CMF", at(model.cmf)); os("OBV", at(model.obv));
-        if (items.length) {
-          let line = items.join("   "); while (line.length > 8 && g.measureText(line).width > plotW - 16) line = line.slice(0, line.lastIndexOf("   ")) || line.slice(0, 8);
-          g.fillStyle = col.bg + "cc"; g.fillRect(4, 40, g.measureText(line).width + 10, 15); g.fillStyle = col.mute; g.fillText(line, 8, 48);
-        }
+    if (k && headRows) {
+      g.font = "11px ui-monospace, Menlo, Consolas, monospace"; g.textAlign = "left";
+      let y = HEAD_PAD + HEAD_ROW / 2;
+      for (let i = 0; i < headRows; i++) {
+        const first = i < head1.rows.length;
+        const row = first ? head1.rows[i] : head2.rows[i - head1.rows.length];
+        g.fillStyle = col.bg + "cc"; g.fillRect(4, y - HEAD_ROW / 2, Math.min(plotW - 6, textW(row) + 8), HEAD_ROW - 1);
+        g.fillStyle = first ? (chg >= 0 ? col.up : col.down) : col.mute;
+        g.fillText(row, 8, y);
+        y += HEAD_ROW;
       }
     }
   };
@@ -871,4 +893,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-}
+                                                                                                                                                                                                          }
