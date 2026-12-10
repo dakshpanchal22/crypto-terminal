@@ -80,9 +80,10 @@ export function SpotVenuesView() {
                 ? <span className="up">Cross-venue gap {cmp.gapBps.toFixed(2)} bps before fees.</span>
                 : <span className="dim">No cross-venue gap.</span>}
               {cmp.tightestBps !== null && <span className="dim"> Tightest single-venue spread {cmp.tightestBps.toFixed(2)} bps.</span>}
+              {cmp.median !== null && <span className="dim"> Median mid {px(cmp.median)}.</span>}
             </div>
             <table>
-              <thead><tr><th>venue</th><th>quote</th><th>last</th><th>bid</th><th>ask</th><th>spread</th><th>24h volume</th><th>age</th></tr></thead>
+              <thead><tr><th>venue</th><th>quote</th><th>last</th><th>bid</th><th>ask</th><th>spread</th><th>vs median</th><th>24h volume</th><th>age</th></tr></thead>
               <tbody>
                 {cmp.rows.map((r) => (
                   <tr key={r.venue}>
@@ -92,6 +93,9 @@ export function SpotVenuesView() {
                     <td className={cmp.bestBid?.venue === r.venue ? "up" : ""}>{px(r.bid)}</td>
                     <td className={cmp.bestAsk?.venue === r.venue ? "up" : ""}>{px(r.ask)}</td>
                     <td className="dim">{r.spreadBps === null ? "-" : `${r.spreadBps.toFixed(2)} bps`}</td>
+                    <td className={r.devBps === null ? "dim" : Math.abs(r.devBps) > 50 ? "warn" : r.devBps >= 0 ? "up" : "down"}>
+                      {r.devBps === null ? "-" : `${r.devBps >= 0 ? "+" : ""}${r.devBps.toFixed(1)} bps`}
+                    </td>
                     <td>{usd(r.volumeUsd)}</td>
                     <td className="dim">{age(r.ageMs)}</td>
                   </tr>
