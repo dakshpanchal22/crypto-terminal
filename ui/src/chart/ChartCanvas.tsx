@@ -2,6 +2,7 @@
 // Pan (drag), zoom (wheel, +/-), crosshair, log/linear, candles / hollow / Heikin-Ashi / Renko / bars / line / area,
 // overlays, volume, volume profile, RSI and MACD panes, drawing tools, and older history loaded on scroll-back.
 
+import { fmtDateTime } from "../format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candle, Trade } from "../types";
 import { bollinger, ema, macd, rsi, sma } from "../indicators";
@@ -595,7 +596,7 @@ export function ChartCanvas(p: Props) {
       const last = candles[candles.length - 1];
       const closed = vpData ? vpData.trades.filter((t) => t.outcome !== "open") : [];
       const hits = closed.filter((t) => t.outcome === "t1").length;
-      const stamp = new Date(last.time * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const stamp = fmtDateTime(last.time * 1000);
       const label = `REPLAY ${stamp}${vpData ? ` · ${closed.length} VP setups closed · ${hits} hit T1` : ""}`;
       g.font = "10px monospace"; g.textAlign = "center";
       const bwid = g.measureText(label).width + 16;
@@ -833,7 +834,7 @@ export function ChartCanvas(p: Props) {
       {ind.events && (
         <div className="small dim chartnote">
           Pinned to the bars: {evs.length === 0 ? "no funding times or headlines for this pair inside the loaded history yet." : `${evs.length} event${evs.length === 1 ? "" : "s"} from real timestamps.`}{" "}
-          {evs.slice(-4).reverse().map((e) => `${new Date(e.time * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} ${EVENT_CODE[e.kind]} ${e.label}`).join(" | ")}
+          {evs.slice(-4).reverse().map((e) => `${fmtDateTime(e.time * 1000)} ${EVENT_CODE[e.kind]} ${e.label}`).join(" | ")}
           {" "}F is an 8-hour funding settlement (00:00, 08:00, 16:00 UTC, no rate shown), A is an exchange announcement and N is a headline for this coin. A marker sits on the bar that contains the event time, not on the exact second.
         </div>
       )}
@@ -869,4 +870,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                        }
+                                                                                                                                                 }
