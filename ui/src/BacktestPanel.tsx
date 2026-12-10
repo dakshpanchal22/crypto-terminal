@@ -101,10 +101,13 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   // What the field holds, and what the next press would actually use. They differ in whole-book mode, where the
   // press re-reads the book rather than reusing the frozen size, so the preview must show the press's size and not
   // the last run's: a refusal about the next press sitting above a result it did not refuse reads as a lie.
-  const fieldSize = frozen ?? tracking ?? Number(size);
+  // An empty field is empty, not zero. Number("") is 0, and a field labelled "order size" showing 0 reads as an
+  // order of zero BTC rather than as nothing entered, which is the same fake-zero the disabled state had.
+  const typedSize = size.trim() === "" ? null : Number(size);
+  const fieldSize = frozen ?? tracking ?? typedSize;
   const pressPreview = wholeBookMode ? held ?? lastHeld.current ?? fieldSize : fieldSize;
   const sizeShown = sizeFieldText(frozen, tracking, size);
-  const wantWalk = slipOverride === null && sizeMode === "book" && Number.isFinite(pressPreview) && pressPreview > 0;
+  const wantWalk = slipOverride === null && sizeMode === "book" && pressPreview !== null && Number.isFinite(pressPreview) && pressPreview > 0;
   const preview = wantWalk ? walkBook(depth, "buy", pressPreview) : null;
   // One click that sizes the order to everything resting on the side a buy would hit: the market's size, not ours.
   const wholeBook = held;
@@ -117,16 +120,18 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
     // In whole-book mode the size is read off the book at the moment of the press, not from the render before it,
     // so the press prices what is actually resting there rather than a snapshot the stream has already moved past.
     const pressSize = wholeBookMode ? wholeBookSize(depth, "buy") ?? pressPreview : fieldSize;
+    if (pressSize === null) { setRefusal(null); }
     // Refuse before anything is fetched: a size the held book cannot fill has no number, and printing one anyway
     // is the failure this field exists to prevent.
-    const walk = wantWalk ? walkBook(depth, "buy", pressSize) : null;
+    const walk = wantWalk && pressSize !== null ? walkBook(depth, "buy", pressSize) : null;
     if (walk && !walk.ok) {
       setRefusal(walk.reason);
       setStatus(null);
       return;
     }
     setRefusal(null);
-    setFrozen(pressSize);
+    // Freeze the size only when a walk actually used one: with no size the field stays as the visitor left it.
+    setFrozen(walk && walk.ok ? pressSize : null);
     busyRef.current = true;
     const started = Date.now();
     console.debug(`[backtest] run start ${symbol} ${interval} fee=${feeBps} slip=${slipOverride ?? "auto"} split=${splitPct}%`);
@@ -155,7 +160,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
         const model = slippageFromSpread(spreads.readings, 5, spreads.failed);
         setSlip(model);
         // A walk wins over the spread when there is one; the spread is the stated fallback, never a silent one.
-        const used = walk && walk.ok
+        const used = walk && walk.ok && pressSize !== null
           ? { bps: walk.walk.bps, line: walkProvenance(walk.walk, venueName, depthAt.current) }
           : null;
         setWalkUsed(used);
@@ -511,4 +516,4 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       )}
     </div>
   );
-                                   }
+}
