@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Fresh } from "./Fresh";
 import { cleanPair, isPair, parseTickers, type Quote } from "./chartTools";
 import { loadLists, saveLists, type Watchlists } from "./workspace";
+import { dirClass } from "./format";
 
 const REST = "https://data-api.binance.vision";
 const fmtPrice = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: n >= 100 ? 2 : n >= 1 ? 4 : 8 });
@@ -67,7 +68,7 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
             <tr key={s} className={s === selected ? "sel" : ""} onClick={() => onSelect(s)}>
               <td>{s.endsWith("USDT") ? s.slice(0, -4) : s}<span className="dim">{s.endsWith("USDT") ? "/USDT" : ""}</span></td>
               <td className="r">{q ? fmtPrice(q.last) : "..."}</td>
-              <td className={"r " + ((q?.changePct ?? 0) >= 0 ? "up" : "down")}>{q ? `${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}%` : ""}</td>
+              <td className={"r " + dirClass(q?.changePct)}>{q ? `${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}%` : "n/a"}</td>
               <td className="r"><button className="x" aria-label={"Remove " + s} onClick={(e) => { e.stopPropagation(); update({ ...lists, [active]: syms.filter((x) => x !== s) }); }}>x</button></td>
             </tr>
           );
