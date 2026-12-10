@@ -89,6 +89,35 @@ button.active { background: #f5a623; color: #000; }
 .fit-table { table-layout: fixed; width: 100%; }
 .fit-table th, .fit-table td { white-space: normal; overflow-wrap: anywhere; }
 .fit-table th:first-child, .fit-table td:first-child { width: 30%; }
+
+/* Funding & open interest: a rate or a volume broken across two lines is a wrong number, not a tight layout.
+   "-0.0" over "030%" reads as two values, and so does "36,8" over "78 BTC". Numeric cells never wrap here.
+   Five unwrapping columns need about 360px, which the rail does not have (291px at 1440, about 220px of content at
+   1200), so the layout follows the panel's own width and not the window's: below 380px a row becomes two lines,
+   venue and rate first, then ann, next and open interest with their labels. Nothing is dropped and nothing scrolls
+   sideways. A container query is the only thing that measures the panel itself; a media query would be right at one
+   width and wrong at the next. */
+.panel.deriv { container-type: inline-size; }
+.funding-table th, .funding-table td { white-space: nowrap; }
+.funding-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.oi-ccy { display: block; }
+@container (max-width: 380px) {
+  .funding-table thead { display: none; }
+  .funding-table tbody { display: block; }
+  .funding-table tr { display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "venue rate rate" "ann next oi"; column-gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+  .funding-table td { display: block; padding: 0; border: 0; text-align: left; }
+  .funding-table td[colspan] { grid-area: 1 / 1 / 2 / -1; white-space: normal; }
+  .funding-table td:nth-child(1) { grid-area: venue; }
+  .funding-table td:nth-child(2) { grid-area: rate; text-align: right; }
+  .funding-table td:nth-child(3) { grid-area: ann; }
+  .funding-table td:nth-child(4) { grid-area: next; }
+  .funding-table td:nth-child(5) { grid-area: oi; text-align: right; }
+  .funding-table td:nth-child(3), .funding-table td:nth-child(4), .funding-table td:nth-child(5) { font-size: 11px; color: var(--dim); }
+  .funding-table td:nth-child(3)::before { content: "ann "; }
+  .funding-table td:nth-child(4)::before { content: "next "; }
+  .funding-table td:nth-child(5)::before { content: "OI "; }
+  .funding-table td:nth-child(5) .oi-ccy { display: inline; }
+}
 .deriv p { margin: 4px 0; }
 
 /* Alerts panel */
