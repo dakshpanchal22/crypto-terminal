@@ -189,17 +189,20 @@ footer { background: #000; border-top: 1px solid var(--line-2); color: var(--dim
 .mainnav a.active { color: #000; background: var(--amber); font-weight: 800; }
 .mainnav .fk { opacity: .6; }
 .mainnav { flex-wrap: wrap; }
-/* Twelve tabs plus the theme button fit on one line by tightening the padding. The "research only" note in the
-   nav is hidden at that width because the footer already carries the same warning word for word, so nothing is
-   lost; below the 1360 layout breakpoint the nav collapses to one tab plus a control instead of squeezing labels
-   to nothing. The padding is 6px rather than 7px because at exactly 1360 the header had 4px too much width and
-   the page scrolled sideways; the extra 26px across thirteen tabs removes that band without moving the break. */
+/* Above 1366 the nav tightens its padding and hides the "research only" note, because the footer already carries
+   the same warning word for word. It does NOT stop wrapping. The row was pinned to one line for two rounds, and
+   each time a control added later (the Where to go button, then a longer status) pushed the last item off the edge
+   in a band around 1366-1460 where most laptops sit. A breakpoint keyed to a measured width is defeated by the next
+   content change; a row that is allowed to wrap has no width at which it can overflow, and no number to re-measure
+   when a label grows. The status keeps its own line when it needs one. */
 @media (min-width: 1366px) {
-  .mainnav { flex-wrap: nowrap; gap: 2px; }
-  .mainnav a { padding: 5px 6px; letter-spacing: .3px; font-size: 10px; white-space: nowrap; }
+  .mainnav { gap: 2px; }
+  .mainnav a { padding: 5px 6px; letter-spacing: .3px; font-size: 10px; }
   .mainnav .navnote { display: none; }
-  .mainnav .themebtn, .mainnav .navstatus { white-space: nowrap; }
 }
+/* The status is the widest thing in the row and the last to be read, so it may fall to its own line and never
+   ellipsizes: "live: Bin" would be worse than a second line. */
+.mainnav .navstatus { margin-left: auto; white-space: normal; text-align: right; }
 .navnote { margin-left: 14px; }
 .navstatus { margin-left: auto; }
 .page { padding: 8px; display: grid; gap: 8px; }
