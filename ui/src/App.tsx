@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { watchScrollHints } from "./scrollHint";
+import { Tour } from "./Tour";
 import { LiquidationsPanel } from "./LiquidationsPanel";
 import { SpotPanel } from "./SpotPanel";
 import { RiskPanel } from "./RiskPanel";
@@ -155,8 +156,19 @@ export default function App() {
   const [statusEl, setStatusEl] = useState<HTMLElement | null>(null);
   useEffect(() => setStatusEl(document.getElementById("nav-status")), []);
   const statusNode = <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? (HOSTED ? "live: Binance spot stream" : "engine connected") : HOSTED ? "connecting to Binance spot..." : "engine offline: start it with cargo run"}</span>;
+  // Six jumps into things that already work, checked one by one. The Assistant tab is deliberately absent: it is
+  // parked, and pointing a stranger at a parked feature is worse than leaving it out.
+  const tour = [
+    { label: "Backtester", hint: "run a rule over past candles", go: () => setTab("backtest") },
+    { label: "Multi-chart layouts", hint: "two to six charts side by side", go: () => { setLayout(4); setTab("chart"); } },
+    { label: "News and the AI brief", hint: "headlines and a written read of them", go: () => { setTab("chart"); setPanels({ ...panels, news: true }); } },
+    { label: "Alerts", hint: "fire once per price or funding crossing", go: () => { setTab("chart"); setPanels({ ...panels, alerts: true }); } },
+    { label: "Funding and open interest", hint: "per venue, for this pair", go: () => { setTab("chart"); setPanels({ ...panels, derivatives: true }); } },
+    { label: "Order Flow footprint", hint: "buy x sell per price band, full screen", go: () => { window.location.hash = "#/orderflow"; } },
+  ];
   return (
     <div className="app">
+      <Tour entries={tour} />
       {statusEl && createPortal(statusNode, statusEl)}
       <div className={"grid" + (layout !== 1 ? " wide" : "")}>
         <div className="col-left">
@@ -211,4 +223,4 @@ export default function App() {
       <footer className="dim small">Krypto Shesha, co-powered by Shesha Fintech and AI. Research tool. Public market data only. No real orders, ever. Paper trading uses fake money.</footer>
     </div>
   );
-        }
+}
