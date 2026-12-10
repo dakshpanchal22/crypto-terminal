@@ -321,3 +321,19 @@ export function publicationOrder(c: StoryCluster): TimelineEntry[] {
     .sort((a, b) => a.published - b.published)
     .map((i) => ({ source: i.source, title: i.title, link: i.link, published: i.published, lead: i.id === c.lead.id }));
 }
+
+export interface MarketMove { sym: string; last: number; changePct: number }
+
+/** The two reference coins for the news header. A symbol the exchange did not answer is left out rather than
+ *  printed as zero: a missing quote is not a flat market. */
+export function marketMoves(quotes: Record<string, { last: number; changePct: number }>): MarketMove[] {
+  const want: [string, string][] = [["BTC", "BTCUSDT"], ["ETH", "ETHUSDT"]];
+  const out: MarketMove[] = [];
+  for (const [sym, pair] of want) {
+    const q = quotes[pair];
+    if (!q) continue;
+    if (!Number.isFinite(q.last) || !Number.isFinite(q.changePct)) continue;
+    out.push({ sym, last: q.last, changePct: q.changePct });
+  }
+  return out;
+}
