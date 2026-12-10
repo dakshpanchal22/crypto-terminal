@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressManifest, addressMapFromWire, addressShardKey, searchAddressMap, searchAddressShard, shardAddressMap, addressKey, type WireRegistry, type WireAsset } from "./registry";
+import { addressManifest, addressMapFromWire, addressShardKey, searchAddressMap, searchAddressShard, shardAddressMap, addressKey, shortAddressQuery, MIN_ADDRESS_QUERY, type WireRegistry, type WireAsset } from "./registry";
 
 const WBTC = "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599";
 const SOL = "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh";
@@ -37,12 +37,18 @@ describe("the address map", () => {
     expect(JSON.stringify(map)).not.toContain("Wrapped Bitcoin");
   });
 
-  it("finds an exact address pasted with its 0x prefix", () => {
-    expect(searchAddressMap(map, WBTC, 8)).toEqual([1]);
+  it("finds an exact address pasted with its 0x prefix, with the chain that address is on", () => {
+    expect(searchAddressMap(map, WBTC, 8)).toEqual([{ row: 1, network: "ethereum" }]);
   });
 
   it("finds a long prefix of an address", () => {
-    expect(searchAddressMap(map, "0x2260fac5", 8)).toEqual([1]);
+    expect(searchAddressMap(map, "0x2260fac5", 8)).toEqual([{ row: 1, network: "ethereum" }]);
+  });
+
+  it("reports the chain of the address that was pasted, not the asset's first chain", () => {
+    // Wrapped Bitcoin's first platform is Ethereum. Pasting its Solana mint used to answer "on Ethereum", which is
+    // the one question the visitor did not ask.
+    expect(searchAddressMap(map, SOL, 8)).toEqual([{ row: 1, network: "solana" }]);
   });
 
   it("returns nothing for a fragment too short to be an identity", () => {
@@ -73,8 +79,40 @@ describe("the address shards", () => {
     expect(addressShardKey("3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh")).toBe("3");
   });
 
-  it("finds the address inside its own shard", () => {
+  it("finds the address inside its own shard, with its chain", () => {
     const two = shards.find((s) => s.key === "2")!;
-    expect(searchAddressShard(two, "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599")).toEqual([1]);
+    expect(searchAddressShard(two, "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599")).toEqual([{ row: 1, network: "ethereum" }]);
+    const three = shards.find((s) => s.key === "3")!;
+    expect(searchAddressShard(three, SOL)).toEqual([{ row: 1, network: "solana" }]);
+  });
+
+  it("carries one chain index per address and a table of the chains the shard mentions", () => {
+    for (const s of shards) {
+      expect(s.n).toHaveLength(s.a.length);
+      for (const i of s.n) { expect(i).toBeGreaterThanOrEqual(0); expect(i).toBeLessThan(s.nets.length); }
+    }
+    expect(shards.find((s) => s.key === "2")!.nets).toEqual(["ethereum"]);
+  });
+});
+
+describe("hex too short to be an address", () => {
+  it("is named as too short rather than reported as no match", () => {
+    expect(shortAddressQuery("0x2260fa")).toBe(true);
+    expect(shortAddressQuery("0x2")).toBe(true);
+    expect(shortAddressQuery("abcdef1")).toBe(true);
+  });
+
+  it("is not the sentence for a query the index can answer", () => {
+    expect(shortAddressQuery("0x2260fac5")).toBe(false);
+    expect(shortAddressQuery(WBTC)).toBe(false);
+    expect(shortAddressQuery("bitcoin")).toBe(false);
+    expect(shortAddressQuery("0x")).toBe(false);
+  });
+
+  it("uses the same threshold the lookup itself refuses below", () => {
+    const map = addressMapFromWire(wire);
+    expect(searchAddressMap(map, "0x2260fa", 8)).toEqual([]);
+    expect(shortAddressQuery("0x2260fa")).toBe(true);
+    expect(MIN_ADDRESS_QUERY).toBe(8);
   });
 });
