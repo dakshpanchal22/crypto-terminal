@@ -56,6 +56,18 @@ export function depthFor(depth: Depth | null, side: Side): number {
 }
 
 /**
+ * The size to offer when someone asks for the whole book: everything resting on one side, truncated rather than
+ * rounded, so a size built from it can never come out larger than the book and trip the refusal by arithmetic.
+ * Null when that side holds nothing usable.
+ */
+export function wholeBookSize(depth: Depth | null, side: Side): number | null {
+  const total = depthFor(depth, side);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  const cut = Math.floor(total * 1e4) / 1e4;
+  return cut > 0 ? cut : null;
+}
+
+/**
  * Walk the book for `size` and return the cost of that fill against the mid, or a refusal that names what the
  * book actually held. Levels are taken in price order as the venue sent them; no interpolation, no curve.
  */
