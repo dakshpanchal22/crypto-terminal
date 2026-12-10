@@ -7,6 +7,9 @@
 
 export type QuoteCcy = "USDT" | "USD";
 
+/** How far from the median mid a venue may sit and still count towards the cross-venue gap. */
+export const OFF_MARKET_BPS = 50;
+
 export interface SpotQuote {
   venue: string;
   symbol: string;
@@ -133,13 +136,8 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
   const inCcy = rows.filter((r) => r.quoteCcy === ccy && !r.error);
   const excluded = rows.filter((r) => r.quoteCcy !== ccy).map((r) => `${r.venue} (quotes ${r.quoteCcy})`);
 
-  let bestBid: { venue: string; price: number } | null = null;
-  let bestAsk: { venue: string; price: number } | null = null;
-  for (const r of inCcy) {
-    if (r.bid !== null && (!bestBid || r.bid > bestBid.price)) bestBid = { venue: r.venue, price: r.bid };
-    if (r.ask !== null && (!bestAsk || r.ask < bestAsk.price)) bestAsk = { venue: r.venue, price: r.ask };
-  }
-  const gapBps = bestBid && bestAsk && bestAsk.price > 0 ? ((bestBid.price - bestAsk.price) / bestAsk.price) * 10_000 : null;
+  // The gap is computed from venues that agree with the median. Letting a venue quoting something else set the
+  // best bid turns a bad feed into a headline "gap" that reads like an opportunity.
   // Median mid, and how far each venue sits from it. This is what makes a venue quoting off-market visible as a
   // number instead of a plausible-looking row: a real dislocation and a bad feed look alike, so it is named as a
   // check, not as an opportunity.
@@ -148,6 +146,15 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
   for (const r of rows) {
     r.devBps = median !== null && r.mid !== null && r.quoteCcy === ccy && !r.error ? ((r.mid - median) / median) * 10_000 : null;
   }
+  const gapVenues = inCcy.filter((r) => r.devBps === null || Math.abs(r.devBps) <= OFF_MARKET_BPS);
+  const gapExcluded = inCcy.filter((r) => r.devBps !== null && Math.abs(r.devBps) > OFF_MARKET_BPS);
+  let bestBid: { venue: string; price: number } | null = null;
+  let bestAsk: { venue: string; price: number } | null = null;
+  for (const r of gapVenues) {
+    if (r.bid !== null && (!bestBid || r.bid > bestBid.price)) bestBid = { venue: r.venue, price: r.bid };
+    if (r.ask !== null && (!bestAsk || r.ask < bestAsk.price)) bestAsk = { venue: r.venue, price: r.ask };
+  }
+  const gapBps = bestBid && bestAsk && bestAsk.price > 0 ? ((bestBid.price - bestAsk.price) / bestAsk.price) * 10_000 : null;
   const spreads = inCcy.map((r) => r.spreadBps).filter((x): x is number => x !== null);
   const tightestBps = spreads.length ? Math.min(...spreads) : null;
 
@@ -156,7 +163,12 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
   if (excluded.length) notes.push(`Left out of the gap because they quote another currency: ${excluded.join(", ")}.`);
   const stale = rows.filter((r) => !r.error && r.ageMs > 60_000);
   if (stale.length) notes.push(`Not refreshed in the last minute: ${stale.map((r) => r.venue).join(", ")}.`);
-  const offMarket = rows.filter((r) => r.devBps !== null && Math.abs(r.devBps) > 50);
+  if (gapExcluded.length) {
+    notes.push(
+      `Left out of the gap for sitting far from the median: ${gapExcluded.map((r) => `${r.venue} (${r.devBps! > 0 ? "+" : ""}${r.devBps!.toFixed(0)} bps)`).join(", ")}. The gap is only meaningful between venues that agree on the price.`,
+    );
+  }
+  const offMarket = rows.filter((r) => r.devBps !== null && Math.abs(r.devBps) > OFF_MARKET_BPS);
   if (offMarket.length) {
     notes.push(
       `Far from the median mid: ${offMarket.map((r) => `${r.venue} (${r.devBps! > 0 ? "+" : ""}${r.devBps!.toFixed(0)} bps)`).join(", ")}. That is either a real dislocation or a venue quoting something other than this pair; the panel cannot tell which, so treat it as a check, not a trade.`,
