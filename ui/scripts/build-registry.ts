@@ -3,7 +3,7 @@
 // Never fabricates data: when a provider fails the failure is recorded in the snapshot.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { buildWire, CgCoin, PaprikaCoin } from "../src/registryBuild";
-import type { SourceStatus } from "../src/registry";
+import { indexFromWire, type SourceStatus } from "../src/registry";
 
 async function get(url: string): Promise<{ data: unknown; ms: number }> {
   const t0 = Date.now();
@@ -38,6 +38,12 @@ async function main() {
   const wire = buildWire(cg, paprika, sources, now);
   mkdirSync("public/data", { recursive: true });
   writeFileSync("public/data/registry.json", JSON.stringify(wire));
+  // One snapshot, two payloads: the full registry (with every contract address) for the pages that render one, and
+  // the search index the header box matches on. Same generatedAt in both, so the deploy smoke check can prove they
+  // came from the same build rather than letting two files drift into disagreeing.
+  const index = indexFromWire(wire);
+  writeFileSync("public/data/registry-index.json", JSON.stringify(index));
+  console.log(`registry index: ${index.assets.length} assets, snapshot ${index.generatedAt}`);
   console.log(`registry: ${wire.assets.length} assets, sources:`, JSON.stringify(sources));
   if (wire.assets.length === 0) console.warn("registry is EMPTY: the app will show 'snapshot has no assets'.");
 }
