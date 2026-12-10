@@ -56,6 +56,8 @@ export interface SlippageModel {
   bps: number;
   /** True when bps came from a live spread; false when it is the stated fallback. */
   measured: boolean;
+  /** True when the spread it came from is so tight that it only describes the top of the book. */
+  implausiblyTight: boolean;
   /** Venues that gave a two-sided quote, tightest first. */
   readings: SpreadReading[];
   /** Venues that did not answer, with the reason. */
@@ -71,28 +73,43 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * narrowest honest reading of "slippage" and it is reported with the venue it came from, so nobody has to guess
  * where the number was born.
  */
+/** Below this, the spread only describes one tick at the top of the book, not what a real order pays. */
+export const TIGHT_SPREAD_BPS = 0.1;
+
 export function slippageFromSpread(readings: SpreadReading[], fallbackBps = 5, failed: string[] = []): SlippageModel {
-  const good = readings.filter((r) => Number.isFinite(r.spreadBps) && r.spreadBps >= 0).slice().sort((a, b) => a.spreadBps - b.spreadBps);
+  // A spread of zero is not free trading: it is a rounded or stale quote. Taking it would let one degenerate
+  // ticker set the cost of every fill to nothing, which silently flatters every result the panel prints. So the
+  // reading is dropped and the next venue with a real spread is used instead.
+  const good = readings.filter((r) => Number.isFinite(r.spreadBps) && r.spreadBps > 0).slice().sort((a, b) => a.spreadBps - b.spreadBps);
   if (!good.length) {
+    // Free execution must not be reachable by accident, so this is a stated number with a reason, never zero.
     return {
       bps: fallbackBps,
       measured: false,
+      implausiblyTight: false,
       readings: [],
       failed,
-      basis: `No venue returned a two-sided quote, so slippage is a stated ${fallbackBps} bps assumption, not a measurement.`,
+      basis:
+        `No venue returned a usable two-sided quote (a bid equal to the ask is a rounded or stale quote, not a free trade), ` +
+        `so this run charges a stated ${fallbackBps} bps rather than nothing. That is a conservative placeholder, not a measurement.`,
     };
   }
   const tightest = good[0];
   const bps = round2(tightest.spreadBps / 2);
   const others = good.slice(1).map((r) => `${r.venue} ${round2(r.spreadBps)} bps`);
+  const tight = bps < TIGHT_SPREAD_BPS;
   return {
     bps,
     measured: true,
+    implausiblyTight: tight,
     readings: good,
     failed,
     basis:
-      `Slippage is half the tightest live spread: ${round2(tightest.spreadBps)} bps on ${tightest.venue} when this test ran, so ${bps} bps per execution` +
+      `Slippage is half the tightest usable live spread: ${round2(tightest.spreadBps)} bps on ${tightest.venue} when this test ran, so ${bps} bps per execution` +
       (others.length ? ` (others: ${others.join(", ")}).` : ".") +
+      (tight
+        ? " That is under a tenth of a basis point, which is the top of the book only: it is the cost of one tick, not the cost of trading a real size, which pays more."
+        : "") +
       " That is today's spread, not the spread during the test window, and it does not model order size walking the book.",
   };
 }
