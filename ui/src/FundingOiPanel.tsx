@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { Fresh } from "./Fresh";
-import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, storedHistoryNote, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
+import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, STORED_UNAVAILABLE, storedHistoryNote, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
 import { HISTORY_API } from "./hosted";
 import { dirClass } from "./format";
 import { useOnScreen } from "./polling";
@@ -66,11 +66,14 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   const totalOi = rows.reduce((a, r) => a + (r.oiUsd ?? 0), 0);
   const missing = rows.filter((r) => r.funding === null && r.oiUsd === null && r.oiCcy === null);
   const storedVenues = stored?.venues ?? [];
+  // One sentence, not two. When the collector has saved nothing there is no error to quote, but the visitor still
+  // needs to know why the change-over-time tables are missing, so the same note covers both cases.
+  const storedNote = storedErr ? storedHistoryNote(storedErr) : storedVenues.length === 0 ? STORED_UNAVAILABLE : null;
 
   return (
     <div className="panel deriv">
       <h3>Funding &amp; open interest <span className="dim">({base} perpetuals)</span></h3>
-      <table className="deriv-table fit-table">
+      <table className="deriv-table fit-table funding-table">
         <thead>
           <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next</th><th className="r">Open interest</th></tr>
         </thead>
@@ -81,7 +84,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
               <td className={"r " + dirClass(r.funding)}>{pct(r.funding)}</td>
               <td className="r">{r.funding === null ? "-" : pct(annualizeFunding(r.funding, r.intervalHours), 1)}</td>
               <td className="r">{countdown(r.nextFunding, when ?? Date.now())}</td>
-              <td className="r">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small" style={{ display: "block" }}>{num(r.oiCcy, 0)} {base}</span>}</td>
+              <td className="r">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small oi-ccy">{num(r.oiCcy, 0)} {base}</span>}</td>
             </tr>
           ))}
           {busy && rows.length === 0 && <tr><td colSpan={5} className="dim">Loading funding and open interest...</td></tr>}
@@ -138,10 +141,8 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
               </tbody>
             </table>
           </>
-        ) : (
-          <span className="dim">The collector has no stored samples for {base} yet.</span>
-        )}
-        {storedErr && <span className="dim">{storedHistoryNote(storedErr)}</span>}
+        ) : null}
+        {storedNote && <span className="dim">{storedNote}</span>}
         <span className="dim">Sampled every 5 minutes by Krypto Shesha's collector into its own database. Open interest change is a percent move in USD terms. Funding change is the shift in the rate itself, in basis points of the rate (1bp = 0.01%), because a percent change of a rate near zero is mostly noise. A window shows "-" until that much history exists, so soon after the collector starts only the newest reading is real.</span>
         <span className="dim">A venue missing here did not answer the collector on its last run. The live table above is read from your browser instead, so the two lists can differ.</span>
       </div>
