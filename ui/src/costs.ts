@@ -69,6 +69,19 @@ export interface SlippageModel {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
+ * A spread of 0.002 bps printed as "0 bps" reads as free trading, which is the one thing this model must never
+ * look like. Below a hundredth of a basis point the number is shown with enough places to be visibly non-zero,
+ * and below a thousandth it says so instead of rounding to zero.
+ */
+export function fmtBps(n: number): string {
+  if (!Number.isFinite(n)) return "-";
+  if (n === 0) return "0";
+  if (n >= 0.01) return String(round2(n));
+  if (n >= 0.001) return n.toFixed(3);
+  return "<0.001";
+}
+
+/**
  * Half the tightest spread is what crossing the book costs once, assuming the mid is the fair price. This is the
  * narrowest honest reading of "slippage" and it is reported with the venue it came from, so nobody has to guess
  * where the number was born.
@@ -95,8 +108,10 @@ export function slippageFromSpread(readings: SpreadReading[], fallbackBps = 5, f
     };
   }
   const tightest = good[0];
-  const bps = round2(tightest.spreadBps / 2);
-  const others = good.slice(1).map((r) => `${r.venue} ${round2(r.spreadBps)} bps`);
+  // Kept unrounded: rounding a sub-hundredth spread to two places turns a real number into a zero, which is the
+  // free-execution reading this function exists to prevent.
+  const bps = tightest.spreadBps / 2;
+  const others = good.slice(1).map((r) => `${r.venue} ${fmtBps(r.spreadBps)} bps`);
   const tight = bps < TIGHT_SPREAD_BPS;
   return {
     bps,
@@ -105,7 +120,7 @@ export function slippageFromSpread(readings: SpreadReading[], fallbackBps = 5, f
     readings: good,
     failed,
     basis:
-      `Slippage is half the tightest usable live spread: ${round2(tightest.spreadBps)} bps on ${tightest.venue} when this test ran, so ${bps} bps per execution` +
+      `Slippage is half the tightest usable live spread: ${fmtBps(tightest.spreadBps)} bps on ${tightest.venue} when this test ran, so ${fmtBps(bps)} bps per execution` +
       (others.length ? ` (others: ${others.join(", ")}).` : ".") +
       (tight
         ? " That is under a tenth of a basis point, which is the top of the book only: it is the cost of one tick, not the cost of trading a real size, which pays more."
