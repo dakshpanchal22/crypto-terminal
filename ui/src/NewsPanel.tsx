@@ -184,6 +184,16 @@ export function NewsPanel({ symbol }: { symbol: string }) {
         )}
         {mktAt && <Fresh at={mktAt} every="every minute" showAge failedAt={mktFail} />}
       </div>
+      {/* A dead feed belongs next to the header, not under sixty stories: this is the line that turns "a quiet
+          news day" into "two of the twelve feeds are down", so it is printed before the first headline rather than
+          after the last one. Proportional tone: a couple of dead feeds is one quiet line, most of them down is the
+          story itself. */}
+      {down.length > 0 && failureTone(down.length, sources.length) === "loud" && (
+        <p className="small warn">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}. {sources.length - down.length} of {sources.length} sources are still answering.</p>
+      )}
+      {down.length > 0 && failureTone(down.length, sources.length) === "quiet" && (
+        <p className="small dim">{down.length} of {sources.length} sources unavailable ({down.map((s) => `${s.name}${s.error ? ` ${s.error}` : ""}`).join(", ")}). The stories below are everything the other {sources.length - down.length} carried.</p>
+      )}
       <div className="toolbar">
         <button className={onlyCoin ? "active" : ""} onClick={() => setOnlyCoin((v) => !v)}>{baseOf(symbol)} only</button>
         <button className={newOnly ? "active" : ""} onClick={() => setNewOnly((v) => !v)} disabled={!diff.since}>new since last check</button>
@@ -248,14 +258,6 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           );
         })}
       </ul>}
-      {/* Proportional: a couple of dead feeds under a panel that still filled is one quiet line a reader can
-          ignore; once most of them are down the panel is mostly empty and the failure is the story. */}
-      {down.length > 0 && failureTone(down.length, sources.length) === "loud" && (
-        <p className="small warn">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}. {sources.length - down.length} of {sources.length} sources are still answering.</p>
-      )}
-      {down.length > 0 && failureTone(down.length, sources.length) === "quiet" && (
-        <p className="small dim">{down.length} of {sources.length} sources unavailable ({down.map((s) => `${s.name}${s.error ? ` ${s.error}` : ""}`).join(", ")}). The stories below are everything the other {sources.length - down.length} carried.</p>
-      )}
       {when && <Fresh at={when} every="every minute" showAge failedAt={failAt} />}
       {when && (
         <p className="small dim">
