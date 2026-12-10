@@ -51,7 +51,9 @@ function DepthChart({ curve, digits }: { curve: DepthCurve; digits: number }) {
   const bidArea = `${x(curve.bids[0].price).toFixed(1)},${H} ${bidLine} ${x(curve.bids[curve.bids.length - 1].price).toFixed(1)},${H}`;
   const askArea = `${x(curve.asks[0].price).toFixed(1)},${H} ${askLine} ${x(curve.asks[curve.asks.length - 1].price).toFixed(1)},${H}`;
   return (
-    <svg width={W} height={H + 12} role="img" aria-label={`Cumulative depth from ${fmt(lo, digits)} to ${fmt(hi, digits)}`} className="depth-chart">
+    /* Drawn at 268x78 but sized to its column: a fixed-width svg inside a 257px content box was 15px of scrollable
+       overflow in the order book panel at 1200 and 1240, where panels are scroll containers. */
+    <svg viewBox={`0 0 ${W} ${H + 12}`} role="img" style={{ width: "100%", height: "auto" }} aria-label={`Cumulative depth from ${fmt(lo, digits)} to ${fmt(hi, digits)}`} className="depth-chart">
       <polygon points={bidArea} fill="#26a69a" opacity="0.22" />
       <polygon points={askArea} fill="#ef5350" opacity="0.22" />
       <polyline points={bidLine} fill="none" stroke="#26a69a" strokeWidth="1.3" />
