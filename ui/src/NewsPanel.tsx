@@ -20,6 +20,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const [sources, setSources] = useState<FeedSource[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [when, setWhen] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const [now, setNow] = useState<number>(Date.now());
   const [busy, setBusy] = useState(true);
   const [onlyCoin, setOnlyCoin] = useState(false);
@@ -41,7 +42,10 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           setItems(p.items);
           setSources(p.sources);
           setErr(p.error);
-          setWhen(p.fetched ?? Date.now());
+          // p.fetched is when the Worker last read the feeds. With an error and no fetched time there is no
+          // good read to show, so the attempt is recorded as failed rather than stamped as current.
+          setWhen(p.fetched ?? (p.error ? null : Date.now()));
+          setFailAt(p.error ? Date.now() : null);
           setNow(Date.now());
           setBusy(false);
           // A new story set means the brief is out of date: fetch the next one now so the button is instant.
@@ -64,6 +68,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           if (dead) return;
           setErr(String((e as Error)?.message ?? e).slice(0, 90));
           setBusy(false);
+          setFailAt(Date.now());
         });
     load();
     const t = setInterval(load, 60000);
@@ -155,7 +160,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
         })}
       </ul>
       {down.length > 0 && <p className="small dim">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}.</p>}
-      {when && <Fresh at={when} every="every minute" />}
+      {when && <Fresh at={when} every="every minute" failedAt={failAt} />}
       {when && (
         <p className="small dim">
           This is polling, not a live feed: a story
