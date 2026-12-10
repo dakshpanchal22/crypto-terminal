@@ -154,23 +154,30 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
             {Object.values(buffers).map((b) => {
               const r = readBuffer(b, now);
               const dur = r.minutes < 1 ? "under a minute" : `${Math.round(r.minutes)} min`;
-              // No rate here on purpose. A rate over twenty seconds of elapsed time is noise, and a "-/min" placeholder
-              // reads as a failed read. The rate belongs to the table above, where it is computed over the span the
-              // venue's own records cover.
+              // The seed and what this tab added never share a sentence's arithmetic. The first poll carries the
+              // venue's own capped window, which has nothing to do with how long this tab has been open, so it is
+              // named as that and the added fills get the tab's own elapsed time and their own rate.
+              const gaps = r.gaps > 0 ? `, and polling stopped ${r.gaps === 1 ? "once" : `${r.gaps} times`} so that time is missing` : "";
+              if (r.added === 0) {
+                return (
+                  <li key={b.venue}>
+                    {b.venue}: {r.seeded} fills from the venue's capped window, nothing added yet since this tab opened{gaps}.
+                  </li>
+                );
+              }
               return (
                 <li key={b.venue}>
-                  {b.venue}: {r.fills} fills, {formatUsd(r.longUsd)} long / {formatUsd(r.shortUsd)} short, in {dur} of this tab's time
-                  {r.gaps > 0 ? `, and polling stopped ${r.gaps === 1 ? "once" : `${r.gaps} times`} so that time is missing` : ""}.
+                  {b.venue}: {r.fills} fills, {r.added} of them while this tab was open over {dur}
+                  {r.perMin === null ? "" : ` (${r.perMin >= 10 ? r.perMin.toFixed(0) : r.perMin.toFixed(1)}/min observed)`}
+                  {gaps}; {formatUsd(r.longUsd)} long / {formatUsd(r.shortUsd)} short across the total.
                 </li>
               );
             })}
           </ul>
           <div className="dim">
-            The first poll seeds this with the venue's own last answer, which is capped at {samples?.[0]?.limit ?? 100} records, so the
-            count can start higher than the time this tab has been open would suggest; every poll after that adds only what
-            arrived since. That is why the fills above and the window in the table can differ: the table is the venue's window,
-            this is this tab's. It is not a market total either way: the venues publish no totals, so the only longer window is
-            one built by watching, and a closed tab starts again from zero.
+            The first poll brings the venue's own last answer, capped at {samples?.[0]?.limit ?? 100} records; everything after
+            that is what this tab watched arrive. Neither is a market total: the venues publish none, so the only longer window
+            is one built by watching, and a closed tab starts again from zero.
           </div>
         </div>
       )}
