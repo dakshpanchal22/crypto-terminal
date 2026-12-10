@@ -7,6 +7,7 @@
 
 import type { Liq } from "./liquidations";
 import { HISTORY_API } from "./hosted";
+import { VENUES as SPOT_VENUES, parseBitgetSpot, parseOkxSpot } from "./spotVenues";
 
 export interface FutVenue {
   venue: string;
@@ -18,6 +19,8 @@ export interface FutVenue {
   mark: number | null;
   /** When this venue's mark was read, ms. The basis is only printed when it matches the spot's read time. */
   markAt?: number | null;
+  /** Basis for this venue, computed from a mark and a spot read in the same call. Null when that could not be done. */
+  basisPct?: number | null;
   error: string | null;
   /** Open interest now against a few hours ago, when the venue publishes a free series for it. */
   oiShiftPct?: number | null;
@@ -177,6 +180,25 @@ async function bybit(coin: string): Promise<FutVenue> {
   return v;
 }
 
+/**
+ * The spot leg for one coin, per venue, all read in one call: a venue's own spot where this browser can reach it
+ * (OKX and Bitget), and OKX's otherwise. This is the same rule the Basis page uses and prints per row, so the two
+ * panels are quoting one definition rather than two.
+ */
+export async function fetchSpotLegs(coins: string[]): Promise<{ at: number; byCoin: Record<string, { own: Record<string, number | null>; okx: number | null }> }> {
+  const byCoin: Record<string, { own: Record<string, number | null>; okx: number | null }> = {};
+  await Promise.all(coins.map(async (c) => {
+    const okxDef = SPOT_VENUES.find((v) => v.id === "okx")!;
+    const bgDef = SPOT_VENUES.find((v) => v.id === "bitget")!;
+    const at = Date.now();
+    const [o, b] = await Promise.allSettled([getJson(okxDef.url(c)), getJson(bgDef.url(c))]);
+    const okx = o.status === "fulfilled" ? parseOkxSpot(o.value, `${c}USDT`, at).last : null;
+    const bg = b.status === "fulfilled" ? parseBitgetSpot(b.value, `${c}USDT`, at).last : null;
+    byCoin[c] = { own: { OKX: okx, Bitget: bg }, okx };
+  }));
+  return { at: Date.now(), byCoin };
+}
+
 /** Spot prices for the basis, from OKX spot (public, reachable from the browser). */
 export async function fetchSpot(coins: string[]): Promise<Record<string, number | null>> {
   const out: Record<string, number | null> = {};
@@ -206,6 +228,7 @@ async function viaWorker(coins: string[]): Promise<FutRow[] | null> {
           oi: v.oi ? num(v.oi.now) : null,
           oiUnit: v.oi ? (v.oi.unit === "coin" ? "coin" : "USD") : null,
           mark: num(v.mark),
+          basisPct: num(v.basisPct),
           error: v.error ? String(v.error).slice(0, 50) : null,
           oiShiftPct: v.oi ? num(v.oi.shiftPct) : null,
           oiShiftHours: v.oi ? Number(v.oi.hours) || 0 : 0,
@@ -224,15 +247,20 @@ async function viaWorker(coins: string[]): Promise<FutRow[] | null> {
  *  APIs are fast from here, but it has no open-interest history and no long/short account split, which the worker
  *  proxy supplies. The Futures view paints this first so the table is never blank while the proxy thinks. */
 export async function fetchFuturesDirect(coins: string[] = FUT_MAJORS): Promise<{ rows: FutRow[]; spotSource: string | null }> {
-  const spot = await fetchSpot(coins);
-  const spotAt = Date.now();
+  const legs = await fetchSpotLegs(coins);
   const rows = await Promise.all(coins.map(async (coin) => {
     const venues = await Promise.all([okx(coin), bitget(coin), binance(coin), bybit(coin)]);
     const markAt = Date.now();
-    for (const v of venues) v.markAt = markAt;
-    return { coin, spot: spot[coin] ?? null, spotSource: spot[coin] ? "OKX spot" : null, spotAt, venues };
+    const leg = legs.byCoin[coin];
+    for (const v of venues) {
+      v.markAt = markAt;
+      const own = leg?.own[v.venue] ?? null;
+      const spot = own ?? leg?.okx ?? null;
+      v.basisPct = basis(v.mark, spot);
+    }
+    return { coin, spot: leg?.okx ?? null, spotSource: leg?.okx ? "OKX spot" : null, spotAt: markAt, venues };
   }));
-  return { rows, spotSource: Object.values(spot).some((v) => v) ? "OKX spot" : null };
+  return { rows, spotSource: rows.some((r) => r.spot !== null) ? "OKX spot" : null };
 }
 
 export async function fetchFutures(coins: string[] = FUT_MAJORS): Promise<{ rows: FutRow[]; spotSource: string | null; proxied: boolean }> {
@@ -256,10 +284,12 @@ export async function fetchFutures(coins: string[] = FUT_MAJORS): Promise<{ rows
           const [fresh, freshSpot] = await Promise.all([fn(row.coin), missingMark || missingAll ? fetchSpot([row.coin]) : Promise.resolve({} as Record<string, number | null>)]);
           if (freshSpot[row.coin]) { row.spot = freshSpot[row.coin]; row.spotAt = Date.now(); row.spotSource = "OKX spot"; }
           fresh.markAt = Date.now();
+          // The refreshed mark gets a basis from the spot fetched beside it, never from the Worker's older one.
+          fresh.basisPct = basis(fresh.mark, freshSpot[row.coin] ?? row.spot);
           if (missingAll && (fresh.funding !== null || fresh.oi !== null)) {
             row.venues[i] = { ...fresh, oiShiftPct: v.oiShiftPct ?? null, longShort: v.longShort ?? null };
           } else if (fresh.mark !== null) {
-            row.venues[i] = { ...v, mark: fresh.mark, error: null };
+            row.venues[i] = { ...v, mark: fresh.mark, basisPct: fresh.basisPct, markAt: fresh.markAt, error: null };
           }
         } catch { /* stays as the proxy reported it */ }
       }));
