@@ -184,7 +184,7 @@ footer { background: #000; border-top: 1px solid var(--line-2); color: var(--dim
 .dropdown .row { display: block; padding: 6px 10px; color: var(--text); text-decoration: none; border-bottom: 1px solid var(--line); }
 .dropdown a.hit:hover { background: #1a1409; }
 .mainnav { display: flex; gap: 4px; align-items: center; padding: 6px 12px 0; border-bottom: 1px solid var(--line-2); margin-top: 8px; }
-.mainnav a { color: var(--dim); text-decoration: none; padding: 5px 14px; border: 1px solid transparent; border-bottom: none; text-transform: uppercase; letter-spacing: .8px; font-size: 11px; }
+.mainnav a { color: var(--dim); text-decoration: none; padding: 5px 14px; border: 1px solid transparent; border-bottom: none; text-transform: uppercase; letter-spacing: .8px; font-size: 11px; white-space: nowrap; }
 .mainnav a:hover { color: var(--amber-2); }
 .mainnav a.active { color: #000; background: var(--amber); font-weight: 800; }
 .mainnav .fk { opacity: .6; }
@@ -194,7 +194,7 @@ footer { background: #000; border-top: 1px solid var(--line-2); color: var(--dim
    lost; below the 1360 layout breakpoint the nav collapses to one tab plus a control instead of squeezing labels
    to nothing. The padding is 6px rather than 7px because at exactly 1360 the header had 4px too much width and
    the page scrolled sideways; the extra 26px across thirteen tabs removes that band without moving the break. */
-@media (min-width: 1100px) {
+@media (min-width: 1366px) {
   .mainnav { flex-wrap: nowrap; gap: 2px; }
   .mainnav a { padding: 5px 6px; letter-spacing: .3px; font-size: 10px; white-space: nowrap; }
   .mainnav .navnote { display: none; }
@@ -397,8 +397,13 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
    where the full nav was wider than the window and the whole page scrolled sideways. It now collapses at the same
    1360 breakpoint as the layout, so the page changes once as the window narrows instead of twice. */
 .navtoggle { display: none; }
-@media (max-width: 1359.98px) {
+@media (max-width: 1365.98px) {
   .navtoggle { display: inline-block; }
+  /* Between a laptop and a wide monitor the thirteen tabs need about 1420px on one line. Rather than squeeze the
+     labels to nothing or invent a second layout, the row wraps from here down, which is the same behaviour it
+     already had below 1100. The status text goes to its own line instead of pushing the document wider. */
+  .mainnav { flex-wrap: wrap; gap: 4px; }
+  .mainnav .navstatus { margin-left: 0; flex-basis: 100%; padding: 2px 0 4px; }
   .mainnav:not(.open) a:not(.active) { display: none; }
   .mainnav:not(.open) .navnote { display: none; }
 }
@@ -419,7 +424,13 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
    no height at all, so the chart is not pushed further down; the nav button is the way in. */
 .nav-tour { font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; background: transparent; color: var(--amber); border: 1px solid var(--line-2); padding: 4px 10px; cursor: pointer; }
 .nav-tour:hover { border-color: var(--amber); }
-@media (max-width: 760px) { .tour-line { display: none; } }
+@media (max-width: 760px) {
+  .tour-line { display: flex; gap: 6px; padding: 4px 8px; }
+  .tour-line .tour-lead { display: none; }
+  .tour-short { display: inline; }
+  .tour-list { padding: 4px 8px 8px; }
+}
+.tour-short { display: none; }
 /* The brief outline that marks a panel the tour just jumped to, so the eye lands where the jump went. */
 .jump-hit { outline: 1px solid var(--amber); outline-offset: 2px; }
 
@@ -490,4 +501,4 @@ html[data-theme="light"] .bt-verdict.cost { background: #fff8e8; }
    under. Type sizes are untouched: the panel scrolls, as it should. */
 .more-cue { display: none; position: fixed; right: 10px; bottom: 10px; z-index: 70; padding: 4px 11px;
   font-size: 11px; font-weight: 700; letter-spacing: .3px; color: #0b0f14; background: var(--amber);
-  border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .7); pointer-events: none; }
+  border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .7); pointer-events: none; opacity: .92; }
