@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { browserStore, readControlsOpen, writeControlsOpen } from "./controlsPref";
 import { CHART_TYPES, cleanPair, isPair, type ChartType } from "./chartTools";
 import { indLabel, useParams } from "./chart/params";
 import { IND_LABELS, PANELS, upsertWorkspace, type Indicators, type PanelId, type PanelState, type Workspace } from "./workspace";
@@ -20,10 +21,12 @@ export function ChartControls(p: Props) {
   const [cmpErr, setCmpErr] = useState<string | null>(null);
   const [sel, setSel] = useState("");
   const [name, setName] = useState("");
-  // At phone width this stack is eleven chart types, twenty-two indicators and a workspace row before the chart
-  // even starts. It collapses behind one control there so the chart is near the top of the page; on a wide screen
-  // the toggle is hidden and everything stays open.
-  const [open, setOpen] = useState(false);
+  // This stack is eleven chart types, twenty-two indicators and a workspace row, about 450px before the chart
+  // even starts. Below 1600px it collapses behind one control, because on a laptop that is most of the fold and on
+  // a projector it is the whole of it. Above 1600px the toggle is hidden and everything stays open. The visitor's
+  // choice is remembered in storage, so opening it to show someone something survives a reload or a section change.
+  const [open, setOpen] = useState(() => readControlsOpen(browserStore()));
+  const toggle = () => setOpen((v) => { const next = !v; writeControlsOpen(browserStore(), next); return next; });
 
   function addCompare() {
     const s = cleanPair(cmp);
@@ -34,7 +37,7 @@ export function ChartControls(p: Props) {
   }
   return (
     <div className="controls">
-      <button className="ctl-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Hide chart and panel controls" : "Chart and panel controls"}</button>
+      <button className="ctl-toggle" aria-expanded={open} onClick={toggle}>{open ? "Hide chart and panel controls" : "Chart and panel controls"}</button>
       <div className={"ctl-body" + (open ? " open" : "")}>
       <div className="toolbar">
         <span className="dim small">Type</span>
