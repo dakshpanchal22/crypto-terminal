@@ -3,7 +3,7 @@ import { Logo } from "./Logo";
 import { TABS } from "./tabs";
 import { parseRoute, assetHref } from "./router";
 import { ScreenContext } from "./polling";
-import { loadRegistry, loadIndex, loadAddressManifest, loadAddressShard, searchIndex, searchAddressShard, addressShardKey, looksLikeAddress, networkLabel, kindLabel, type Registry, type IndexAsset } from "./registry";
+import { loadRegistry, loadIndex, loadAddressManifest, loadAddressShard, searchIndex, searchAddressShard, addressShardKey, looksLikeAddress, shortAddressQuery, networkLabel, kindLabel, type Registry, type IndexAsset, type AddressHit } from "./registry";
 import { AssetsView } from "./AssetsView";
 import { AssetProfile } from "./AssetProfile";
 import { useTheme, setTheme } from "./theme";
@@ -72,7 +72,7 @@ function useSearchIndex() {
  *  shard that could hold it. A shard that fails to load is an error the box says out loud, never a "no match", and a
  *  character no address starts with is a real answer rather than a missing file. */
 function useAddressLookup(query: string, wanted: boolean) {
-  const [rows, setRows] = useState<number[] | null>(null);
+  const [rows, setRows] = useState<AddressHit[] | null>(null);
   const [pending, setPending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -98,12 +98,21 @@ function SearchBox() {
   const { rows: addrRows, pending: addrPending, err: addrErr } = useAddressLookup(q.trim(), isAddr);
   // A pasted address is looked up in its shard; its hits point at rows of the index, so the index is needed for the
   // label as well. Names and tickers never touch the address shards.
-  const hits = useMemo(() => {
+  // A name or ticker hit carries the asset's first chain; an address hit carries the chain the pasted address is on,
+  // because that is the only chain the visitor asked about. Telling someone who pasted a Solana mint that USDC is
+  // "on Ethereum" answers a question they did not ask with a fact that is not about their address.
+  const hits = useMemo<IndexAsset[]>(() => {
     const query = q.trim();
     if (!query) return [];
-    if (isAddr) return addrRows && assets ? addrRows.map((row) => assets[row]).filter((a): a is IndexAsset => !!a) : [];
+    if (isAddr) return addrRows && assets ? addrRows.map((h) => {
+      const a = assets[h.row];
+      return a ? { ...a, network: h.network || a.network } : null;
+    }).filter((a): a is IndexAsset => !!a) : [];
     return assets ? searchIndex(assets, query, 8) : [];
   }, [assets, addrRows, q, isAddr]);
+  // Hex that is shorter than the address index will answer for. Saying "no match in the registry index" here would
+  // report a search that never ran as one that found nothing.
+  const tooShort = !isAddr && shortAddressQuery(q);
   useEffect(() => { if (isAddr) start(); }, [isAddr, start]);
   useEffect(() => {
     const f = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
@@ -124,10 +133,10 @@ function SearchBox() {
         <div className="dropdown">
           {pending && <div className="dim row">{pending}</div>}
           {!pending && failed && <div className="dim row">{isAddr ? "the contract map did not load" : "the asset index did not load"}: {failed}</div>}
-          {!pending && !failed && hits.length === 0 && <div className="dim row">{isAddr ? "No contract address in the snapshot starts with that." : "No match in the registry index."}</div>}
+          {!pending && !failed && hits.length === 0 && <div className="dim row">{isAddr ? "No contract address in the snapshot starts with that." : tooShort ? "That is too short to look up as a contract address: the address index needs at least 8 characters, so nothing was looked up." : "No match in the registry index."}</div>}
           {hits.map((a) => (
             <a key={a.id} className="row hit" href={assetHref(a.id)} onClick={() => setOpen(false)}>
-              <b>{a.symbol.toUpperCase()}</b> {a.name} <span className="dim">{kindLabel(a)}{a.network ? ` on ${networkLabel(a.network)}` : ""}{a.rank ? ` #${a.rank}` : ""}</span>
+              <b>{a.symbol.toUpperCase()}</b> {a.name} <span className="dim">{kindLabel(a)}{a.network ? ` on ${networkLabel(a.network)}` : ""}</span>
             </a>
           ))}
         </div>
