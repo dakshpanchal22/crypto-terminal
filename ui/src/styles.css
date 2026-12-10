@@ -39,7 +39,10 @@ button.active { background: #f5a623; color: #000; }
    and panels scroll their own tables instead of clipping the last column. */
 @media (max-width: 1279px) {
   .grid { grid-template-columns: 240px minmax(0, 1fr) 240px; }
-  .panel { overflow-x: auto; }
+  /* Panels may scroll their own tables rather than clip the last column, but the gutter is reserved so a vertical
+     scrollbar cannot shrink the content box after layout and leave a horizontal one behind it: at 1200 and 1240 the
+     order book and the spot panel each measured 15-18px wider than their box with nothing actually overflowing. */
+  .panel { overflow-x: auto; scrollbar-gutter: stable; }
 }
 @media (max-width: 1120px) {
   .grid { grid-template-columns: minmax(0, 1fr); height: auto; }
