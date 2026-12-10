@@ -34,6 +34,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   const base = symbol.replace(/(USDT|USDC|USD)$/i, "");
   const [rows, setRows] = useState<FundingVenue[]>([]);
   const [when, setWhen] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
   const [stored, setStored] = useState<StoredDeriv | null>(null);
   const [storedErr, setStoredErr] = useState<string | null>(null);
@@ -44,7 +45,9 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
       .then((d) => { if (!dead) { setStored(d); setStoredErr(d.error); } })
       .catch((e) => { if (!dead) setStoredErr(String((e as Error)?.message ?? e).slice(0, 80)); });
     const load = () => {
-      fetchFundingOi(base).then((r) => { if (!dead) { setRows(r); setWhen(Date.now()); setBusy(false); } }).catch(() => { if (!dead) setBusy(false); });
+      fetchFundingOi(base)
+        .then((r) => { if (!dead) { setRows(r); setWhen(Date.now()); setBusy(false); setFailAt(null); } })
+        .catch(() => { if (!dead) { setBusy(false); setFailAt(Date.now()); } });
       loadStored();
     };
     load();
@@ -137,7 +140,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
       </div>
 
       <p className="small dim">Live rows are read straight from that exchange in your browser. Agg rows are CoinGecko's republished figures and can lag. Funding is per interval as the venue reports it; annualised just repeats that rate, so it is an assumption, not a forecast. The live table carries the current snapshot only; the stored tables below are the only change-over-time figures here.</p>
-      <Fresh at={when} every="every minute" />
+      <Fresh at={when} every="every minute" failedAt={failAt} />
     </div>
   );
 }
