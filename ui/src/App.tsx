@@ -158,12 +158,21 @@ export default function App() {
   const statusNode = <span className={"status " + (live.connected ? "up" : "down")}>{live.connected ? (HOSTED ? "live: Binance spot stream" : "engine connected") : HOSTED ? "connecting to Binance spot..." : "engine offline: start it with cargo run"}</span>;
   // Six jumps into things that already work, checked one by one. The Assistant tab is deliberately absent: it is
   // parked, and pointing a stranger at a parked feature is worse than leaving it out.
+  // Alerts, news and funding are already on by default, so "showing" them would be a jump that goes nowhere.
+  // These three take the reader to the panel instead, and mark it briefly so the eye lands on it.
+  const jumpTo = (re: RegExp) => {
+    const h = Array.from(document.querySelectorAll("h3")).find((el) => re.test(el.textContent || ""));
+    if (!h) return;
+    h.scrollIntoView({ block: "start", behavior: "smooth" });
+    const panel = h.closest(".panel");
+    if (panel) { panel.classList.add("jump-hit"); window.setTimeout(() => panel.classList.remove("jump-hit"), 1600); }
+  };
   const tour = [
     { label: "Backtester", hint: "run a rule over past candles", go: () => setTab("backtest") },
     { label: "Multi-chart layouts", hint: "two to six charts side by side", go: () => { setLayout(4); setTab("chart"); } },
-    { label: "News and the AI brief", hint: "headlines and a written read of them", go: () => { setTab("chart"); setPanels({ ...panels, news: true }); } },
-    { label: "Alerts", hint: "fire once per price or funding crossing", go: () => { setTab("chart"); setPanels({ ...panels, alerts: true }); } },
-    { label: "Funding and open interest", hint: "per venue, for this pair", go: () => { setTab("chart"); setPanels({ ...panels, derivatives: true }); } },
+    { label: "Alerts", hint: "fire once per price or funding crossing", go: () => { setTab("chart"); jumpTo(/alerts/i); } },
+    { label: "News and the AI brief", hint: "headlines and a written read of them", go: () => { setTab("chart"); jumpTo(/^news/i); } },
+    { label: "Funding and open interest", hint: "per venue, for this pair", go: () => { setTab("chart"); jumpTo(/funding/i); } },
     { label: "Order Flow footprint", hint: "buy x sell per price band, full screen", go: () => { window.location.hash = "#/orderflow"; } },
   ];
   return (
