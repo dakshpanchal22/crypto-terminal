@@ -13,6 +13,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
   const [win, setWin] = useState(1);
   const [majors, setMajors] = useState<{ liqs: Liq[]; errors: string[] } | null>(null);
   const [seenAt, setSeenAt] = useState(0);
+  const [failAt, setFailAt] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,12 +30,18 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
           if (cancelled) return;
           setLiqs([]);
           setErrors([String((e as Error)?.message ?? e).slice(0, 60)]);
+          setFailAt(Date.now());
         });
     load();
     const loadMajors = () =>
       fetchLiquidationsMany(MAJORS)
-        .then((r) => { if (!cancelled) { setMajors(r); setSeenAt(Date.now()); } })
-        .catch((e) => { if (!cancelled) setMajors({ liqs: [], errors: [String((e as Error)?.message ?? e).slice(0, 60)] }); });
+        .then((r) => { if (!cancelled) { setMajors(r); setSeenAt(Date.now()); setFailAt(null); } })
+        .catch((e) => {
+          if (!cancelled) {
+            setMajors({ liqs: [], errors: [String((e as Error)?.message ?? e).slice(0, 60)] });
+            setFailAt(Date.now());
+          }
+        });
     loadMajors();
     const t = setInterval(load, 60000);
     const t2 = setInterval(loadMajors, 60000);
@@ -83,7 +90,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
         </>
       )}
       {errors.length > 0 && <p className="small dim">Unavailable: {errors.join(", ")}.</p>}
-      <Fresh at={seenAt || null} every="1 min" />
+      <Fresh at={seenAt || null} every="1 min" failedAt={failAt} />
       <p className="small dim">Venues return only their latest events, so long windows can be partial.</p>
     </div>
   );
