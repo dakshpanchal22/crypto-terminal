@@ -275,3 +275,39 @@ export function assetFilters(clusters: StoryCluster[], max = 8): string[] {
     .slice(0, max)
     .map(([a]) => a);
 }
+
+export interface Corroboration {
+  outlets: number;
+  label: string;
+  note: string;
+  /** True when only one outlet carries the story: it has no independent confirmation in this feed. */
+  single: boolean;
+}
+
+/** How many outlets carry a story, said plainly. This counts carriers, not confirmations: two feeds can repeat one
+ *  press release, so the note says what the number is and what it is not. */
+export function corroboration(c: StoryCluster): Corroboration {
+  const outlets = c.sources.length;
+  if (outlets <= 1) {
+    return {
+      outlets,
+      label: "1 outlet",
+      note: "Only one outlet carries this. Nothing in this feed confirms it independently.",
+      single: true,
+    };
+  }
+  if (outlets === 2) {
+    return {
+      outlets,
+      label: "2 outlets",
+      note: "Two outlets carry this. They may still be repeating one origin, so this is not independent confirmation.",
+      single: false,
+    };
+  }
+  return {
+    outlets,
+    label: `${outlets} outlets`,
+    note: `${outlets} outlets carry this. That counts how many feeds ran it, not how many confirmed it: they can share one origin.`,
+    single: false,
+  };
+}
