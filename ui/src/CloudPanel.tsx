@@ -1,10 +1,11 @@
+import { fmtDateTime } from "./format";
 import { useEffect, useMemo, useState } from "react";
 import { HISTORY_API } from "./hosted";
 import { applyPayload, buildPayload, getCode, newCode, setCode, validCode } from "./cloud";
 
 type Health = { ok: boolean; snapshots: number; first: number | null; last: number | null; lastRun?: { ts: number; ok: number; failed: number; errors?: string[] }; symbols: string[]; source: string };
 type Point = { ts: number; price: number; vol24h: number; change24h: number };
-const fmtT = (ts: number) => new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtT = (ts: number) => fmtDateTime(ts * 1000);
 const fmtP = (n: number) => (n >= 100 ? n.toFixed(2) : n >= 1 ? n.toFixed(4) : n.toPrecision(4));
 
 function StoredHistory() {
