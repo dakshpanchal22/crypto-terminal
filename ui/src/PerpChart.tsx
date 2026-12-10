@@ -14,6 +14,14 @@ import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeS
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 import { num0, pct } from "./format";
 
+// Two perp venues are missing from this chart. Why they are missing is measured here rather than remembered: the
+// endpoints are probed once when the chart mounts, and the sentence below is written from what came back. A browser
+// reports one failure for a region block and for a cross-origin refusal alike, so it reports the failure, not a cause.
+const OMITTED_PERP = [
+  { venue: "Binance futures", url: "https://fapi.binance.com/fapi/v1/ping" },
+  { venue: "Bybit", url: "https://api.bybit.com/v5/market/time" },
+];
+
 const fmt = (v: number | null, d = 2) => (v === null || !Number.isFinite(v) ? "-" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const usd = (v: number | null) => (v === null ? "-" : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${(v / 1e3).toFixed(0)}K`);
 
@@ -24,10 +32,28 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
   const [candles, setCandles] = useState<Candle[]>([]);
   const [candleVenue, setCandleVenue] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
+  const [omitted, setOmitted] = useState<{ venue: string; error: string | null }[] | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [tradeNote, setTradeNote] = useState<string | null>(null);
   // Without the contract value the tape sizes are contract counts, so the chart says so.
   const [ctVal, setCtVal] = useState<number | null>(null);
+
+  useEffect(() => {
+    let dead = false;
+    Promise.all(OMITTED_PERP.map(async (o) => {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 6000);
+      try {
+        const r = await fetch(o.url, { signal: ctl.signal });
+        return { venue: o.venue, error: r.ok ? null : `http ${r.status}` };
+      } catch (e) {
+        return { venue: o.venue, error: String((e as Error)?.message ?? e).slice(0, 40) };
+      } finally {
+        clearTimeout(t);
+      }
+    })).then((r) => { if (!dead) setOmitted(r); });
+    return () => { dead = true; };
+  }, []);
   const [tapeWindow, setTapeWindow] = useState(0);
   const [tapeStatus, setTapeStatus] = useState<TapeStatus>({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: null });
   const [depth, setDepth] = useState<Depth | null>(null);
@@ -259,7 +285,16 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
       <div className="dim small">
         Perp candles and the trade tape come from OKX (Bitget as the fallback venue), measured, no smoothing. Footprint, volume profile,
         cumulative delta and big prints are built from those prints the same way the spot chart builds them, so a bar the tape does not
-        reach is drawn from the model and labelled as such. Binance futures and Bybit refuse this network, so they are not offered.
+        reach is drawn from the model and labelled as such.
+        {omitted === null ? " Checking whether Binance futures and Bybit answer this browser..." : (() => {
+          const down = omitted.filter((o) => o.error);
+          const up = omitted.filter((o) => !o.error);
+          const downText = down.map((o) => `${o.venue} (${o.error})`).join(", ");
+          if (!up.length) {
+            return ` Binance futures and Bybit did not answer this browser when probed just now: ${downText}. So they are not offered here. A browser gets the same failure whether a region blocks the request or the venue refuses it cross-origin, so this page reports the failure and does not name a cause.`;
+          }
+          return ` Probed just now: ${up.map((o) => o.venue).join(", ")} answered this browser and ${up.length === 1 ? "is" : "are"} not offered by this chart yet; ${downText} did not answer.`;
+        })()}
       </div>
     </div>
   );
