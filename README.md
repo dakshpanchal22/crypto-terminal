@@ -18,7 +18,7 @@ A research terminal for crypto markets, with a Rust data engine and a React mult
 - A derivatives panel: funding rates and open interest across Binance, OKX, Bitget and Bybit (venues that block your region show "unavailable", the rest still work)
 - Alerts: price, 24h move, funding and signal rules, checked locally and edge-triggered (fire once per crossing), with optional browser notifications
 - Screener and heatmap: every OKX spot USDT pair, presets (gainers, losers, volume, near 24h high/low, volatile), a volume floor and a color heatmap of the 30 biggest coins
-- News: latest headlines from CoinDesk, Cointelegraph and Decrypt, filterable to the selected coin. Headlines only, no sentiment score
+- News: seven news desks plus exchange and status feeds, grouped into stories with a carrier count on every row, filterable to the selected coin. Headlines only, no sentiment score
 - Risk tools: position-size calculator (risk a fixed % of equity, fees included) and exposure of the paper account. Math only, not advice
 - Spot comparison: the same coin on OKX, Gate, Bitget, Kraken and Coinbase, with best bid/ask and a plain-English read. Ignores fees and transfer time
 - Liquidations: forced closes of leveraged longs and shorts on OKX and Gate (1h/4h/24h totals, plain-English read). Venues only return their latest events, so long windows can be partial
@@ -220,6 +220,24 @@ Honest limits, measured rather than assumed:
   behind a challenge, and Gate, MEXC, CryptoCompare and CoinCodex do not serve a usable feed at all. The panel
   shows whichever of these are down at the time.
 - There is no sentiment score on purpose: a keyword score would pretend to know more than it does.
+
+### How the News panel groups a story and labels it
+
+Rows are stories, not headlines. Headlines are grouped when they share two significant words and 60% containment
+inside twelve hours, and every row carries how many outlets carried that story. That number is carriers, not
+confirmations: two desks can carry one wire. The panel says so on every row, and a story with a single carrier is
+marked amber rather than left looking as strong as a corroborated one. The header prints how many of the current
+stories have only one outlet, so the shape of the feed is visible without hunting for it.
+
+Opening a story shows its publication order: the order the outlets published it, with each outlet's own time and
+headline. That is not the order the facts happened - a smaller desk can publish first, and a wire can sit on a
+fact for an hour - and the panel states that in the section rather than in a footnote.
+
+The BTC/ETH line in the news header is context, not attribution. It is what the two reference coins did over 24
+hours, read from Binance's public 24h tickers, kept separate from the story list, stamped with its own read time,
+and it says in the panel that nothing there ties a story to a move or establishes which caused which. A coin
+Binance does not answer for is named rather than dropped from the line, and a read that fails says it failed
+instead of printing a zero: zero is a claim.
 
 The AI brief (`/api/brief`) has Workers AI read the headlines the Worker just fetched and write an overview,
 themes, per-story notes, a forward read and a limits line. Everything in it is model output and the panel says so
