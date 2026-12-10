@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Fresh } from "./Fresh";
 import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
 import { HISTORY_API } from "./hosted";
+import { dirClass } from "./format";
 
 const pct = (x: number | null, d = 4) => (x === null || !Number.isFinite(x) ? "-" : (x * 100).toFixed(d) + "%");
 const num = (x: number | null, d = 0) => (x === null || !Number.isFinite(x) ? "-" : x.toLocaleString("en-US", { maximumFractionDigits: d }));
@@ -71,7 +72,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
           {rows.map((r) => (
             <tr key={r.venue + r.source}>
               <td title={`${r.venue}: ${r.source === "direct" ? "fetched from the exchange just now" : "CoinGecko's public derivatives list, cached upstream"}${r.mark !== null ? `, last ${num(r.mark, 1)}` : ""}`}>{r.venue}<span className="dim small">{r.source === "direct" ? " ·live" : " ·agg"}</span></td>
-              <td className={"r " + ((r.funding ?? 0) >= 0 ? "up" : "down")}>{pct(r.funding)}</td>
+              <td className={"r " + dirClass(r.funding)}>{pct(r.funding)}</td>
               <td className="r">{r.funding === null ? "-" : pct(annualizeFunding(r.funding, r.intervalHours), 1)}</td>
               <td className="r">{countdown(r.nextFunding, when ?? Date.now())}</td>
               <td className="r">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small" style={{ display: "block" }}>{num(r.oiCcy, 0)} {base}</span>}</td>
