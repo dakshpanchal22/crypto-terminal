@@ -19,10 +19,13 @@ export const TAPE_MAX_AGE_MS = 6 * 60 * 60_000;
 /** Merge new prints into the buffer: dedupe by trade id, sort oldest first, prune by age and by count. */
 export function mergePrints(existing: Trade[], incoming: Trade[], now = Date.now(), cap = TAPE_CAP, maxAgeMs = TAPE_MAX_AGE_MS): Trade[] {
   if (!incoming.length) return existing;
-  const seen = new Set<number>();
+  // The key includes the venue: OKX and Bitget both number their own trades, so a bare id would let one venue's
+  // print silently swallow the other's.
+  const key = (t: Trade) => `${t.venue ?? "OKX"}:${t.id}`;
+  const seen = new Set<string>();
   const out: Trade[] = [];
-  for (const t of existing) { if (!seen.has(t.id)) { seen.add(t.id); out.push(t); } }
-  for (const t of incoming) { if (!seen.has(t.id)) { seen.add(t.id); out.push(t); } }
+  for (const t of existing) { const k = key(t); if (!seen.has(k)) { seen.add(k); out.push(t); } }
+  for (const t of incoming) { const k = key(t); if (!seen.has(k)) { seen.add(k); out.push(t); } }
   out.sort((a, b) => a.time - b.time);
   const cutoff = now - maxAgeMs;
   const fresh = out.filter((t) => t.time >= cutoff);
@@ -70,8 +73,60 @@ export function sizeUnit(ctVal: number | null): "coins" | "contracts" {
 export interface TapeStatus { connected: boolean; venue: string; reconnects: number; gapFilled: number; note: string | null }
 export interface TapeHandle { close: () => void }
 
-/** Open a live trade stream for one perp and hand every print batch to `onPrints`. */
-export function openPerpTape(
+/** Which venue a print came from. */
+export type TapeVenue = "OKX" | "BITGET";
+
+/**
+ * One OKX swap trades frame, in coins. Rows without a positive price and a finite size and time are skipped
+ * rather than guessed at.
+ */
+export function parseOkxTrades(rows: unknown, ctVal: number | null): Trade[] {
+  if (!Array.isArray(rows)) return [];
+  const out: Trade[] = [];
+  for (const r of rows as Record<string, unknown>[]) {
+    const price = Number(r?.px), sz = Number(r?.sz), time = Number(r?.ts);
+    if (!(price > 0) || !Number.isFinite(sz) || !Number.isFinite(time)) continue;
+    out.push({ id: Number(r?.tradeId ?? time), price, qty: printSize(sz, ctVal), time, isSell: r?.side === "sell", venue: "OKX" });
+  }
+  return out;
+}
+
+/**
+ * One Bitget v2 public trade frame, in coins. Bitget reports the base-coin size already, so no contract value is
+ * applied here; applying OKX's contract value to it would inflate every Bitget size.
+ */
+export function parseBitgetTrades(rows: unknown): Trade[] {
+  if (!Array.isArray(rows)) return [];
+  const out: Trade[] = [];
+  for (const r of rows as Record<string, unknown>[]) {
+    const price = Number(r?.price), size = Number(r?.size), time = Number(r?.ts);
+    if (!(price > 0) || !Number.isFinite(size) || !Number.isFinite(time)) continue;
+    out.push({ id: time * 1000 + out.length, price, qty: size, time, isSell: r?.side === "sell", venue: "BITGET" });
+  }
+  return out;
+}
+
+/** The websocket address and subscribe frame for a venue's public trade channel. */
+export function streamSpec(venue: TapeVenue, coin: string): { url: string; subscribe: unknown } {
+  if (venue === "BITGET") {
+    return {
+      url: "wss://ws.bitget.com/v2/ws/public",
+      subscribe: { op: "subscribe", args: [{ instType: "USDT-FUTURES", channel: "trade", instId: `${coin}USDT` }] },
+    };
+  }
+  return {
+    url: "wss://ws.okx.com:8443/ws/v5/public",
+    subscribe: { op: "subscribe", args: [{ channel: "trades", instId: `${coin}-USDT-SWAP` }] },
+  };
+}
+
+/**
+ * Open a live trade stream for one perp on one venue and hand every print batch to `onPrints`. Each print carries
+ * its venue. OKX backfills the gap from its REST history on reconnect; Bitget has no backfill here, so its prints
+ * start when the stream does and the page says so rather than implying a covered window.
+ */
+export function openTradeStream(
+  venue: TapeVenue,
   coin: string,
   ctVal: number | null,
   onPrints: (batch: Trade[]) => void,
@@ -83,12 +138,14 @@ export function openPerpTape(
   let timer: number | null = null;
   let reconnects = 0;
   let gapFilled = 0;
-  const status = (s: Partial<TapeStatus>) => onStatus({ connected: false, venue: "OKX", reconnects, gapFilled, note: null, ...s });
+  const label = venue === "BITGET" ? "Bitget" : "OKX";
+  const status = (s: Partial<TapeStatus>) => onStatus({ connected: false, venue: label, reconnects, gapFilled, note: null, ...s });
 
   const backfill = async () => {
+    if (venue !== "OKX") return;
     try {
       const r = await fetchPerpTrades(coin);
-      if (r.trades.length) { gapFilled += r.trades.length; onPrints(r.trades); }
+      if (r.trades.length) { gapFilled += r.trades.length; onPrints(r.trades.map((t) => ({ ...t, venue: "OKX" as const }))); }
     } catch { /* the panel keeps saying how far the buffer reaches */ }
   };
 
@@ -100,26 +157,21 @@ export function openPerpTape(
     timer = window.setTimeout(() => { void backfill(); connect(); }, wait);
   };
 
+  const spec = streamSpec(venue, coin);
+
   const connect = () => {
     if (closed) return;
-    try { ws = new WebSocket("wss://ws.okx.com:8443/ws/v5/public"); }
+    try { ws = new WebSocket(spec.url); }
     catch (e) { status({ note: `socket failed: ${String((e as Error).message || e).slice(0, 40)}` }); retry(); return; }
     ws.onopen = () => {
       attempt = 0;
-      ws?.send(JSON.stringify({ op: "subscribe", args: [{ channel: "trades", instId: `${coin}-USDT-SWAP` }] }));
+      ws?.send(JSON.stringify(spec.subscribe));
       status({ connected: true });
     };
     ws.onmessage = (ev) => {
       try {
         const j = JSON.parse(String(ev.data));
-        const rows = j?.data;
-        if (!Array.isArray(rows) || !rows.length) return;
-        const batch: Trade[] = [];
-        for (const r of rows) {
-          const price = Number(r.px), sz = Number(r.sz), time = Number(r.ts);
-          if (!(price > 0) || !Number.isFinite(sz) || !Number.isFinite(time)) continue;
-          batch.push({ id: Number(r.tradeId ?? time), price, qty: printSize(sz, ctVal), time, isSell: r.side === "sell" });
-        }
+        const batch = venue === "BITGET" ? parseBitgetTrades(j?.data) : parseOkxTrades(j?.data, ctVal);
         if (batch.length) onPrints(batch);
       } catch { /* a malformed frame is skipped, never guessed at */ }
     };
@@ -129,4 +181,14 @@ export function openPerpTape(
 
   connect();
   return { close: () => { closed = true; if (timer) window.clearTimeout(timer); try { ws?.close(); } catch { /* already gone */ } } };
+}
+
+/** The OKX perp tape on its own. The chart opens exactly this one. */
+export function openPerpTape(
+  coin: string,
+  ctVal: number | null,
+  onPrints: (batch: Trade[]) => void,
+  onStatus: (s: TapeStatus) => void,
+): TapeHandle {
+  return openTradeStream("OKX", coin, ctVal, onPrints, onStatus);
 }
