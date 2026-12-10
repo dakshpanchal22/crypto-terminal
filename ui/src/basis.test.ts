@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { annualiseFunding, basisBps, carryRows, feeDragApr, oldestLegAge, pickSpot, rankCarry, ROUND_TRIP_FEE } from "./basis";
+import { annualiseFunding, basisBps, carryNote, carryRows, feeDragApr, oldestLegAge, pickSpot, rankCarry, ROUND_TRIP_FEE } from "./basis";
 
 const at = 1_800_000_000_000;
 
@@ -60,6 +60,15 @@ describe("spot leg choice", () => {
       { venue: "Kraken", last: 100_000, at: at - 1_000, quoteCcy: "USD" as const },
     ];
     expect(pickSpot("OKX", spot)?.venue).toBe("Kraken");
+  });
+});
+
+describe("carry note", () => {
+  it("says which of the two reasons made the carry negative", () => {
+    expect(carryNote(-0.05, -0.07)).toContain("funding is negative here");
+    expect(carryNote(0.01, -0.015)).toContain("fee assumption outweighs it");
+    expect(carryNote(0.10, 0.075)).toContain("above the fee assumption");
+    expect(carryNote(null, null)).toContain("no funding rate");
   });
 });
 
