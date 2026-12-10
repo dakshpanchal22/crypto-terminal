@@ -10,6 +10,7 @@ export function ScreenerPanel() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [at, setAt] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const [preset, setPreset] = useState<Preset>("gainers");
   const [floor, setFloor] = useState(1);
   const [view, setView] = useState<"table" | "map">("table");
@@ -23,8 +24,13 @@ export function ScreenerPanel() {
           setRows(r);
           setAt(Date.now());
           setErr(null);
+          setFailAt(null);
         })
-        .catch((e) => !cancelled && setErr(String(e?.message ?? e)));
+        .catch((e) => {
+          if (cancelled) return;
+          setErr(String(e?.message ?? e));
+          setFailAt(Date.now());
+        });
     load();
     const t = setInterval(load, 30000);
     return () => {
@@ -82,7 +88,7 @@ export function ScreenerPanel() {
           {b && <p className="small dim">{b.up} up, {b.down} down ({pctOf(b.pctUp, 0)} up) among the {tiles.length} biggest coins by volume. Tile size is roughly volume, color is the 24h move (full color at 10%).</p>}
         </>
       )}
-      <Fresh at={at} every="30 s" />
+      <Fresh at={at} every="30 s" failedAt={failAt} />
             <p className="small dim">Research only. Small coins on thin volume can swing a lot. Not advice.</p>
     </div>
   );
