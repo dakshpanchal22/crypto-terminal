@@ -89,6 +89,12 @@ describe("comparison", () => {
     const okx = c.rows.find((r) => r.venue === "OKX")!;
     expect(Math.abs(okx.devBps!)).toBeLessThan(200);
     expect(c.notes.some((n) => /Far from the median mid/.test(n) && /Bitget/.test(n))).toBe(true);
+    // A venue that disagrees with the median must not set the headline gap: that would turn a bad feed into a
+    // 2000 bps "opportunity".
+    expect(c.bestBid?.venue).not.toBe("Bitget");
+    expect(c.bestAsk?.venue).not.toBe("Bitget");
+    expect(Math.abs(c.gapBps ?? 0)).toBeLessThan(200);
+    expect(c.notes.some((n) => /Left out of the gap for sitting far from the median/.test(n))).toBe(true);
   });
 
   it("leaves the deviation empty for a venue in another currency or one that did not answer", () => {
