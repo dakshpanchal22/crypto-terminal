@@ -113,8 +113,8 @@ export function FuturesView() {
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{pct(a.perYearPct, 1)}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.error ? "-" : untilFunding(v.nextFunding, seen || Date.now())}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }}>{fmtOi(v.oi, v.oiUnit)}</td>
-                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">{partial ? (oiAllWaiting ? "\u2026" : "via proxy, a few seconds") : "no free history"}</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
-                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? (partial ? (lsAllWaiting ? <span className="dim">\u2026</span> : "via proxy, a few seconds") : "-") : pctOf(v.longShort * 100, 1)}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">{partial ? (oiAllWaiting ? "…" : "via proxy, a few seconds") : "no free history"}</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? (partial ? (lsAllWaiting ? <span className="dim">…</span> : "via proxy, a few seconds") : "-") : pctOf(v.longShort * 100, 1)}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className={b === null ? "dim" : b >= 0 ? "up" : "down"}>{pct(b, 3)}</td>
                   </tr>
                 );
@@ -124,7 +124,7 @@ export function FuturesView() {
         </div>
       )}
 
-      {partial && <p className="dim small">Open-interest change and the long/short account split are fetched through the Krypto Shesha proxy and take a few seconds, where the venues' own numbers above arrive in well under one. A cell reading "via proxy, a few seconds", or a column headed with that note and cells reading "\u2026", is waiting on that fetch, not stuck.</p>}
+      {partial && <p className="dim small">Open-interest change and the long/short account split are fetched through the Krypto Shesha proxy and take a few seconds, where the venues' own numbers above arrive in well under one. A cell reading "via proxy, a few seconds", or a column headed with that note and cells reading "…", is waiting on that fetch, not stuck.</p>}
       <Fresh at={seen || null} every="60 s" failedAt={failAt} />
       <div className="small dim">
         Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
