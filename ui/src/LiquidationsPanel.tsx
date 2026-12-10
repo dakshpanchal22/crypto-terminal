@@ -154,17 +154,23 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
             {Object.values(buffers).map((b) => {
               const r = readBuffer(b, now);
               const dur = r.minutes < 1 ? "under a minute" : `${Math.round(r.minutes)} min`;
+              // No rate here on purpose. A rate over twenty seconds of elapsed time is noise, and a "-/min" placeholder
+              // reads as a failed read. The rate belongs to the table above, where it is computed over the span the
+              // venue's own records cover.
               return (
                 <li key={b.venue}>
-                  {b.venue} {r.fills} fills over {dur} ({rate(r.perMin)}/min), {formatUsd(r.longUsd)} long / {formatUsd(r.shortUsd)} short
+                  {b.venue}: {r.fills} fills, {formatUsd(r.longUsd)} long / {formatUsd(r.shortUsd)} short, over {dur} of this tab's time
                   {r.gaps > 0 ? `, and polling stopped ${r.gaps === 1 ? "once" : `${r.gaps} times`} so that time is missing` : ""}.
                 </li>
               );
             })}
           </ul>
           <div className="dim">
-            This is what this tab has seen while it has been open, polled once a minute. It is not a market total: the venues
-            publish no totals, so the only longer window is one built by watching. A closed tab starts again from zero.
+            The first poll seeds this with the venue's own last answer, which is capped at {samples?.[0]?.limit ?? 100} records, so the
+            count can start higher than the time this tab has been open would suggest; every poll after that adds only what
+            arrived since. That is why the fills above and the window in the table can differ: the table is the venue's window,
+            this is this tab's. It is not a market total either way: the venues publish no totals, so the only longer window is
+            one built by watching, and a closed tab starts again from zero.
           </div>
         </div>
       )}
