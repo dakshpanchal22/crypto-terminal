@@ -241,3 +241,14 @@ export async function fetchStoredDeriv(apiBase: string, base: string, hours = 24
   const j = await getJson(`${apiBase}/api/deriv?coin=${encodeURIComponent(base)}&hours=${hours}`);
   return parseStoredDeriv(j);
 }
+
+/** What a visitor should read when the stored-history read fails. The server's own message is not fit to print:
+ *  "deriv table not created yet" is an internal table name, and a stranger reading it learns nothing they can use.
+ *  Known causes get a sentence; anything else says the read failed without quoting it. The raw error stays in the
+ *  network log where it belongs. */
+export function storedHistoryNote(err: string): string {
+  const e = String(err ?? "");
+  if (/not created|no such table|does not exist|missing/i.test(e)) return "Stored history is not available yet: the collector has not started saving this series. The live table above is unaffected.";
+  if (/timeout|abort|no answer/i.test(e)) return "Stored history did not answer in time. The live table above is unaffected.";
+  return "Stored history could not be read just now. The live table above is unaffected.";
+}
