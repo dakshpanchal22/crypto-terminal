@@ -51,7 +51,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
       {(!c || c.quotes.length === 0) && errors.length === 0 && !failAt && <p className="dim">reading the spot order book...</p>}
       {c && c.quotes.length > 0 && (
         <>
-          <table className="small">
+          <table className="small fit-table">
             <thead><tr><th>Venue</th><th>Bid</th><th>Ask</th><th>Last</th><th>vs median</th></tr></thead>
             <tbody>
               {[...c.quotes].sort((a, b) => a.last - b.last).map((x) => (
