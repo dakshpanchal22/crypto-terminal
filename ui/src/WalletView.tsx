@@ -88,6 +88,7 @@ export function WalletView() {
         <h3>Wallet and transaction lookup <small>Ethereum (Blockscout) and Bitcoin (mempool.space), read-only</small></h3>
         <div className="warn">Public chain data only. Covers Ethereum mainnet and Bitcoin, no other chains. There are no labels, no risk scores and no claims about who owns an address. What you search is sent to Blockscout or mempool.space.</div>
         {heads.err && <div className="warn">Latest blocks unavailable: {heads.err}. The lookup below still works.</div>}
+        {!heads.err && !heads.btc && !heads.eth && <div className="dim">Reading the latest blocks from mempool.space and Blockscout...</div>}
         {(heads.btc || heads.eth) && (
           <div className="small">
             <b>Latest blocks</b> <span className="dim">read from mempool.space and Blockscout. Paste an address or transaction below to look one up.</span>
