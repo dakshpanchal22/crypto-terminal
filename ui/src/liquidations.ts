@@ -326,25 +326,25 @@ export function cascadeTone(c: Cascade, opts: { unavailable?: string[]; pairs?: 
   if (opts.unavailable && opts.unavailable.length > 0) {
     return `Cannot read the cascade: ${opts.unavailable.join(", ")} did not answer, so a zero here means no data, not a quiet market.`;
   }
-  const across = opts.pairs ? `Across ${opts.pairs}` : "Across the pairs read";
-  if (c.records === 0) return `${across}: the venues returned no records at all, so there is nothing to read.`;
+  const pairs = opts.pairs ? opts.pairs : "the pairs read";
+  if (c.records === 0) return `The venues returned no records at all across ${pairs}, so there is nothing to read.`;
   if (!c.windowCovered) {
     const age = c.newestAgeMs === null ? 0 : c.newestAgeMs;
     const ageText = age >= 60000 ? `${(age / 60000).toFixed(1)} minutes` : `${Math.round(age / 1000)} seconds`;
-    return `${across}: no records inside the last minute. The newest of the ${c.records} records is ${ageText} old, so this cannot say whether anything is being forced right now.`;
+    return `No records inside the last minute across ${pairs}. The newest of the ${c.records} records is ${ageText} old, so this cannot say whether anything is being forced right now.`;
   }
   const pace = c.ratio === null ? "" : ` against ${formatUsd(c.baselinePerMin)}/min over the trailing ${Math.round(c.minutes)} min`;
   if (c.verdict === "unknown") {
-    return `${across}: ${formatUsd(c.lastMinUsd)} in the last minute, but not enough history behind it to call it a pace.`;
+    return `${formatUsd(c.lastMinUsd)} in the last minute across ${pairs}, but not enough history behind it to call it a pace.`;
   }
   if (c.verdict === "quiet") {
     return c.count === 0
-      ? `${across}: no fills in the last minute${pace ? pace.replace(" against", ", against") : ""}.`
-      : `${across}: nothing forced, ${formatUsd(c.lastMinUsd)} in the last minute${pace}.`;
+      ? `No fills in the last minute across ${pairs}${pace ? pace.replace(" against", ", against") : ""}.`
+      : `Nothing forced across ${pairs}: ${formatUsd(c.lastMinUsd)} in the last minute${pace}.`;
   }
   const who = c.side === "long" ? "longs" : c.side === "short" ? "shorts" : "both sides";
   const dir = c.side === "long" ? "a flush down" : c.side === "short" ? "a squeeze up" : "a two-way purge";
-  return `${across}: ${c.verdict === "forced" ? "forced" : "heating up"}, ${formatUsd(c.lastMinUsd)} of ${who} liquidated in the last minute${pace}, ${dir}.`;
+  return `${c.verdict === "forced" ? "Forced" : "Heating up"} across ${pairs}: ${formatUsd(c.lastMinUsd)} of ${who} liquidated in the last minute${pace}, ${dir}.`;
 }
 
 /** Liquidations for several pairs at once, each event tagged with its pair. A failing venue is named once. */
