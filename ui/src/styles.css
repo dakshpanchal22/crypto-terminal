@@ -107,7 +107,9 @@ button.active { background: #f5a623; color: #000; }
   .stack-table tr { display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "venue rate rate" "ann next oi"; column-gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
   .stack-table td { display: block; padding: 0; border: 0; text-align: left; }
   .stack-table td[colspan] { grid-area: 1 / 1 / 2 / -1; white-space: normal; }
-  .stack-table td:nth-child(1) { grid-area: venue; }
+  /* .fit-table gives the first cell width: 30%. Inside a grid that resolves against the track (30% of 110px = 33px)
+     and squeezes the venue name to three letters a line, so the grid layout has to clear it. */
+  .stack-table td:nth-child(1) { grid-area: venue; width: auto; }
   .stack-table td:nth-child(2) { grid-area: rate; text-align: right; }
   .stack-table td:nth-child(3) { grid-area: ann; }
   .stack-table td:nth-child(4) { grid-area: next; }
