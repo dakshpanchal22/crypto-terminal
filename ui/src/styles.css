@@ -304,6 +304,10 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .story-read li { margin: 2px 0; }
 /* Order Flow desk: footprint ladder, delta chart, tape tables. */
 .of-wrap { overflow-x: auto; overflow-y: auto; max-height: 520px; border: 1px solid var(--line); border-radius: 4px; }
+/* Full-screen footprint: the ladder fills the viewport and the wrapper stops capping its height, so the extra rows
+   the full-screen grid computes are actually reachable. */
+.panel.of-full { position: fixed; inset: 0; z-index: 60; margin: 0; border-radius: 0; overflow: auto; background: var(--bg); }
+.panel.of-full .of-wrap { max-height: none; }
 .of-grid { border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; width: 100%; }
 .of-grid th, .of-grid td { padding: 1px 6px; white-space: nowrap; text-align: right; border-bottom: 1px solid var(--line); }
 .of-grid thead th { position: sticky; top: 0; background: var(--panel-2); color: var(--dim); font-weight: 600; z-index: 1; }
