@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { printSize, sizeUnit } from "./perpTape";
 import { backoffMs, mergePrints, tapeWindow } from "./perpTape";
 import type { Trade } from "./types";
 
@@ -35,5 +36,19 @@ describe("tape buffer", () => {
   });
   it("backs off and then holds at fifteen seconds", () => {
     expect([0, 1, 2, 3, 4, 5, 9].map(backoffMs)).toEqual([1000, 2000, 4000, 8000, 15000, 15000, 15000]);
+  });
+});
+
+describe("contract size", () => {
+  it("converts to coins only when the contract value is known", () => {
+    expect(printSize(10, 0.01)).toBeCloseTo(0.1, 9);
+    expect(printSize(10, null)).toBe(10);
+    expect(printSize(10, 0)).toBe(10);
+    expect(printSize(10, Number.NaN)).toBe(10);
+  });
+  it("names the unit the panel is showing", () => {
+    expect(sizeUnit(0.01)).toBe("coins");
+    expect(sizeUnit(null)).toBe("contracts");
+    expect(sizeUnit(0)).toBe("contracts");
   });
 });
