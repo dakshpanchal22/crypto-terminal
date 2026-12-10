@@ -4,6 +4,14 @@ export const pctOf = (n: number | null, d = 1): string => (n === null || !Number
 export const pct = (n: number | null): string => (n === null ? "n/a" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`);
 
 /** Local wall-clock time, seconds included, so a reader can see how old a panel is. */
+/** One date format everywhere: 07 Dec 2026. Day, month name, year: no locale can read it two ways. */
+export const fmtDay = (ms: number): string => {
+  const d = new Date(ms);
+  if (!Number.isFinite(d.getTime())) return "-";
+  const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
+  return `${String(d.getDate()).padStart(2, "0")} ${m} ${d.getFullYear()}`;
+};
+
 export const hhmmss = (ms: number): string => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 export interface Freshness { text: string; stale: boolean }
