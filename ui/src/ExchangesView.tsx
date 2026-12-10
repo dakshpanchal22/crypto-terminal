@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Fresh } from "./Fresh";
+import { Fresh, ReadFailed } from "./Fresh";
 import { cachedJson } from "./profile";
 import { exchangesUrl, parseExchanges, type Exchange } from "./exchanges";
 import { compare, deviations, fetchSpot, verdict, baseOf, type Quote } from "./spot";
@@ -14,16 +14,17 @@ export function ExchangesView() {
   const [failed, setFailed] = useState<string[]>([]);
   const [at, setAt] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => { cachedJson<unknown>(exchangesUrl, 600_000).then(({ data }) => setEx(parseExchanges(data))).catch((e) => setErr(String(e.message ?? e))); }, []);
   useEffect(() => {
     let dead = false; setQuotes(null);
     const go = () => fetchSpot(pair)
       .then((r) => { if (!dead) { setQuotes(r.quotes); setFailed(r.errors); setAt(Date.now()); setFailAt(null); } })
-      .catch((e) => { if (!dead) setFailAt(Date.now()); void e; });
+      .catch((e) => { if (!dead) { setFailAt(Date.now()); setFailed([String((e as Error)?.message ?? e).slice(0, 60)]); } });
     void go(); const t = setInterval(go, 10000);
     return () => { dead = true; clearInterval(t); };
-  }, [pair]);
+  }, [pair, retry]);
 
   const c = quotes ? compare(quotes) : null;
   const dev = c ? Object.fromEntries(deviations(c).map((d) => [d.venue, d.pct])) : {};
@@ -36,8 +37,10 @@ export function ExchangesView() {
           <button onClick={() => { const s = cleanPair(input); if (isPair(s)) setPair(s); }}>compare</button>
           <span className="dim small">asset: {baseOf(pair)} (USDT pairs; Coinbase is USD)</span>
         </div>
-        {!c && <div className="dim">reading venue tickers...</div>}
-        {c && c.quotes.length === 0 && <div className="warn">No exchange returned a price for {pair}. It may not be listed on these venues.</div>}
+        {(!c || c.quotes.length === 0) && (failed.length > 0 || failAt) && (
+          <ReadFailed what="venue tickers" why={failed.join(", ")} onRetry={() => setRetry((n) => n + 1)} />
+        )}
+        {(!c || c.quotes.length === 0) && failed.length === 0 && !failAt && <div className="dim">reading venue tickers...</div>}
         {c && c.quotes.length > 0 && (<>
           <table><thead><tr><th>Venue</th><th>Bid</th><th>Ask</th><th>Last</th><th>vs median</th></tr></thead><tbody>
             {[...c.quotes].sort((a, b) => a.last - b.last).map((q) => <tr key={q.venue}><td>{q.venue}{q.quote === "USD" ? " (USD)" : ""}</td><td>{q.bid.toLocaleString()}</td><td>{q.ask.toLocaleString()}</td><td>{q.last.toLocaleString()}</td><td className={dev[q.venue] >= 0 ? "up" : "down"}>{dev[q.venue].toFixed(3)}%</td></tr>)}
