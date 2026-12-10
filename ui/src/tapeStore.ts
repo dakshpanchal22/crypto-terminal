@@ -39,7 +39,7 @@ export function capBytes(prints: Trade[], maxBytes = MAX_BYTES): Trade[] {
 export function hydrateThenMerge(stored: Trade[], incoming: Trade[], now: number, maxAgeMs = MAX_AGE_MS, maxBytes = MAX_BYTES): Trade[] {
   // The key includes the venue, because OKX and Bitget each number their own trades and a bare id
   // would let one venue's stored print swallow the other's live one.
-  const key = (t: Trade) => `${t.venue ?? "OKX"}:${t.id}`;
+  const key = (t: Trade) => `${t.venue ?? "unknown"}:${t.id}`;
   const seen = new Set<string>();
   const out: Trade[] = [];
   for (const t of stored) { const k = key(t); if (!seen.has(k)) { seen.add(k); out.push(t); } }
@@ -98,7 +98,7 @@ export async function hydrateTape(k: TapeKey, now = Date.now(), maxAgeMs = MAX_A
       req.onerror = () => resolve(out);
     } catch { resolve(out); }
   });
-  const prints: Trade[] = rows.map((r) => ({ id: r.id, price: r.price, qty: r.qty, time: r.time, isSell: r.isSell, venue: r.venue ?? "OKX" }));
+  const prints: Trade[] = rows.map((r) => ({ id: r.id, price: r.price, qty: r.qty, time: r.time, isSell: r.isSell, venue: r.venue }));
   prints.sort((a, b) => a.time - b.time);
   const kept = capBytes(pruneOld(prints, now, maxAgeMs), maxBytes);
   if (kept.length !== prints.length) void pruneTape(now, maxAgeMs);
@@ -117,7 +117,7 @@ export async function appendTape(k: TapeKey, prints: Trade[]): Promise<number> {
       const tx = db.transaction(STORE, "readwrite");
       const os = tx.objectStore(STORE);
       for (const t of prints) {
-        const row: Row = { key: recordKey(k, t.id), series, id: t.id, price: t.price, qty: t.qty, time: t.time, isSell: t.isSell, venue: t.venue ?? "OKX" };
+        const row: Row = { key: recordKey(k, t.id), series, id: t.id, price: t.price, qty: t.qty, time: t.time, isSell: t.isSell, venue: t.venue };
         os.put(row);
         written += 1;
       }
