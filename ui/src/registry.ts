@@ -61,7 +61,9 @@ export function unpackIndex(w: WireIndex): IndexAsset[] {
  *  with the 0x prefix stripped (EVM addresses are stored lowercase, so stripping the prefix is safe) and pointing at
  *  the row of the search index that owns it. It is fetched only when the query looks like an address, so a visitor
  *  who searches names and tickers never pays for it. */
-export type WireAddressMap = { version: 1; generatedAt: string; assets: number; a: string[]; o: number[] };
+// `net` carries the chain each address belongs to. Without it the header box could only show the asset's first
+// chain, so a pasted Solana mint came back as "on Ethereum": the one thing the visitor asked, answered wrongly.
+export type WireAddressMap = { version: 1; generatedAt: string; assets: number; a: string[]; o: number[]; net: string[] };
 
 /** The key an address is stored under: no 0x prefix. EVM addresses are case-insensitive and already lowercased by
  *  normalizeAddress, so dropping the prefix cannot make two different addresses collide. */
@@ -71,38 +73,60 @@ export const addressKey = (address: string): string => {
 };
 
 export function addressMapFromWire(w: WireRegistry): WireAddressMap {
-  const seen = new Map<string, number>();
+  const seen = new Map<string, { row: number; net: string }>();
   (w.assets ?? []).forEach((a, row) => {
-    for (const [, address] of a[3] ?? []) {
+    for (const [network, address] of a[3] ?? []) {
       const k = addressKey(address);
-      if (k && !seen.has(k)) seen.set(k, row);
+      if (k && !seen.has(k)) seen.set(k, { row, net: network });
     }
   });
   const keys = [...seen.keys()].sort();
-  return { version: 1, generatedAt: w.generatedAt, assets: (w.assets ?? []).length, a: keys, o: keys.map((k) => seen.get(k) as number) };
+  return {
+    version: 1, generatedAt: w.generatedAt, assets: (w.assets ?? []).length,
+    a: keys, o: keys.map((k) => (seen.get(k) as { row: number }).row), net: keys.map((k) => (seen.get(k) as { net: string }).net),
+  };
 }
 
-/** Rows in the search index whose asset holds this address. The map is sorted, so this is a binary search for the
- *  exact address and then a walk over the contiguous prefix range, not a scan of 29,000 strings on every keystroke. */
-export function searchAddressMap(map: WireAddressMap, query: string, limit = 8): number[] {
+/** One address match: which row of the search index owns the address, and which chain that address is on. */
+export type AddressHit = { row: number; network: string };
+
+/** The fewest characters an address lookup will answer for. Below this the box says the query is too short to be an
+ *  address instead of reporting "no match", because a search that could not run is not a search that found nothing. */
+export const MIN_ADDRESS_QUERY = 8;
+
+/** An 0x fragment, or a bare run of hex, that is shorter than an address lookup can answer for. */
+export function shortAddressQuery(q: string): boolean {
+  const s = q.trim();
+  if (/^0x[0-9a-fA-F]+$/.test(s)) return s.length - 2 < MIN_ADDRESS_QUERY;
+  return /^[0-9a-fA-F]{6,7}$/.test(s);
+}
+
+/** Indices into a sorted key list whose address starts with the query. A binary search for the exact address and then
+ *  a walk over the contiguous prefix range, not a scan of 29,000 strings on every keystroke. */
+function prefixMatches(keys: string[], query: string, limit: number): number[] {
   const k = addressKey(query);
-  if (k.length < 8) return [];
-  const a = map.a;
-  let lo = 0, hi = a.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (a[mid] < k) lo = mid + 1; else hi = mid; }
+  if (k.length < MIN_ADDRESS_QUERY) return [];
+  let lo = 0, hi = keys.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (keys[mid] < k) lo = mid + 1; else hi = mid; }
   const out: number[] = [];
-  if (a[lo] === k) out.push(map.o[lo]);
-  for (let i = lo; i < a.length && out.length < limit; i++) {
-    if (!a[i].startsWith(k)) break;
-    if (a[i] !== k) out.push(map.o[i]);
+  if (keys[lo] === k) out.push(lo);
+  for (let i = lo; i < keys.length && out.length < limit; i++) {
+    if (!keys[i].startsWith(k)) break;
+    if (keys[i] !== k) out.push(i);
   }
   return out.slice(0, limit);
+}
+
+export function searchAddressMap(map: WireAddressMap, query: string, limit = 8): AddressHit[] {
+  return prefixMatches(map.a, query, limit).map((i) => ({ row: map.o[i], network: map.net[i] ?? "" }));
 }
 
 /** One shard of the address map: the addresses that begin with one character. A pasted address begins with a
  *  character we can read before we fetch anything, so the box only ever downloads the sixth-of-an-address-space
  *  shard that could contain it. The shard carries no snapshot date of its own beyond the one it was generated with. */
-export type AddressShard = { version: 1; generatedAt: string; a: string[]; o: number[] };
+// `nets` is the chains this shard mentions and `n` indexes it once per address, so the chain travels with the
+// address without repeating the word "ethereum" 1,500 times in a file that is fetched on every address search.
+export type AddressShard = { version: 1; generatedAt: string; a: string[]; o: number[]; nets: string[]; n: number[] };
 export type AddressShardFile = AddressShard & { key: string };
 
 /** What the loader reads first: which shards exist and how many addresses each holds, so a shard that is missing is
@@ -118,9 +142,13 @@ export function shardAddressMap(map: WireAddressMap): AddressShardFile[] {
   const by = new Map<string, AddressShardFile>();
   for (let i = 0; i < map.a.length; i++) {
     const k = map.a[i].slice(0, 1).toLowerCase();
-    const s = by.get(k) ?? { key: k, version: 1 as const, generatedAt: map.generatedAt, a: [], o: [] };
+    const s = by.get(k) ?? { key: k, version: 1 as const, generatedAt: map.generatedAt, a: [], o: [], nets: [], n: [] };
+    const net = map.net[i] ?? "";
+    let ni = s.nets.indexOf(net);
+    if (ni < 0) { s.nets.push(net); ni = s.nets.length - 1; }
     s.a.push(map.a[i]);
     s.o.push(map.o[i]);
+    s.n.push(ni);
     by.set(k, s);
   }
   return [...by.values()].sort((x, y) => x.key.localeCompare(y.key));
@@ -325,7 +353,7 @@ export function loadAddressShard(key: string): Promise<AddressShardFile> {
   return p;
 }
 
-/** The same lookup as searchAddressMap, over one shard. */
-export function searchAddressShard(shard: AddressShard, query: string, limit = 8): number[] {
-  return searchAddressMap({ version: 1, generatedAt: shard.generatedAt, assets: 0, a: shard.a, o: shard.o }, query, limit);
+/** The same lookup as searchAddressMap, over one shard, with the chain read from the shard's own table. */
+export function searchAddressShard(shard: AddressShard, query: string, limit = 8): AddressHit[] {
+  return prefixMatches(shard.a, query, limit).map((i) => ({ row: shard.o[i], network: shard.nets[shard.n[i]] ?? "" }));
 }
