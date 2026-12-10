@@ -7,7 +7,7 @@ import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, sizeUnit, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
-import { absorption, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, barImbalance, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
 import { num0 } from "./format";
 import { Fresh } from "./Fresh";
 import { BookHeatmap } from "./BookHeatmap";
@@ -228,6 +228,13 @@ export function OrderFlowView() {
     return trades.filter((t) => t.price >= band.lo && t.price < band.hi).sort((a, b) => b.time - a.time);
   }, [grid, openBand, trades]);
 
+  // One summary per bar, taken from the same flagged cells the ladder draws, so the highlight and the summary
+  // can never disagree. The counting itself is a tested function in orderflowDesk.
+  const barImb = useMemo(() => {
+    if (!grid || !flags) return [] as { time: number; delta: number; buy: number; sell: number; best: number; bestSide: "buy" | "sell" | null; stacked: boolean }[];
+    return grid.times.map((t, b) => ({ time: t, delta: grid.delta[b], ...barImbalance(grid.cells, flags, b) }));
+  }, [grid, flags]);
+
   const maxDelta = useMemo(() => series.reduce((a, p) => Math.max(a, Math.abs(p.delta)), 0) || 1, [series]);
   const cumLo = useMemo(() => series.reduce((a, p) => Math.min(a, p.cum), 0), [series]);
   const cumHi = useMemo(() => series.reduce((a, p) => Math.max(a, p.cum), 0), [series]);
@@ -340,6 +347,36 @@ export function OrderFlowView() {
               Largest diagonal imbalances on the tape: {imb.slice(-4).reverse().map((c) => `${hm(c.time)} ${px(c.price)} ${c.side === "ask" ? "buy" : "sell"} ${Number.isFinite(c.ratio) ? c.ratio.toFixed(1) + "x" : "one-sided"}`).join(", ")}.
             </p>
           )}
+        </>)}
+      </div>
+
+      <div className="panel">
+        <h3>Imbalances per bar <small>counted from the same flagged cells as the ladder</small></h3>
+        {!grid && <div className="dim">Waiting for prints. This fills as the tape covers bars.</div>}
+        {grid && barImb.length > 0 && (<>
+          <p className="dim small">
+            Per {interval} bar, the number of price bands the ladder flagged as diagonal imbalances, split by which side was heavy,
+            the strongest ratio in that bar, and whether three or more consecutive bands were flagged on the same side in that bar.
+            A flagged band means the heavy side traded at least three times the light side one tick away, with both sides traded and the
+            size floors the ladder describes. It is a reading of this tape, not a signal: a thin bar flags easily, which is why the
+            ratio and the count sit next to each other rather than a single verdict.
+          </p>
+          <table className="small">
+            <thead><tr><th>bar (UTC)</th><th>delta</th><th>buy-heavy bands</th><th>sell-heavy bands</th><th>strongest</th><th>stacked</th></tr></thead>
+            <tbody>
+              {barImb.slice(-12).reverse().map((x) => (
+                <tr key={x.time}>
+                  <td>{hm(x.time)}</td>
+                  <td className={x.delta >= 0 ? "up" : "down"}>{x.delta >= 0 ? "+" : ""}{qty(x.delta)}</td>
+                  <td className={x.buy > 0 ? "up" : "dim"}>{x.buy}</td>
+                  <td className={x.sell > 0 ? "down" : "dim"}>{x.sell}</td>
+                  <td className="dim">{x.bestSide ? `${x.bestSide} ${x.best.toFixed(1)}x` : "none"}</td>
+                  <td className={x.stacked ? "warn" : "dim"}>{x.stacked ? "yes" : "no"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="dim small">Newest {Math.min(12, barImb.length)} of {barImb.length} bars on the ladder.</p>
         </>)}
       </div>
 
