@@ -34,12 +34,23 @@ export const hhmmss = (ms: number): string => new Date(ms).toLocaleTimeString("e
 
 export interface Freshness { text: string; stale: boolean }
 
+/** How old a read is, in words. A wall-clock time makes the reader do the subtraction, and a headline feed that is
+ *  an hour old reads as current until someone does it. */
+export function ageWords(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
+}
+
 /** One rule for saying how old a panel's data is, used by every panel that shows a read time.
  *  staleAfterMs is the point where the panel stops pretending to be current: past it the text says so. */
 export function freshness(
   at: number | null,
   now: number,
-  opts: { every?: string; staleAfterMs?: number; failedAt?: number | null } = {},
+  opts: { every?: string; staleAfterMs?: number; failedAt?: number | null; showAge?: boolean } = {},
 ): Freshness {
   if (at === null) return { text: "reading...", stale: false };
   // A failed read must never be dressed up as a successful one: the time shown is the last read that landed,
@@ -47,6 +58,7 @@ export function freshness(
   const failed = opts.failedAt != null && opts.failedAt > at ? opts.failedAt : null;
   const stale = failed !== null || (opts.staleAfterMs !== undefined && now - at > opts.staleAfterMs);
   const parts = [`read ${hhmmss(at)} local`];
+  if (opts.showAge) parts.push(`${ageWords(now - at)} ago`);
   if (opts.every) parts.push(`refreshes ${opts.every}`);
   if (failed !== null) parts.push(`the read at ${hhmmss(failed)} local did not land, so this is the last good read`);
   if (opts.staleAfterMs !== undefined && now - at > opts.staleAfterMs && failed === null) parts.push("stale: the last refresh has not landed");
