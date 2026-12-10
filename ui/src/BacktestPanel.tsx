@@ -88,11 +88,14 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   const lastHeld = useRef<number | null>(null);
   if (held !== null) lastHeld.current = held;
   const tracking = wholeBookMode ? held ?? lastHeld.current : null;
-  const sizeN = frozen ?? tracking ?? Number(size);
+  // What the field holds, and what the next press would actually use. They differ in whole-book mode, where the
+  // press re-reads the book rather than reusing the frozen size, so the preview must show the press's size and not
+  // the last run's: a refusal about the next press sitting above a result it did not refuse reads as a lie.
+  const fieldSize = frozen ?? tracking ?? Number(size);
+  const pressPreview = wholeBookMode ? held ?? lastHeld.current ?? fieldSize : fieldSize;
   const sizeShown = sizeFieldText(frozen, tracking, size);
-  const wantWalk = slipOverride === null && sizeMode === "book" && Number.isFinite(sizeN) && sizeN > 0;
-  // What the field says it will use, before the run: a refusal has to be visible before the press, not after it.
-  const preview = wantWalk ? walkBook(depth, "buy", sizeN) : null;
+  const wantWalk = slipOverride === null && sizeMode === "book" && Number.isFinite(pressPreview) && pressPreview > 0;
+  const preview = wantWalk ? walkBook(depth, "buy", pressPreview) : null;
   // One click that sizes the order to everything resting on the side a buy would hit: the market's size, not ours.
   const wholeBook = held;
 
@@ -103,7 +106,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
     }
     // In whole-book mode the size is read off the book at the moment of the press, not from the render before it,
     // so the press prices what is actually resting there rather than a snapshot the stream has already moved past.
-    const pressSize = wholeBookMode ? wholeBookSize(depth, "buy") ?? sizeN : sizeN;
+    const pressSize = wholeBookMode ? wholeBookSize(depth, "buy") ?? pressPreview : fieldSize;
     // Refuse before anything is fetched: a size the held book cannot fill has no number, and printing one anyway
     // is the failure this field exists to prevent.
     const walk = wantWalk ? walkBook(depth, "buy", pressSize) : null;
@@ -225,7 +228,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           <input type="number" value={splitPct} min={50} max={90} step={5}
             onChange={(e) => setSplitPct(Number(e.target.value))} />
         </label>
-        <button onClick={run} disabled={busy || (preview !== null && !preview.ok)}>{busy ? "Running..." : "Run backtest"}</button>
+        <button onClick={run} disabled={busy || (!wholeBookMode && preview !== null && !preview.ok)}>{busy ? "Running..." : "Run backtest"}</button>
       </div>
       <p className="dim small">
         {preset
@@ -242,11 +245,12 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       {(refusal ?? (preview && !preview.ok ? preview.reason : null)) && (
         <div className="warn small">
           {refusal ?? (preview && !preview.ok ? preview.reason : "")} Nothing is printed for a size the depth held here cannot fill.
+          {ranAt && ranAt.size !== null && <> This is about the next press: the result below was run at {ranAt.size} {baseOf(symbol)}.</>}
         </div>
       )}
       {preview && preview.ok && !refusal && (
         <p className="dim small">
-          {wholeBookMode ? "The book now: " : "Preview: "}{fmtBps(preview.walk.bps)} bps for {sizeN} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
+          {wholeBookMode ? "The book now: " : "Preview: "}{fmtBps(preview.walk.bps)} bps for {pressPreview} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
         </p>
       )}
       <p className="dim small">
