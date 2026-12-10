@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absorption, barImbalance, deltaSeries, diagonalFlags, divergenceRate, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, barImbalance, deltaSeries, diagonalFlags, divergenceRate, divergences, icebergs, sessionProfile, sessions, utcSessionLabel, utcSessionStart } from "./orderflowDesk";
 import type { Candle, Trade } from "./types";
 
 const bar = (i: number, o: number, h: number, l: number, c: number, v = 10): Candle => ({ time: 1_800_000_000 + i * 60, open: o, high: h, low: l, close: c, volume: v });
@@ -239,5 +239,20 @@ describe("divergenceRate", () => {
     expect(r.bars).toBe(0);
     expect(r.ungated).toBe(0);
     expect(r.byThreshold[0].ratePct).toBe(0);
+  });
+});
+
+describe("utcSessionStart and utcSessionLabel", () => {
+  it("puts a bar on the UTC day it belongs to, not the reader's local day", () => {
+    // 2026-12-10T23:30:00Z and 2026-12-10T00:30:00Z are the same UTC session.
+    expect(utcSessionStart(Date.UTC(2026, 11, 10, 23, 30))).toBe(Date.UTC(2026, 11, 10));
+    expect(utcSessionStart(Date.UTC(2026, 11, 10, 0, 30))).toBe(Date.UTC(2026, 11, 10));
+    // One second before UTC midnight belongs to the previous session.
+    expect(utcSessionStart(Date.UTC(2026, 11, 10, 23, 59, 59))).toBe(Date.UTC(2026, 11, 10));
+    expect(utcSessionStart(Date.UTC(2026, 11, 11, 0, 0, 0))).toBe(Date.UTC(2026, 11, 11));
+  });
+  it("labels a session as a plain UTC date", () => {
+    expect(utcSessionLabel(Date.UTC(2026, 11, 10, 23, 30))).toBe("2026-12-10");
+    expect(utcSessionLabel(Date.UTC(2026, 0, 1, 0, 0))).toBe("2026-01-01");
   });
 });
