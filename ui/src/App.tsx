@@ -42,7 +42,7 @@ export default function App() {
   const [symbol, setSymbol] = useState("BTCUSDT");
   const [interval, setIntervalValue] = useState("5m");
   const live = useEngine(symbol);
-  const { candles: history, error, loadingOlder, reachedStart, loadOlder } = useCandleHistory(symbol, interval);
+  const { candles: history, error, refreshError, refreshFailedSince, loadingOlder, reachedStart, loadOlder } = useCandleHistory(symbol, interval);
   const theme = useTheme();
   const [chartType, setChartType] = useState<ChartType>("candles");
   const [ind, setInd] = useState<Indicators>(DEFAULT_IND);
@@ -169,6 +169,12 @@ export default function App() {
           <ChartControls chartType={chartType} setChartType={setChartType} ind={ind} setInd={setInd} compare={compare} setCompare={setCompare} panels={panels} setPanels={setPanels} workspaces={workspaces} setWorkspaces={setWorkspaces} current={currentWs} apply={applyWs} />
           {cmpErr && <div className="warn">{cmpErr}</div>}
           {error && <div className="warn">Could not load candles: {error}</div>}
+          {refreshFailedSince !== null && (
+            <div className="warn">
+              The 20-second candle refresh stopped answering at {new Date(refreshFailedSince).toLocaleTimeString()}
+              {refreshError ? ` (${refreshError})` : ""}, so the newest candle here is older than the clock while the price keeps updating.
+            </div>
+          )}
           <div className="tabs">
             <button className={tab === "chart" ? "active" : ""} onClick={() => setTab("chart")}>Chart</button>
             <button className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>Backtest</button>
