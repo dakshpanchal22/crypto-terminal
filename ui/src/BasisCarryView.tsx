@@ -47,6 +47,7 @@ export function BasisCarryView() {
   const [spot, setSpot] = useState<SpotLeg[]>([]);
   const [now, setNow] = useState(Date.now());
   const [readAt, setReadAt] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(true);
 
   useEffect(() => {
@@ -66,9 +67,10 @@ export function BasisCarryView() {
           setSpot(s);
           setReadAt(at);
           setNow(Date.now());
+          setFailAt(null);
           setBusy(false);
         })
-        .catch(() => { if (!dead) setBusy(false); });
+        .catch(() => { if (!dead) { setBusy(false); setFailAt(Date.now()); } });
     };
     setBusy(true);
     load();
@@ -91,6 +93,7 @@ export function BasisCarryView() {
           {PERP_COINS.map((c) => <button key={c} className={c === base ? "active" : ""} onClick={() => setBase(c)}>{c}</button>)}
           <span className="dim small">
             refreshed every 20 s{readAt ? `, read ${new Date(readAt).toLocaleTimeString()}` : ""}
+            {failAt && readAt && failAt > readAt ? ` · the read at ${new Date(failAt).toLocaleTimeString()} did not land, so this is the last good read` : ""}
           </span>
         </div>
         <p className="dim small">
