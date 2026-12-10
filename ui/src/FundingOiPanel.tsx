@@ -70,7 +70,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   return (
     <div className="panel deriv">
       <h3>Funding &amp; open interest <span className="dim">({base} perpetuals)</span></h3>
-      <table className="deriv-table">
+      <table className="deriv-table fit-table">
         <thead>
           <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next</th><th className="r">Open interest</th></tr>
         </thead>
@@ -103,7 +103,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
         <b>Stored history · change over 1h, 4h, 24h</b>
         {storedVenues.length > 0 ? (
           <>
-            <table className="deriv-table">
+            <table className="deriv-table fit-table">
               <thead>
                 <tr><th>Open interest</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
               </thead>
@@ -120,7 +120,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
                 ))}
               </tbody>
             </table>
-            <table className="deriv-table">
+            <table className="deriv-table fit-table">
               <thead>
                 <tr><th>Funding</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
               </thead>
