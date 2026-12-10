@@ -204,34 +204,40 @@ describe("barImbalance", () => {
 });
 
 describe("divergenceRate", () => {
-  // A series where price rises and cumulative delta falls every bar: the rule fires on every bar, which is exactly
-  // the case the page has to be honest about.
+  // Price rises while cumulative delta falls every bar: the rule fires on every bar it can, which is the case the
+  // page has to be honest about.
   const allFlag = (n: number) => Array.from({ length: n }, (_, i) => ({ time: i * 60_000, delta: -1, cum: 100 - i * 5, close: 100 + i }));
-  // A series where price and delta move together: nothing flags, gated or not.
+  // Price and delta move together: nothing flags, gated or not.
   const noneFlag = (n: number) => Array.from({ length: n }, (_, i) => ({ time: i * 60_000, delta: 1, cum: 100 + i * 5, close: 100 + i }));
 
-  it("reports the flag rate as a share of bars", () => {
-    const r = divergenceRate(allFlag(10), 3, 2);
+  it("reports the flag rate per threshold and ungated", () => {
+    const r = divergenceRate(allFlag(10), 3, [2, 5, 10]);
     expect(r.bars).toBe(10);
-    expect(r.flagged).toBe(7);
-    expect(r.ratePct).toBe(70);
+    expect(r.ungated).toBe(7);
+    expect(r.byThreshold.map((t) => t.minPct)).toEqual([2, 5, 10]);
+    // A 15-point cumulative move on a base near 85 clears every gate here.
+    expect(r.byThreshold.every((t) => t.flagged === 7)).toBe(true);
+    expect(r.byThreshold[0].ratePct).toBe(70);
+  });
+
+  it("shows a gate that bites when the move is small", () => {
+    // Cumulative delta creeps: 1 point per bar on a base of 1000 is 0.1% over three bars, under every gate.
+    const flat = (n: number) => Array.from({ length: n }, (_, i) => ({ time: i * 60_000, delta: -1, cum: 1000 - i, close: 100 + i }));
+    const r = divergenceRate(flat(10), 3, [2]);
+    expect(r.ungated).toBe(7);
+    expect(r.byThreshold[0].flagged).toBe(0);
   });
 
   it("says nothing flags when price and delta agree", () => {
-    const r = divergenceRate(noneFlag(10), 3, 2);
-    expect(r.flagged).toBe(0);
-    expect(r.ratePct).toBe(0);
-  });
-
-  it("counts what the gate removed against the ungated rule", () => {
-    const series = allFlag(10);
-    const r = divergenceRate(series, 3, 2);
-    expect(r.ungated).toBeGreaterThanOrEqual(r.flagged);
-    expect(r.gateRemoved).toBe(r.ungated - r.flagged);
+    const r = divergenceRate(noneFlag(10), 3, [2]);
+    expect(r.byThreshold[0].flagged).toBe(0);
+    expect(r.ungated).toBe(0);
   });
 
   it("returns a zero rate for an empty series rather than dividing by zero", () => {
-    const r = divergenceRate([], 3, 2);
-    expect(r).toEqual({ bars: 0, flagged: 0, ungated: 0, gateRemoved: 0, ratePct: 0 });
+    const r = divergenceRate([], 3, [2]);
+    expect(r.bars).toBe(0);
+    expect(r.ungated).toBe(0);
+    expect(r.byThreshold[0].ratePct).toBe(0);
   });
 });
