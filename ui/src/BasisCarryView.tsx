@@ -140,7 +140,7 @@ export function BasisCarryView() {
                   <td className={r.basisBps === null ? "dim" : r.basisBps >= 0 ? "up" : "down"}>{bps(r.basisBps)}</td>
                   <td className="dim">{age(oldestLegAge(r, now))}</td>
                   <td className={r.carryApr === null ? "dim" : r.carryApr >= 0 ? "up" : "down"}>{apr(r.carryApr)}</td>
-                  <td className="dim small">{r.error ?? (r.carryApr !== null && r.carryApr < 0 ? "fees and funding outweigh each other" : "")}</td>
+                  <td className="dim small">{r.error ?? r.carryNote}</td>
                 </tr>
               ))}
             </tbody>
