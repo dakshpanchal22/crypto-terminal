@@ -4,7 +4,7 @@
 // that one story. Nothing is scored or rewritten here, and a feed that is down is shown as down.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Fresh } from "./Fresh";
+import { Fresh, ReadFailed } from "./Fresh";
 import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
 import { assetFilters, clusterStories, corroboration, diffSnapshot, parseSnapshot, publicationOrder, sourceQuality, takeSnapshot, type NewsSnapshot, type StoryCluster } from "./newsDesk";
 import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
@@ -32,6 +32,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const [briefBusy, setBriefBusy] = useState(false);
   const [snapshot, setSnapshot] = useState<NewsSnapshot | null>(() => parseSnapshot(localStorage.getItem(SNAP_KEY)));
   const lastHash = useRef<string | null>(null);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     let dead = false;
@@ -73,7 +74,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
     load();
     const t = setInterval(load, 60000);
     return () => { dead = true; clearInterval(t); };
-  }, []);
+  }, [tick]);
 
   // Stories, not headlines: one row per event, ranked by the impact score whose basis is printed on the row.
   const clusters = useMemo(() => clusterStories(items, now), [items, now]);
@@ -82,6 +83,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const chips = useMemo(() => assetFilters(clusters, 8), [clusters]);
   // How much of tonight's news has a single carrier. Shown in the header because it is a fact about the feed a
   // reader should feel, not a number to go looking for.
+  const failed = !!failAt && !busy;
   const singleCount = useMemo(() => clusters.filter((c) => corroboration(c).single).length, [clusters]);
 
   const shown = useMemo(() => clusters.filter((c) => {
@@ -104,7 +106,16 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   return (
     <div className="panel news">
       <h3>
-        News <span className="dim">({clusters.length} stories from {items.length} headlines{up.length ? `, ${up.length} sources` : ""}{singleCount ? `, ${singleCount} with only one outlet` : ""})</span>
+        News{" "}
+        {/* Zero is a claim. With a failed read and nothing held there is nothing to count, so the header says so
+            instead of printing "0 stories from 0 headlines" next to a brief that just read 24 headlines. */}
+        <span className="dim">
+          {failed && !items.length
+            ? "(feed read failed, nothing to count)"
+            : items.length
+              ? `(${clusters.length} stories from ${items.length} headlines${up.length ? `, ${up.length} sources` : ""}${singleCount ? `, ${singleCount} with only one outlet` : ""})`
+              : busy ? "(reading the feeds...)" : "(the feeds answered and carried no stories)"}
+        </span>
         {diff.added.length > 0 && <button className="news-new" onClick={() => setNewOnly((v) => !v)} title="Headlines that were not in the feed at your last check. Click to show only those.">{diff.added.length} new</button>}
       </h3>
       <div className="toolbar">
@@ -134,7 +145,14 @@ export function NewsPanel({ symbol }: { symbol: string }) {
       {busy && items.length === 0 && <p className="dim">Loading headlines...</p>}
       {!busy && items.length === 0 && <p className="small dim">{err ? `Feed error: ${err}` : "No headlines came back from any source right now."}</p>}
       {items.length > 0 && shown.length === 0 && <p className="small dim">Nothing matches that filter right now.</p>}
-      <ul className="news-list">
+      {failed && !items.length && (
+        <ReadFailed
+          what="the news feed"
+          why={err}
+          onRetry={() => { setBusy(true); setTick((t) => t + 1); }}
+        />
+      )}
+      {!(failed && !items.length) && <ul className="news-list">
         {shown.slice(0, 12).map((c) => {
           const q = sourceQuality(c.lead.source);
           const others = c.items.slice(1, 3);
@@ -162,7 +180,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
             </li>
           );
         })}
-      </ul>
+      </ul>}
       {down.length > 0 && <p className="small dim">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}.</p>}
       {when && <Fresh at={when} every="every minute" failedAt={failAt} />}
       {when && (
