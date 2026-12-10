@@ -21,6 +21,7 @@ export interface PerpLeg {
   fundingRate: number | null; // per funding interval, as a fraction
   intervalHours: number; // the venue's own funding interval: 8h and 1h are not comparable
   at: number;
+  error: string | null; // why the venue gave nothing at all: blocked, refused, timed out
 }
 
 export interface CarryRow {
@@ -89,9 +90,15 @@ export function carryRows(perp: PerpLeg[], spot: SpotLeg[], opts: { roundTripFee
     // Carry needs both legs: a funding rate on a venue whose mark or spot leg is
     // missing is not a carry you could have held, so it stays blank.
     const carryApr = fundingApr === null || p.mark === null || spotPx === null ? null : fundingApr - drag;
+    // Two different failures, kept apart on purpose: a venue that refused from
+    // this network is our environment, a venue that answered without a price is
+    // our parser. Only the second one is ours to fix.
     let error: string | null = null;
-    if (p.mark === null) error = "this venue did not answer with a mark price";
-    else if (spotPx === null) error = "no spot quote to compare against";
+    if (p.mark === null) {
+      error = p.error
+        ? `this venue did not answer at all: ${p.error}`
+        : "this venue answered but returned no mark price";
+    } else if (spotPx === null) error = "no spot quote to compare against";
     return {
       perpVenue: p.venue,
       spotVenue: s?.venue ?? "-",
