@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareQuotes, parseBitgetSpot, parseCoinbaseSpot, parseGateSpot, parseKrakenSpot, parseOkxSpot, type SpotQuote } from "./spotVenues";
+import { VENUES, compareQuotes, parseBinanceSpot, parseBitgetSpot, parseBybitSpot, parseCoinbaseSpot, parseGateSpot, parseKrakenSpot, parseMexcSpot, parseOkxSpot, type SpotQuote } from "./spotVenues";
 
 const at = Date.UTC(2026, 11, 9, 19, 22, 0);
 
@@ -26,6 +26,30 @@ describe("venue parsers", () => {
     expect(q.bid).toBe(49742.2);
     expect(q.ask).toBe(49765.1);
     expect(q.volumeUsd).toBeCloseTo(297.58 * 49792.5, 1);
+  });
+  it("reads Binance spot through its data mirror", () => {
+    const q = parseBinanceSpot({ symbol: "BTCUSDT", bidPrice: "48268.37000000", askPrice: "48268.38000000", lastPrice: "48268.38000000", quoteVolume: "2172414978.33146020" }, "BTC", at);
+    expect(q.venue).toBe("Binance");
+    expect(q.bid).toBe(48268.37);
+    expect(q.ask).toBe(48268.38);
+    expect(q.volumeUsd).toBeCloseTo(2172414978.33, 2);
+    expect(q.error).toBeNull();
+  });
+  it("reads Bybit spot, and reports the venue's own message when it answers with none", () => {
+    const q = parseBybitSpot({ retCode: 0, result: { category: "spot", list: [{ symbol: "BTCUSDT", bid1Price: "49760.7", ask1Price: "49760.8", lastPrice: "49760.76", turnover24h: "402661608.07" }] } }, "BTC", at);
+    expect(q.bid).toBe(49760.7);
+    expect(q.volumeUsd).toBeCloseTo(402661608.07, 2);
+    const bad = parseBybitSpot({ retCode: 10001, retMsg: "params error" }, "BTC", at);
+    expect(bad.error).toBe("venue said: params error");
+    expect(bad.bid).toBeNull();
+  });
+  it("reads MEXC spot and reports a missing row as an error rather than a zero", () => {
+    const q = parseMexcSpot({ symbol: "BTCUSDT", bidPrice: "49744.13", askPrice: "49744.14", lastPrice: "49744.14", quoteVolume: "180000000.5" }, "BTC", at);
+    expect(q.ask).toBe(49744.14);
+    expect(q.volumeUsd).toBeCloseTo(180000000.5, 1);
+    const bad = parseMexcSpot({ msg: "Invalid symbol" }, "BTC", at);
+    expect(bad.error).toBe("venue said: Invalid symbol");
+    expect(bad.last).toBeNull();
   });
   it("marks Coinbase as USD and says so when it does not answer", () => {
     const q = parseCoinbaseSpot({ ask: "49744.14", bid: "49744.13", price: "49744.14", volume: "21290.7" }, "BTC", at);
@@ -106,5 +130,30 @@ describe("comparison", () => {
     expect(c.rows.find((r) => r.venue === "Coinbase")!.devBps).toBeNull();
     expect(c.rows.find((r) => r.venue === "Gate")!.devBps).toBeNull();
     expect(c.median).toBeCloseTo(100.1, 6);
+  });
+});
+
+describe("the answering list is derived, not written down", () => {
+  it("splits the refresh into who answered and what the rest said", () => {
+    const c = compareQuotes([
+      quote("Binance", 100, 100.1, 9e8),
+      quote("OKX", 100, 100.2, 5e8),
+      { ...quote("Bybit", null, null, null), error: "Failed to fetch" },
+      { ...quote("MEXC", null, null, null), error: "Failed to fetch" },
+    ], at);
+    expect(c.answered).toEqual(["Binance", "OKX"]);
+    expect(c.refused).toEqual([
+      { venue: "Bybit", reason: "Failed to fetch" },
+      { venue: "MEXC", reason: "Failed to fetch" },
+    ]);
+    // The sentence can never claim a venue is refused while its row shows a live quote: both come from this array.
+    expect(c.answered).not.toContain("Bybit");
+  });
+  it("keeps a venue in the probe list even when it has never answered", () => {
+    const ids = VENUES.map((v) => v.id);
+    expect(ids).toContain("binance");
+    expect(ids).toContain("bybit");
+    expect(ids).toContain("mexc");
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
