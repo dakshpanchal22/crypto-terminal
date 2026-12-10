@@ -311,3 +311,13 @@ export function corroboration(c: StoryCluster): Corroboration {
     single: false,
   };
 }
+
+export interface TimelineEntry { source: string; title: string; link: string; published: number; lead: boolean }
+
+/** One story as the order the outlets published it. This is publication order, which is not the order the facts
+ *  happened: a smaller desk can publish first and a wire can sit on a fact. The panel says so where it shows this. */
+export function publicationOrder(c: StoryCluster): TimelineEntry[] {
+  return [...c.items]
+    .sort((a, b) => a.published - b.published)
+    .map((i) => ({ source: i.source, title: i.title, link: i.link, published: i.published, lead: i.id === c.lead.id }));
+}
