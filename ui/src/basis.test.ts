@@ -48,7 +48,7 @@ describe("spot leg choice", () => {
       { venue: "Kraken", last: 100_000, at: at - 9_000 },
       { venue: "Coinbase", last: 100_050, at: at - 500 },
     ];
-    const [row] = carryRows([{ venue: "Bybit", mark: 100_200, fundingRate: 0.0001, intervalHours: 8, at }], spot);
+    const [row] = carryRows([{ venue: "Bybit", mark: 100_200, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
     expect(row.spotVenue).toBe("Coinbase");
     expect(row.sameVenue).toBe(false);
     expect(row.basisBps).toBeCloseTo(((100_200 - 100_050) / 100_050) * 10_000, 6);
@@ -69,7 +69,7 @@ describe("carry rows", () => {
   ];
 
   it("nets the fee assumption off the annualised funding", () => {
-    const [row] = carryRows([{ venue: "OKX", mark: 100_100, fundingRate: 0.0001, intervalHours: 8, at }], spot);
+    const [row] = carryRows([{ venue: "OKX", mark: 100_100, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
     expect(row.sameVenue).toBe(true);
     expect(row.basisBps).toBeCloseTo(10, 6);
     expect(row.carryApr).toBeCloseTo(0.1095 - row.feeDragApr, 9);
@@ -77,12 +77,12 @@ describe("carry rows", () => {
   });
 
   it("names why a row could not be computed instead of showing zero", () => {
-    const [noMark] = carryRows([{ venue: "Bybit", mark: null, fundingRate: 0.0001, intervalHours: 8, at }], spot);
+    const [noMark] = carryRows([{ venue: "Bybit", mark: null, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
     expect(noMark.carryApr).toBeNull();
     expect(noMark.error).toContain("mark price");
-    const [noSpot] = carryRows([{ venue: "Binance", mark: 100_000, fundingRate: 0.0001, intervalHours: 8, at }], []);
+    const [noSpot] = carryRows([{ venue: "Binance", mark: 100_000, fundingRate: 0.0001, intervalHours: 8, at, error: null }], []);
     expect(noSpot.error).toContain("no spot quote");
-    const [noFunding] = carryRows([{ venue: "OKX", mark: 100_000, fundingRate: null, intervalHours: 8, at }], spot);
+    const [noFunding] = carryRows([{ venue: "OKX", mark: 100_000, fundingRate: null, intervalHours: 8, at, error: null }], spot);
     expect(noFunding.carryApr).toBeNull();
     expect(noFunding.basisBps).not.toBeNull(); // the basis is still real even when funding is missing
   });
@@ -90,9 +90,9 @@ describe("carry rows", () => {
   it("ranks by net carry and puts rows it could not compute last", () => {
     const rows = carryRows(
       [
-        { venue: "OKX", mark: 100_100, fundingRate: 0.0001, intervalHours: 8, at },
-        { venue: "Bitget", mark: 100_200, fundingRate: 0.0003, intervalHours: 8, at },
-        { venue: "Bybit", mark: null, fundingRate: 0.0009, intervalHours: 8, at },
+        { venue: "OKX", mark: 100_100, fundingRate: 0.0001, intervalHours: 8, at, error: null },
+        { venue: "Bitget", mark: 100_200, fundingRate: 0.0003, intervalHours: 8, at, error: null },
+        { venue: "Bybit", mark: null, fundingRate: 0.0009, intervalHours: 8, at, error: null },
       ],
       spot,
     );
@@ -102,8 +102,16 @@ describe("carry rows", () => {
     expect(ranked[2].perpVenue).toBe("Bybit");
   });
 
+  it("keeps a refused venue apart from one that answered without a price", () => {
+    const [blocked] = carryRows([{ venue: "Binance", mark: null, fundingRate: null, intervalHours: 8, at, error: "Failed to fetch" }], spot);
+    expect(blocked.error).toContain("did not answer at all");
+    expect(blocked.error).toContain("Failed to fetch");
+    const [gap] = carryRows([{ venue: "Binance", mark: null, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
+    expect(gap.error).toContain("answered but returned no mark price");
+  });
+
   it("reports the age of the older leg", () => {
-    const [row] = carryRows([{ venue: "OKX", mark: 100_100, fundingRate: 0.0001, intervalHours: 8, at }], spot);
+    const [row] = carryRows([{ venue: "OKX", mark: 100_100, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
     expect(oldestLegAge(row, at)).toBe(2_000);
   });
 });
