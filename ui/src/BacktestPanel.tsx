@@ -4,6 +4,7 @@
 // sit side by side so the cost gap is visible, and when a rule only worked where it was fitted the panel says so
 // in words instead of leaving the reader to compare two percentages.
 
+import { fmtDay } from "./format";
 import { useEffect, useRef, useState } from "react";
 import { runBacktest, splitAndFit, walkForward, BacktestResult, FoldResult, SplitResult } from "./backtest";
 import { Candle } from "./types";
@@ -14,7 +15,6 @@ import type { Depth } from "./types";
 import { BookCompare } from "./BookCompare";
 import { ReadFailed } from "./Fresh";
 import { useProviderRetry } from "./retry";
-import { fmtDay } from "./format";
 
 const fmt = (n: number, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : "-");
 const day = (sec: number) => fmtDay(sec * 1000);
@@ -385,8 +385,8 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
                   {foldResults.map((f) => (
                     <tr key={f.fold}>
                       <td>{f.fold}</td>
-                      <td className="dim">{new Date(f.fromTime * 1000).toLocaleDateString()}</td>
-                      <td className="dim">{new Date(f.toTime * 1000).toLocaleDateString()}</td>
+                      <td className="dim">{fmtDay(f.fromTime * 1000)}</td>
+                      <td className="dim">{fmtDay(f.toTime * 1000)}</td>
                       <td className={"r " + cls(f.metrics.totalReturnPct)}>{fmt(f.metrics.totalReturnPct)}%</td>
                       <td className="r down">{fmt(f.metrics.maxDrawdownPct)}%</td>
                       <td className="r">{f.metrics.trades}</td>
@@ -406,4 +406,4 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       )}
     </div>
   );
-            }
+}
