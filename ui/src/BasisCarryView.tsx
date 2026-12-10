@@ -56,7 +56,7 @@ export function BasisCarryView() {
       const symbol = `${base}USDT`;
       Promise.all([
         fetchDerivatives(symbol).then((rows) =>
-          rows.map((r) => ({ venue: r.venue, mark: r.markPrice, fundingRate: r.fundingRate, intervalHours: r.intervalHours, at }) as PerpLeg),
+          rows.map((r) => ({ venue: r.venue, mark: r.markPrice, fundingRate: r.fundingRate, intervalHours: r.intervalHours, at, error: r.error }) as PerpLeg),
         ),
         Promise.all(SPOT_VENUES.map((v) => fetchSpotLeg(v.id, base, at))),
       ])
