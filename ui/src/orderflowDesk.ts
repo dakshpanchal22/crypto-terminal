@@ -99,6 +99,18 @@ export function absorption(trades: Trade[] | null | undefined, candles: Candle[]
   return rows.filter((r) => r.volume >= volCut && r.rangePct <= rangeCut).sort((a, b) => b.time - a.time);
 }
 
+/** The UTC calendar day a bar belongs to. Sessions are UTC days everywhere on this page, so a bar's session is
+ *  a pure function of its time and never depends on the reader's timezone. */
+export function utcSessionStart(ms: number): number {
+  const day = 24 * 60 * 60_000;
+  return Math.floor(ms / day) * day;
+}
+
+/** The UTC session a bar belongs to, as YYYY-MM-DD. Used to label a row that may come from an earlier session. */
+export function utcSessionLabel(ms: number): string {
+  return new Date(utcSessionStart(ms)).toISOString().slice(0, 10);
+}
+
 export interface SessionProfile { fromMs: number; toMs: number; poc: number | null; vah: number | null; val: number | null; prints: number; volume: number }
 
 /** Volume at price for one session window, measured from the tape. Null when the tape does not reach it. */
