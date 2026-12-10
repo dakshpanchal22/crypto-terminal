@@ -18,13 +18,23 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
     let cancelled = false;
     setLiqs(null);
     const load = () =>
-      fetchLiquidations(symbol).then((r) => {
-        if (cancelled) return;
-        setLiqs(r.liqs);
-        setErrors(r.errors);
-      });
+      fetchLiquidations(symbol)
+        .then((r) => {
+          if (cancelled) return;
+          setLiqs(r.liqs);
+          setErrors(r.errors);
+        })
+        .catch((e) => {
+          // A rejected read used to leave the panel saying "reading liquidations" forever.
+          if (cancelled) return;
+          setLiqs([]);
+          setErrors([String((e as Error)?.message ?? e).slice(0, 60)]);
+        });
     load();
-    const loadMajors = () => fetchLiquidationsMany(MAJORS).then((r) => { if (!cancelled) { setMajors(r); setSeenAt(Date.now()); } }).catch(() => {});
+    const loadMajors = () =>
+      fetchLiquidationsMany(MAJORS)
+        .then((r) => { if (!cancelled) { setMajors(r); setSeenAt(Date.now()); } })
+        .catch((e) => { if (!cancelled) setMajors({ liqs: [], errors: [String((e as Error)?.message ?? e).slice(0, 60)] }); });
     loadMajors();
     const t = setInterval(load, 60000);
     const t2 = setInterval(loadMajors, 60000);
@@ -47,7 +57,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
         return (
           <div className="small" style={{ marginBottom: 6 }}>
             <b className={c.verdict === "forced" ? "down" : c.verdict === "elevated" ? undefined : "dim"}>Cascade read (BTC, ETH, SOL):</b>{" "}
-            <span className={c.verdict === "forced" ? "down" : "dim"}>{cascadeTone(c)}</span>
+            <span className={c.verdict === "forced" ? "down" : "dim"}>{cascadeTone(c, { unavailable: majors.errors })}</span>
             <div className="dim">
               Measured from {majors.liqs.length} venue events{seenAt ? `, newest ${fresh === null ? "none" : `${fresh}s`} old when last polled` : ""}
               {c.ratio === null ? "" : `, trailing pace ${formatUsd(c.baselinePerMin)}/min over ${Math.round(c.minutes)} min`}.
