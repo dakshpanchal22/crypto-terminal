@@ -1,6 +1,6 @@
 // Liquidations panel: forced closes on OKX and Gate (public data).
 import { useEffect, useState } from "react";
-import { Fresh } from "./Fresh";
+import { Fresh, ReadFailed } from "./Fresh";
 import { cascade, cascadeTone, fetchLiquidations, fetchLiquidationsMany, formatUsd, Liq, summarize, tone } from "./liquidations";
 import { num0 } from "./format";
 
@@ -14,6 +14,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
   const [majors, setMajors] = useState<{ liqs: Liq[]; errors: string[] } | null>(null);
   const [seenAt, setSeenAt] = useState(0);
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +51,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
       clearInterval(t);
       clearInterval(t2);
     };
-  }, [symbol]);
+  }, [symbol, retry]);
 
   const s = liqs ? summarize(liqs, Date.now() - WINDOWS[win][1]) : null;
   const total = s ? s.longUsd + s.shortUsd : 0;
@@ -77,7 +78,8 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
       <div className="toolbar">
         {WINDOWS.map(([n], i) => <button key={n} className={i === win ? "active" : ""} onClick={() => setWin(i)}>{n}</button>)}
       </div>
-      {!s && <p className="dim">reading liquidations from the venues...</p>}
+      {!s && failAt && <ReadFailed what="liquidations from the venues" why={errors.join(", ")} onRetry={() => setRetry((n) => n + 1)} />}
+      {!s && !failAt && <p className="dim">reading liquidations from the venues...</p>}
       {s && (
         <>
           <div className="liq-bar" title="long vs short liquidated">
