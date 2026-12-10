@@ -42,6 +42,9 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
 
   useEffect(() => {
     let dead = false;
+    // Funding and open interest belong to one coin. Drop the last coin's rows and its stored snapshot on a switch,
+    // so a slow or failed read can never leave them on screen under the new symbol.
+    setRows([]); setWhen(null); setFailAt(null); setBusy(true); setStored(null); setStoredErr(null);
     const loadStored = () => fetchStoredDeriv(HISTORY_API, base)
       .then((d) => { if (!dead) { setStored(d); setStoredErr(d.error); } })
       .catch((e) => { if (!dead) setStoredErr(String((e as Error)?.message ?? e).slice(0, 80)); });
