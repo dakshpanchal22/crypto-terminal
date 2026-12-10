@@ -129,12 +129,25 @@ export function OrderFlowView() {
     }, 15_000);
     void (async () => {
      try {
-      // The saved tape comes first, so a reload continues the measured window instead of restarting it.
-      setStage("checking storage");
-      const available = await tapeStoreAvailable();
+      // The stream is the only thing that produces data quickly, so it opens first. A first visit has nothing
+      // saved and no seed, and waiting on the store and then the REST seed before opening the stream left a cold
+      // page on "connecting" for 15 to 25 seconds with no number on it. The contract size is the one thing the
+      // stream needs first, because it decides whether a print size is coins or contracts.
+      setStage("reading the contract size");
+      const cvP = fetchCtVal(coin);
+      const storeP = tapeStoreAvailable();
+      const cv = await cvP;
+      if (dead) return;
+      setCtVal(cv);
+      setStage("opening the streams");
+      handle = openTradeStream("OKX", coin, cv, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) setStage("stream open, waiting for prints"); else if (st.reconnects > 0) setStage("stream dropped, reconnecting (" + st.reconnects + ")"); } });
+      handle2 = openTradeStream("BITGET", coin, cv, push, (st) => { if (!dead) setBitgetStatus(st); });
+      // The saved tape and the REST seed fill in behind the stream, and merge by venue and trade id, so a print
+      // that arrives both ways is counted once.
+      setStage("reading the saved tape");
+      const available = await storeP;
       if (dead) return;
       if (!available) setStoreNote("This browser will not keep a tape (storage blocked or cleared), so the measured window restarts on reload.");
-      setStage("reading the saved tape");
       const saved = available ? await hydrateTape(key) : [];
       if (dead) return;
       if (saved.length) {
@@ -142,18 +155,11 @@ export function OrderFlowView() {
         setStored({ prints: saved.length, oldest: saved[0].time });
         flushedMs = saved[saved.length - 1].time;
       }
-      setStage("reading the contract size");
-      const cv = await fetchCtVal(coin);
-      if (dead) return;
-      setCtVal(cv);
       setStage("seeding from the REST tape");
       const seed = await fetchPerpTrades(coin).catch(() => ({ trades: [], windowMs: 0, errors: [] as string[] }));
       if (dead) return;
       if (seed.trades.length) push(seed.trades);
       if (seed.errors.length) setSeedNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
-      setStage("opening the streams");
-      handle = openTradeStream("OKX", coin, cv, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) setStage("stream open, waiting for prints"); else if (st.reconnects > 0) setStage("stream dropped, reconnecting (" + st.reconnects + ")"); } });
-      handle2 = openTradeStream("BITGET", coin, cv, push, (st) => { if (!dead) setBitgetStatus(st); });
       if (available) {
         flushTimer = window.setInterval(() => {
           const fresh = buffer.filter((t) => t.time > flushedMs);
