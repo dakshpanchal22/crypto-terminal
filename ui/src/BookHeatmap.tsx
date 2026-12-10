@@ -1,3 +1,4 @@
+import { qtyShort } from "./format";
 // Liquidity heatmap for the Order Flow desk: resting size by price band over time,
 // polled from a public perp order book. Measured only: the page states its window.
 
@@ -8,7 +9,9 @@ const POLL_MS = 6000;
 const MAX_SNAPS = 200; // 20 minutes at 6s
 const span = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)}m` : `${Math.max(1, Math.round(ms / 1000))}s`);
 const px = (v: number) => (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 0 }) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
-const size = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v >= 0.01 ? v.toFixed(3) : v.toFixed(5));
+// One formatter for sizes everywhere: the local copy compared the signed value, so a zero or a negative fell
+// through to five decimals (0.00000) and printed beside a k-scaled neighbour.
+const size = (v: number) => qtyShort(v);
 
 async function fetchBook(coin: string): Promise<BookSnap | null> {
   const t = Date.now();
