@@ -3,7 +3,7 @@
 // mempool.space for Bitcoin, a public JSON-RPC for Ethereum gas, DefiLlama for TVL / DEX volume / stablecoin supply,
 // and OKX tickers for the prices used to put costs in dollars.
 import { useEffect, useMemo, useState } from "react";
-import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
+import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, missingSources, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
 import { lendingProtocols, loadDefi as loadDefiSnapshot, type DefiSnapshot } from "./defi";
 import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainDex, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
 import { parseOkxSpot } from "./spotVenues";
@@ -81,6 +81,7 @@ async function loadDefi(): Promise<DefiData> {
 
 export function NetworkView() {
   const [btc, setBtc] = useState<BtcNetwork | null>(null);
+  const [sources, setSources] = useState<string[]>([]);
   const [gas, setGas] = useState<{ gwei: number | null; error: string | null } | null>(null);
   const [btcUsd, setBtcUsd] = useState<number | null>(null);
   const [ethUsd, setEthUsd] = useState<number | null>(null);
@@ -110,20 +111,25 @@ export function NetworkView() {
       if (dead) return;
       const h = Number(height);
       const mem = parseMempool(mempool ?? {});
-      setBtc({
+      const next: BtcNetwork = {
         height: Number.isFinite(h) && h > 0 ? h : null,
         mempoolTx: mem.count,
         mempoolVsizeMb: mem.vsizeMb,
         mempoolFeeBtc: mem.feeBtc,
         fees: parseFeeTiers(fees ?? {}),
         hashrateEhs: parseHashrateEhs(hashrate ?? {}),
-        error: fees || mempool ? null : "mempool.space did not answer",
-      });
+        error: null,
+      };
+      const btcPx = parseOkxSpot(btcTick ?? {}, "BTC").last;
+      const ethPx = parseOkxSpot(ethTick ?? {}, "ETH").last;
+      setBtc(next);
       setGas(gasNow);
-      setBtcUsd(parseOkxSpot(btcTick ?? {}, "BTC").last);
-      setEthUsd(parseOkxSpot(ethTick ?? {}, "ETH").last);
-      setWhen(Date.now());
-      setFailAt(null);
+      setBtcUsd(btcPx);
+      setEthUsd(ethPx);
+      setSources(missingSources(next, gasNow, { btc: btcPx, eth: ethPx }));
+      // A read is only stamped as current when something actually landed; a total silence is a failed read.
+      const anything = next.height !== null || next.mempoolTx !== null || next.fees !== null || next.hashrateEhs !== null || gasNow.gwei !== null || btcPx !== null || ethPx !== null;
+      if (anything) { setWhen(Date.now()); setFailAt(null); } else { setFailAt(Date.now()); }
       setBusy(false);
     };
     // A whole-load failure used to leave the last good time looking current.
@@ -186,7 +192,7 @@ export function NetworkView() {
         </p>
         <Fresh at={when} every="30 s" failedAt={failAt} />
         {busy && !btc && <div className="dim">Reading the chains...</div>}
-        {btc?.error && <div className="warn">{btc.error}</div>}
+        {sources.map((line) => <div key={line} className="warn">{line}</div>)}
         {summary.length > 0 && (
           <>
             <h4>Bitcoin</h4>
