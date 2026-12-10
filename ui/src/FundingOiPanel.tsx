@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { Fresh } from "./Fresh";
-import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
+import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, storedHistoryNote, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
 import { HISTORY_API } from "./hosted";
 import { dirClass } from "./format";
 import { useOnScreen } from "./polling";
@@ -141,7 +141,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
         ) : (
           <span className="dim">The collector has no stored samples for {base} yet.</span>
         )}
-        {storedErr && <span className="dim">Collector: {storedErr}. The live table above is unaffected.</span>}
+        {storedErr && <span className="dim">{storedHistoryNote(storedErr)}</span>}
         <span className="dim">Sampled every 5 minutes by Krypto Shesha's collector into its own database. Open interest change is a percent move in USD terms. Funding change is the shift in the rate itself, in basis points of the rate (1bp = 0.01%), because a percent change of a rate near zero is mostly noise. A window shows "-" until that much history exists, so soon after the collector starts only the newest reading is real.</span>
         <span className="dim">A venue missing here did not answer the collector on its last run. The live table above is read from your browser instead, so the two lists can differ.</span>
       </div>
