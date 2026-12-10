@@ -7,7 +7,7 @@ import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
 import { fetchCtVal, mergePrints, openTradeStream, sizeUnit, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
-import { absorption, barImbalance, deltaSeries, diagonalFlags, divergenceRate, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, barImbalance, deltaSeries, diagonalFlags, divergenceRate, divergences, icebergs, sessionProfile, sessions, utcSessionLabel } from "./orderflowDesk";
 import { num0, qtyShort } from "./format";
 import { Fresh } from "./Fresh";
 import { BookHeatmap } from "./BookHeatmap";
@@ -61,10 +61,13 @@ export function OrderFlowView() {
   // like one that never began, and the reader cannot tell which await never came back.
   const [stage, setStage] = useState("not started");
   const unit = sizeUnit(ctVal);
+  // One pass over one snapshot, so the total and the split can never disagree: a reader who adds the
+  // venue counts up must land on the number printed beside them. A print with no venue is unknown, not OKX:
+  // rows written before the venue was stored cannot say which venue printed them.
   const byVenue = useMemo(() => {
-    let okx = 0, bitget = 0;
-    for (const t of trades) { if (t.venue === "BITGET") bitget++; else okx++; }
-    return { okx, bitget };
+    let okx = 0, bitget = 0, unknown = 0;
+    for (const t of trades) { if (t.venue === "BITGET") bitget++; else if (t.venue === "OKX") okx++; else unknown++; }
+    return { total: trades.length, okx, bitget, unknown };
   }, [trades]);
   // When the 20s candle refresh stops answering the ladder keeps drawing the last good read, so it has to say so.
   const [candleAt, setCandleAt] = useState<number | null>(null);
@@ -275,11 +278,11 @@ export function OrderFlowView() {
       <div className="panel">
         <h3>Order Flow <small>perp tape, measured</small></h3>
         <p className="dim small">
-          Every panel here is built from prints this tab actually holds: <b>{num0(trades.length)}</b> prints
+          Every panel here is built from prints this tab actually holds: <b>{num0(byVenue.total)}</b> prints
           {windowMs ? ` covering the last ${span(windowMs)}` : ""}
           {fp.bars ? `, which reaches ${fp.bars} of the ${candles.length} loaded ${interval} bars` : ""}. Candles come from {venue || "the perp venue"} and trades from the OKX and Bitget public trade streams. Bars the tape does not reach are left blank, never modelled.
           {stored ? ` ${num0(stored.prints)} of those prints were rehydrated from the tape this browser saved, reaching back to ${hm(stored.oldest)}.` : ""}
-          {" "}By venue: <b>{num0(byVenue.okx)}</b> OKX, <b>{num0(byVenue.bitget)}</b> Bitget{byVenue.bitget === 0 ? " (Bitget has not delivered a print in this window, so every cell below is OKX alone)" : ""}.
+          {" "}By venue: <b>{num0(byVenue.okx)}</b> OKX, <b>{num0(byVenue.bitget)}</b> Bitget{byVenue.unknown ? <>, <b>{num0(byVenue.unknown)}</b> unknown (prints saved before this build recorded a venue, so they are kept out of both venue counts)</> : null}{byVenue.bitget === 0 && byVenue.okx > 0 ? " (Bitget has not delivered a print in this window, so every cell below is OKX alone)" : ""}.
         </p>
         <div className="toolbar">
           {PERP_COINS.map((c) => <button key={c} className={c === coin ? "active" : ""} onClick={() => setCoin(c)}>{c}</button>)}
@@ -360,7 +363,7 @@ export function OrderFlowView() {
                                 <table>
                                   <thead><tr><th>time</th><th>price</th><th>size ({unit})</th><th>side</th><th>venue</th></tr></thead>
                                   <tbody>{bandPrints.slice(0, 12).map((t) => (
-                                    <tr key={`${t.venue ?? "OKX"}-${t.id}`}><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td><td className="dim">{t.venue ?? "OKX"}</td></tr>
+                                    <tr key={`${t.venue ?? "unknown"}-${t.id}`}><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td><td className="dim">{t.venue ?? "unknown"}</td></tr>
                                   ))}</tbody>
                                 </table>
                               )}
@@ -462,10 +465,10 @@ export function OrderFlowView() {
 
       <div className="panel">
         <h3>Absorption <small>heavy volume, narrow range</small></h3>
-        <p className="dim small">Bars in the quietest third by range that still traded in the top fifth by volume: the tape moved and price did not. Side is that bar's delta.</p>
+        <p className="dim small">Bars in the quietest third by range that still traded in the top fifth by volume: the tape moved and price did not. Side is that bar's delta. Ranked across every UTC session this tape reaches, newest first, and each row names its session. The tape this browser keeps holds about six hours, so it can reach at most the last two sessions; a session it does not reach is absent rather than empty.</p>
         {abs.length === 0 ? <div className="dim">None in the window the tape covers.</div> : (
-          <table><thead><tr><th>time</th><th>close</th><th>volume</th><th>range</th><th>delta side</th></tr></thead>
-            <tbody>{abs.slice(0, 8).map((a) => <tr key={a.time}><td>{hm(a.time)}</td><td>{px(a.price)}</td><td>{qty(a.volume)}</td><td className="dim">{a.rangePct.toFixed(2)}%</td><td className={a.side === "buy" ? "up" : "down"}>{a.side}</td></tr>)}</tbody>
+          <table><thead><tr><th>session (UTC)</th><th>time</th><th>close</th><th>volume</th><th>range</th><th>delta side</th></tr></thead>
+            <tbody>{abs.slice(0, 8).map((a) => <tr key={a.time}><td className="dim">{utcSessionLabel(a.time)}</td><td>{hm(a.time)}</td><td>{px(a.price)}</td><td>{qty(a.volume)}</td><td className="dim">{a.rangePct.toFixed(2)}%</td><td className={a.side === "buy" ? "up" : "down"}>{a.side}</td></tr>)}</tbody>
           </table>
         )}
       </div>
