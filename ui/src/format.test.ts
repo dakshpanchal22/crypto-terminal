@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { qtyShort } from "./format";
+import { ageWords, freshness, qtyShort } from "./format";
 
 describe("qtyShort", () => {
   it("gives a negative the same precision as its positive twin", () => {
@@ -28,5 +28,26 @@ describe("qtyShort", () => {
     expect(qtyShort(null)).toBe("-");
     expect(qtyShort(Number.NaN)).toBe("-");
     expect(qtyShort(Number.POSITIVE_INFINITY)).toBe("-");
+  });
+});
+
+describe("how old a read is, in words", () => {
+  it("turns a wall-clock time into an age so a stale feed cannot read as current", () => {
+    expect(ageWords(4_000)).toBe("4s");
+    expect(ageWords(90_000)).toBe("1m");
+    expect(ageWords(3_600_000)).toBe("1h 0m");
+    expect(ageWords(3_900_000)).toBe("1h 5m");
+  });
+  it("only prints the age when a panel asks for it", () => {
+    const at = Date.UTC(2026, 11, 10, 14, 50, 0);
+    const plain = freshness(at, at + 3_600_000, { every: "every minute" });
+    expect(plain.text).not.toContain("ago");
+    const aged = freshness(at, at + 3_600_000, { every: "every minute", showAge: true });
+    expect(aged.text).toContain("1h 0m ago");
+    // freshness marks staleness only against a staleAfterMs it is given, so this asserts the pair the panel uses:
+    // with a three-minute limit an hour-old read is stale, and the text says so rather than looking current.
+    const stale = freshness(at, at + 3_600_000, { showAge: true, staleAfterMs: 180_000 });
+    expect(stale.stale).toBe(true);
+    expect(stale.text).toContain("stale");
   });
 });
