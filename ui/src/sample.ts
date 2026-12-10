@@ -84,18 +84,25 @@ export function sampleLine(s: SampleIdentity): string {
   return `${s.symbol} ${s.interval} · ${span} · ${s.candles} closed candles · series ${s.seriesHash}`;
 }
 
+/**
+ * What the visitor chose. Slippage is deliberately not in here: with auto-slippage the panel measures it at run
+ * time, so it moves between two presses with nothing touched. Treating a value the market supplied as one of the
+ * visitor's inputs means a stored run almost never matches again, and a banner that can never fire is worse than
+ * no banner, because the code reads as though the problem is solved.
+ */
 export interface RunInputs {
   feeBps: number;
-  slippageBps: number;
   splitPct: number;
   size: number | null;
 }
 
 export interface StoredRun {
-  v: 1;
+  v: 2;
   sample: SampleIdentity;
   takenAtMs: number;
   inputs: RunInputs;
+  /** The slippage this run actually used, measured when it ran (or typed by the visitor). Pinned with the result. */
+  resolvedSlippageBps: number;
   split: SplitResult;
   legacy: BacktestResult | null;
   folds: FoldResult[];
@@ -115,7 +122,9 @@ export function loadRun(s: SampleIdentity): StoredRun | null {
     if (!raw) return null;
     const r = JSON.parse(raw) as StoredRun;
     // The hash is in the key, but check it again: a hand-edited or half-written entry must not be shown as this sample.
-    if (r?.v !== 1 || r.sample?.seriesHash !== s.seriesHash) return null;
+    // v1 stored slippage inside the inputs, so a v1 entry cannot say which part of it the visitor chose. It is
+    // dropped rather than guessed at: a stored run has to be able to name the inputs it belongs to.
+    if (r?.v !== 2 || r.sample?.seriesHash !== s.seriesHash) return null;
     return r;
   } catch {
     return null;
@@ -132,12 +141,22 @@ export function saveRun(run: StoredRun): boolean {
   }
 }
 
-/** Same costs, same split, same size. Anything else is a different run on the same sample. */
+/** Same choices, same run. Slippage is compared separately because the panel may have measured it. */
 export function sameInputs(a: RunInputs, b: RunInputs): boolean {
   return a.feeBps === b.feeBps
-    && Math.abs(a.slippageBps - b.slippageBps) < 1e-9
     && a.splitPct === b.splitPct
     && (a.size ?? null) === (b.size ?? null);
+}
+
+/** What the visitor has changed since a stored run, in words, for the banner. Empty when nothing moved. */
+export function inputDrift(stored: RunInputs, now: RunInputs): string[] {
+  const out: string[] = [];
+  if (stored.feeBps !== now.feeBps) out.push(`fee ${stored.feeBps} bps → ${now.feeBps} bps`);
+  if (stored.splitPct !== now.splitPct) out.push(`fit ${stored.splitPct}% → ${now.splitPct}%`);
+  if ((stored.size ?? null) !== (now.size ?? null)) {
+    out.push(`size ${stored.size ?? "none"} → ${now.size ?? "none"}`);
+  }
+  return out;
 }
 
 export interface CostRow {
