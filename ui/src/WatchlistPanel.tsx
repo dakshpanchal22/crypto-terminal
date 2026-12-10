@@ -72,7 +72,9 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
             <tr key={s} className={s === selected ? "sel" : ""} onClick={() => onSelect(s)}>
               <td>{s.endsWith("USDT") ? s.slice(0, -4) : s}<span className="dim">{s.endsWith("USDT") ? "/USDT" : ""}</span></td>
               <td className="r">{q ? fmtPrice(q.last) : "..."}</td>
-              <td className={"r " + dirClass(q?.changePct)}>{q ? `${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}%` : "n/a"}</td>
+              {/* Before the first read there is no 24h figure yet, and "n/a" would say it does not apply. After a
+                  read, a pair with no quote really is not available, and then "n/a" is the honest word. */}
+              <td className={"r " + dirClass(q?.changePct)}>{q ? `${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}%` : at === null ? "..." : "n/a"}</td>
               <td className="r"><button className="x" aria-label={"Remove " + s} onClick={(e) => { e.stopPropagation(); update({ ...lists, [active]: syms.filter((x) => x !== s) }); }}>x</button></td>
             </tr>
           );
