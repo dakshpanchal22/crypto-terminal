@@ -27,6 +27,8 @@ export interface PerpLeg {
 
 export interface CarryRow {
   perpVenue: string;
+  /** The browser's own error text, kept for a tooltip: the panel speaks in its own voice, the tooltip keeps the detail. */
+  rawError?: string | null;
   spotVenue: string;
   sameVenue: boolean; // true when both legs came from one exchange's own books
   spotCcy: "USDT" | "USD" | null; // the spot leg's quote currency, against a USDT-quoted perp
@@ -106,7 +108,7 @@ export function carryRows(perp: PerpLeg[], spot: SpotLeg[], opts: { roundTripFee
     let error: string | null = null;
     if (p.mark === null) {
       error = p.error
-        ? `this venue did not answer at all: ${p.error}`
+        ? "this venue did not answer from this browser on this network"
         : "this venue answered but returned no mark price";
     } else if (spotPx === null) error = "no spot quote to compare against";
     else if (ccyMismatch) error = "spot leg quotes USD, not USDT: this basis mixes two assets";
@@ -130,6 +132,7 @@ export function carryRows(perp: PerpLeg[], spot: SpotLeg[], opts: { roundTripFee
       carryApr,
       carryNote: carryNote(fundingApr, carryApr),
       error,
+      rawError: p.error ?? null,
     };
   });
 }
