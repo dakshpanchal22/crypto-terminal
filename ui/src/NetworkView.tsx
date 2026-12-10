@@ -4,6 +4,7 @@
 // and OKX tickers for the prices used to put costs in dollars.
 import { fmtDay } from "./format";
 import { useEffect, useMemo, useState } from "react";
+import { failureText } from "./format";
 import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, missingSources, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, parseNextBlock, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
 import { lendingProtocols, loadDefi as loadDefiSnapshot, type DefiSnapshot } from "./defi";
 import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainDex, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
@@ -38,7 +39,7 @@ async function getGasPrice(): Promise<{ gwei: number | null; error: string | nul
     if (!r.ok) throw new Error(`http ${r.status}`);
     return { gwei: parseGasPriceGwei(await r.json()), error: null };
   } catch (e) {
-    return { gwei: null, error: String((e as Error)?.message ?? e).slice(0, 60) };
+    return { gwei: null, error: failureText(e) };
   } finally { clearTimeout(t); }
 }
 
@@ -59,7 +60,7 @@ async function loadDefi(): Promise<DefiData> {
   if (defiCache && Date.now() - defiCache.at < DEFI_TTL_MS) return defiCache;
   const errors: string[] = [];
   const grab = async (url: string, what: string): Promise<any> => {
-    try { return await getJson(url, 12_000); } catch (e) { errors.push(`${what}: ${String((e as Error)?.message ?? e).slice(0, 40)}`); return null; }
+    try { return await getJson(url, 12_000); } catch (e) { errors.push(`${what}: ${failureText(e, 40)}`); return null; }
   };
   const [tvlFeed, chainFeed, dexFeed, stableFeed] = await Promise.all([
     grab("https://api.llama.fi/charts", "TVL history"),
@@ -198,6 +199,7 @@ export function NetworkView() {
 
   const chainTotal = useMemo(() => (defi ? defi.chains.reduce((s, c) => s + c.tvl, 0) : 0), [defi]);
   const topChains = useMemo(() => (defi ? defi.chains.slice(0, 8) : []), [defi]);
+  const topSum = useMemo(() => topChains.reduce((s, c) => s + c.tvl, 0), [topChains]);
   const chainName = useMemo(() => (defi ? defi.chains.length : 0), [defi]);
 
   return (
@@ -321,7 +323,10 @@ export function NetworkView() {
             {topChains.length > 0 && (
               <>
                 <div className="small dim" style={{ marginTop: 8 }}>
-                  Chain TVL, top {topChains.length} of {chainName} chains DefiLlama tracks. These are DefiLlama's per-chain figures and they sum to {usdCompact(chainTotal)}, well below its all-chains total above; the two are DefiLlama's own numbers and are not reconciled here. Share is of that per-chain sum.
+                  Chain TVL, top {topChains.length} of {chainName} chains DefiLlama tracks. Three different totals are in play and each figure below belongs to one of them:
+                  the {topChains.length} rows shown add up to {usdCompact(topSum)}; DefiLlama's {chainName} per-chain figures add up to {usdCompact(chainTotal)}, and the share column is of that
+                  {chainName}-chain sum, not of the rows shown; and its all-chains total above is {usdCompact(defi.tvl.total)}, which is larger than either and is a different aggregate
+                  that includes chains it does not break out here. All three are DefiLlama's own numbers and are not reconciled here.
                 </div>
                 <table className="small">
                   <thead><tr><th>chain</th><th>TVL</th><th>share</th></tr></thead>
