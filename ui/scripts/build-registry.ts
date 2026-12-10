@@ -3,7 +3,7 @@
 // Never fabricates data: when a provider fails the failure is recorded in the snapshot.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { buildWire, CgCoin, PaprikaCoin } from "../src/registryBuild";
-import { indexFromWire, type SourceStatus } from "../src/registry";
+import { addressMapFromWire, indexFromWire, type SourceStatus } from "../src/registry";
 
 async function get(url: string): Promise<{ data: unknown; ms: number }> {
   const t0 = Date.now();
@@ -44,6 +44,11 @@ async function main() {
   const index = indexFromWire(wire);
   writeFileSync("public/data/registry-index.json", JSON.stringify(index));
   console.log(`registry index: ${index.assets.length} assets, snapshot ${index.generatedAt}`);
+  // The address map is a third payload, fetched only when someone pastes a contract address. One row per address,
+  // sorted, no 0x prefix, pointing at the search index row that owns it, so it carries no names or records.
+  const addr = addressMapFromWire(wire);
+  writeFileSync("public/data/registry-address.json", JSON.stringify(addr));
+  console.log(`address map: ${addr.a.length} addresses, snapshot ${addr.generatedAt}`);
   console.log(`registry: ${wire.assets.length} assets, sources:`, JSON.stringify(sources));
   if (wire.assets.length === 0) console.warn("registry is EMPTY: the app will show 'snapshot has no assets'.");
 }
