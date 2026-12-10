@@ -7,7 +7,7 @@ import {
   cachedJson, cgCoinUrl, cgHistoryUrl, gtNetworksUrl, gtPoolsUrl, toProfileView, parseHistory, parsePools, networkMap, profileSections,
   headlinesFor, type ProfileView, type PricePoint, type Pool,
 } from "./profile";
-import { pct } from "./format";
+import { dirClass, pct } from "./format";
 
 const fmt = (n: number | null, d = 2) => (n === null ? "n/a" : n.toLocaleString(undefined, { maximumFractionDigits: d }));
 const money = (n: number | null) => (n === null ? "n/a" : n >= 1 ? "$" + fmt(n, 2) : "$" + n.toPrecision(4));
@@ -90,7 +90,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
         {profile && (
           <div className="kv">
             <div><span className="dim">Price</span><b>{money(profile.priceUsd)}</b></div>
-            <div><span className="dim">24h</span><b className={(profile.change24hPct ?? 0) >= 0 ? "up" : "down"}>{pct(profile.change24hPct)}</b></div>
+            <div><span className="dim">24h</span><b className={dirClass(profile.change24hPct)}>{pct(profile.change24hPct)}</b></div>
             <div><span className="dim">Market cap</span><b>{big(profile.marketCapUsd)}</b></div>
             <div><span className="dim">FDV</span><b>{big(profile.fdvUsd)}</b></div>
             <div><span className="dim">24h volume</span><b>{big(profile.volume24hUsd)}</b></div>
