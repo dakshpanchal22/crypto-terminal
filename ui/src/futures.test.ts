@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { annualise, basis, ladder, untilFunding } from "./futures";
+import { annualise, basis, basisPinned, ladder, untilFunding } from "./futures";
 
 describe("funding", () => {
   it("annualises an 8h rate over 365 days", () => {
@@ -61,5 +61,26 @@ describe("liquidation ladder", () => {
   });
   it("returns nothing without a spot price", () => {
     expect(ladder([mk(100, 1000)], null)).toEqual([]);
+  });
+});
+
+describe("basisPinned", () => {
+  it("prints the basis when both legs were read together", () => {
+    const r = basisPinned(100.1, 1_000_000, 100, 1_000_000);
+    expect(r.pct).toBeCloseTo(0.1, 8);
+    expect(r.gapMs).toBe(0);
+  });
+  it("refuses the audit's pair: a fresh mark against a spot minutes old", () => {
+    // 08:48:44Z: Bitget mark 47,867.6, the spot leg still at 48,184.6 from an older read. The page printed -0.658%.
+    const r = basisPinned(47867.6, 1_000_000, 48184.6, 1_000_000 - 8 * 60_000);
+    expect(r.pct).toBe(null);
+    expect(r.gapMs).toBe(480_000);
+  });
+  it("refuses when a leg carries no read time at all", () => {
+    expect(basisPinned(100.1, null, 100, 1_000_000).pct).toBe(null);
+    expect(basisPinned(100.1, 1_000_000, 100, undefined).pct).toBe(null);
+  });
+  it("still says nothing when a leg is missing", () => {
+    expect(basisPinned(null, 1, 100, 1).pct).toBe(null);
   });
 });
