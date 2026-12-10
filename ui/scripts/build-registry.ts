@@ -3,7 +3,7 @@
 // Never fabricates data: when a provider fails the failure is recorded in the snapshot.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { buildWire, CgCoin, PaprikaCoin } from "../src/registryBuild";
-import { addressMapFromWire, indexFromWire, type SourceStatus } from "../src/registry";
+import { addressManifest, addressMapFromWire, indexFromWire, shardAddressMap, type SourceStatus } from "../src/registry";
 
 async function get(url: string): Promise<{ data: unknown; ms: number }> {
   const t0 = Date.now();
@@ -47,8 +47,16 @@ async function main() {
   // The address map is a third payload, fetched only when someone pastes a contract address. One row per address,
   // sorted, no 0x prefix, pointing at the search index row that owns it, so it carries no names or records.
   const addr = addressMapFromWire(wire);
+  // Kept as the unsharded whole, which the smoke check counts the shards against; the app itself never fetches it.
   writeFileSync("public/data/registry-address.json", JSON.stringify(addr));
-  console.log(`address map: ${addr.a.length} addresses, snapshot ${addr.generatedAt}`);
+  // Every shard is written in this one run, with a list of what exists, so the set cannot half exist. A shard that
+  // is missing then fails the smoke check instead of quietly answering "no match" for its sixth of the space.
+  const shards = shardAddressMap(addr);
+  mkdirSync("public/data/registry-address", { recursive: true });
+  for (const sh of shards) writeFileSync(`public/data/registry-address/${sh.key}.json`, JSON.stringify(sh));
+  const manifest = addressManifest(addr, shards);
+  writeFileSync("public/data/registry-address/index.json", JSON.stringify(manifest));
+  console.log(`address map: ${addr.a.length} addresses in ${shards.length} shards, snapshot ${addr.generatedAt}`);
   console.log(`registry: ${wire.assets.length} assets, sources:`, JSON.stringify(sources));
   if (wire.assets.length === 0) console.warn("registry is EMPTY: the app will show 'snapshot has no assets'.");
 }
