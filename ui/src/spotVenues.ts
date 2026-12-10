@@ -1,6 +1,11 @@
 // Spot venues side by side: the same coin quoted by several exchanges at once, read from each venue's own public
-// ticker endpoint by this browser. Reachability was measured from this browser on 2026-12-10: OKX, Bitget, Kraken,
-// Coinbase and Gate answer; Binance, Bybit and MEXC are refused from here (CORS or geo), so they are not listed.
+// ticker endpoint by this browser. Every venue in VENUES is probed on every refresh, and the panel derives its
+// answering and non-answering lists from those same calls, so its sentence cannot drift away from its table.
+//
+// Reachability belongs to an endpoint, not to an exchange, so nothing here is written down as a venue being refused.
+// Measured from this browser on 2026-12-10: Binance spot answers through data-api.binance.vision, its public data
+// mirror; Binance futures (fapi.binance.com) does not answer from here; Bybit and MEXC did not answer either. Any of
+// those can change, which is why the page reads the answer instead of remembering it.
 //
 // Quotes are never mixed across quote currencies: USDT and USD are different assets, so the cross-venue gap is
 // computed only between venues quoting the same currency, and the panel says which venues it left out and why.
@@ -33,15 +38,27 @@ const n = (v: unknown): number | null => {
 const krakenBase = (b: string) => (b === "BTC" ? "XBT" : b);
 
 export const VENUES: VenueDef[] = [
+  { id: "binance", name: "Binance", quoteCcy: "USDT", url: (b) => `https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${b}USDT` },
   { id: "okx", name: "OKX", quoteCcy: "USDT", url: (b) => `https://www.okx.com/api/v5/market/ticker?instId=${b}-USDT` },
   { id: "bitget", name: "Bitget", quoteCcy: "USDT", url: (b) => `https://api.bitget.com/api/v2/spot/market/tickers?symbol=${b}USDT` },
   { id: "gate", name: "Gate", quoteCcy: "USDT", url: (b) => `https://api.gateio.ws/api/v4/spot/tickers?currency_pair=${b}_USDT` },
   { id: "kraken", name: "Kraken", quoteCcy: "USDT", url: (b) => `https://api.kraken.com/0/public/Ticker?pair=${krakenBase(b)}USDT` },
   { id: "coinbase", name: "Coinbase", quoteCcy: "USD", url: (b) => `https://api.exchange.coinbase.com/products/${b}-USD/ticker` },
+  { id: "bybit", name: "Bybit", quoteCcy: "USDT", url: (b) => `https://api.bybit.com/v5/market/tickers?category=spot&symbol=${b}USDT` },
+  { id: "mexc", name: "MEXC", quoteCcy: "USDT", url: (b) => `https://api.mexc.com/api/v3/ticker/24hr?symbol=${b}USDT` },
 ];
 
 const empty = (venue: string, symbol: string, quoteCcy: QuoteCcy, error: string): SpotQuote =>
   ({ venue, symbol, quoteCcy, bid: null, ask: null, last: null, volumeUsd: null, at: Date.now(), error });
+
+/** Binance spot ticker through data-api.binance.vision: bidPrice, askPrice, lastPrice, quoteVolume in USDT. */
+export function parseBinanceSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
+  const last = n(j?.lastPrice);
+  if (last === null && n(j?.bidPrice) === null) {
+    return empty("Binance", symbol, "USDT", Array.isArray(j?.error) || j?.msg ? `venue said: ${String(j.msg ?? j.code)}` : "no row in the Binance answer");
+  }
+  return { venue: "Binance", symbol, quoteCcy: "USDT", bid: n(j?.bidPrice), ask: n(j?.askPrice), last, volumeUsd: n(j?.quoteVolume), at, error: null };
+}
 
 /** OKX spot ticker: bidPx, askPx, last, volCcy24h is the quote-currency volume. */
 export function parseOkxSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
@@ -93,6 +110,20 @@ export function parseCoinbaseSpot(j: any, symbol: string, at = Date.now()): Spot
   };
 }
 
+/** Bybit v5 spot tickers: result.list[0] carries bid1Price, ask1Price, lastPrice, turnover24h. */
+export function parseBybitSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
+  const d = Array.isArray(j?.result?.list) ? j.result.list[0] : null;
+  if (!d) return empty("Bybit", symbol, "USDT", Array.isArray(j?.result?.list) ? "no row in the Bybit answer" : `venue said: ${String(j?.retMsg ?? j?.retCode ?? "no list")}`);
+  return { venue: "Bybit", symbol, quoteCcy: "USDT", bid: n(d.bid1Price), ask: n(d.ask1Price), last: n(d.lastPrice), volumeUsd: n(d.turnover24h), at, error: null };
+}
+
+/** MEXC ticker 24hr: bidPrice, askPrice, lastPrice, quoteVolume. */
+export function parseMexcSpot(j: any, symbol: string, at = Date.now()): SpotQuote {
+  const last = n(j?.lastPrice);
+  if (last === null && n(j?.bidPrice) === null) return empty("MEXC", symbol, "USDT", j?.msg ? `venue said: ${String(j.msg)}` : "no row in the MEXC answer");
+  return { venue: "MEXC", symbol, quoteCcy: "USDT", bid: n(j?.bidPrice), ask: n(j?.askPrice), last, volumeUsd: n(j?.quoteVolume), at, error: null };
+}
+
 export interface VenueRow {
   venue: string;
   /** Percent from the median mid of the venues quoting the comparison currency. Null when there is no mid. */
@@ -122,6 +153,9 @@ export interface VenueComparison {
   median: number | null;
   /** Venues left out of the gap because they quote a different currency. */
   excluded: string[];
+  /** Derived from this refresh, never written down: who answered and what the rest said instead. */
+  answered: string[];
+  refused: { venue: string; reason: string }[];
   notes: string[];
 }
 
@@ -178,5 +212,7 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
   if (failed.length) notes.push(`Not answering: ${failed.map((r) => `${r.venue} (${r.error})`).join(", ")}.`);
   notes.push("Gap and spreads are quoted before trading fees, withdrawal fees and transfer time. A positive gap is not free money.");
 
-  return { rows, ccy, bestBid, bestAsk, gapBps, tightestBps, median, excluded, notes };
+  const answered = rows.filter((r) => !r.error).map((r) => r.venue);
+  const refused = rows.filter((r) => r.error).map((r) => ({ venue: r.venue, reason: r.error! }));
+  return { rows, ccy, bestBid, bestAsk, gapBps, tightestBps, median, excluded, answered, refused, notes };
 }
