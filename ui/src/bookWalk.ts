@@ -1,0 +1,106 @@
+// Slippage for a named order size, by walking the book we actually hold.
+//
+// The spread model in costs.ts charges half the tightest live spread per execution. That describes the top of
+// the book and nothing else: it is the right number for a small order and a flattering one for a large order.
+// This walks the levels instead, takes the volume-weighted average fill against the mid, and returns what that
+// size would have paid.
+//
+// The rule that matters most here: it refuses rather than extrapolates. If the size is bigger than the depth we
+// hold, there is no honest number to print, so it says how much the book held and prints nothing else. A smooth
+// figure invented past the last level is worse than a refusal, because it looks measured.
+//
+// Two limits it cannot remove, and the panel prints both:
+//   - the depth held in the browser is today's, for the pair you are looking at, not the book during the test
+//     window, so a historical backtest still cannot know what it would really have paid;
+//   - the test still fills at the candle close, which is not an executable price.
+import type { Depth } from "./types";
+
+export type Side = "buy" | "sell";
+
+export interface BookWalk {
+  /** Basis points paid per execution, measured against the mid. Always >= 0. */
+  bps: number;
+  /** Volume-weighted average fill price for the size. */
+  avgPrice: number;
+  mid: number;
+  /** The size that was walked, in base units. */
+  size: number;
+  /** Levels the walk consumed. */
+  levels: number;
+}
+
+export type BookWalkResult =
+  | { ok: true; walk: BookWalk }
+  | { ok: false; reason: string };
+
+const num = (s: string | number) => (typeof s === "number" ? s : Number(s));
+
+/** Best bid, best ask and their mid, or null when either side is missing or nonsense. */
+export function topOfBook(depth: Depth | null): { bid: number; ask: number; mid: number } | null {
+  if (!depth || depth.bids.length === 0 || depth.asks.length === 0) return null;
+  const bid = Math.max(...depth.bids.map((l) => num(l[0])).filter((p) => Number.isFinite(p) && p > 0));
+  const ask = Math.min(...depth.asks.map((l) => num(l[0])).filter((p) => Number.isFinite(p) && p > 0));
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0 || ask < bid) return null;
+  return { bid, ask, mid: (bid + ask) / 2 };
+}
+
+/** How much size the held book could fill on one side, in base units. */
+export function depthFor(depth: Depth | null, side: Side): number {
+  if (!depth) return 0;
+  const levels = side === "buy" ? depth.asks : depth.bids;
+  return levels.reduce((a, l) => {
+    const q = num(l[1]);
+    return a + (Number.isFinite(q) && q > 0 ? q : 0);
+  }, 0);
+}
+
+/**
+ * Walk the book for `size` and return the cost of that fill against the mid, or a refusal that names what the
+ * book actually held. Levels are taken in price order as the venue sent them; no interpolation, no curve.
+ */
+export function walkBook(depth: Depth | null, side: Side, size: number): BookWalkResult {
+  if (!Number.isFinite(size) || size <= 0) {
+    return { ok: false, reason: "Enter an order size above zero to price the walk." };
+  }
+  const top = topOfBook(depth);
+  if (!top) return { ok: false, reason: "No two-sided book is being held for this pair right now, so there is nothing to walk." };
+
+  const levels = (side === "buy" ? depth!.asks : depth!.bids)
+    .map((l) => ({ price: num(l[0]), qty: num(l[1]) }))
+    .filter((l) => Number.isFinite(l.price) && l.price > 0 && Number.isFinite(l.qty) && l.qty > 0);
+  // Buys climb the asks from the best price up; sells walk the bids down.
+  levels.sort((a, b) => (side === "buy" ? a.price - b.price : b.price - a.price));
+  if (levels.length === 0) return { ok: false, reason: "The held book has no usable levels on that side." };
+
+  let left = size;
+  let spent = 0;
+  let filled = 0;
+  let used = 0;
+  for (const l of levels) {
+    if (left <= 0) break;
+    const take = Math.min(left, l.qty);
+    spent += take * l.price;
+    filled += take;
+    left -= take;
+    used++;
+  }
+  if (left > 1e-12) {
+    // The whole book was not enough. Refuse: there is no number here, only a guess dressed as one.
+    return {
+      ok: false,
+      reason: `The book you are reading holds ${trim(filled)} on that side and you asked for ${trim(size)}, so this size cannot be priced from the depth the browser has.`,
+    };
+  }
+
+  const avgPrice = spent / filled;
+  const bps = (Math.abs(avgPrice - top.mid) / top.mid) * 1e4;
+  return { ok: true, walk: { bps, avgPrice, mid: top.mid, size, levels: used } };
+}
+
+const trim = (n: number) => (n >= 1000 ? n.toFixed(0) : n >= 1 ? n.toFixed(3).replace(/0+$/, "").replace(/\.$/, "") : n.toPrecision(3));
+
+/** One sentence naming where the number came from, for the panel to print under the field. */
+export function walkProvenance(walk: BookWalk, venue: string, readAt: number | null): string {
+  const when = readAt ? new Date(readAt).toLocaleTimeString() : "an unknown time";
+  return `Slippage walked ${trim(walk.size)} through ${walk.levels} ${walk.levels === 1 ? "level" : "levels"} of ${venue}'s book as this browser held it at ${when}: average fill ${walk.avgPrice.toFixed(2)} against a mid of ${walk.mid.toFixed(2)}.`;
+}
