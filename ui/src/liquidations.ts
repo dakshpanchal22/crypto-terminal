@@ -158,7 +158,12 @@ export function cascade(liqs: Liq[], nowMs: number): Cascade {
 }
 
 /** The cascade read in one plain sentence, with the number behind it. */
-export function cascadeTone(c: Cascade): string {
+export function cascadeTone(c: Cascade, opts: { unavailable?: string[] } = {}): string {
+  // A venue that did not answer is a missing market, not a quiet one: a zero here
+  // would read as "nothing was forced" when nothing was heard.
+  if (opts.unavailable && opts.unavailable.length > 0) {
+    return `Cannot read the cascade: ${opts.unavailable.join(", ")} did not answer, so a zero here means no data, not a quiet market.`;
+  }
   if (c.verdict === "unknown") return "Not enough liquidation history from the venues yet to judge whether a move is being forced.";
   if (c.verdict === "quiet") return `Nothing forced: ${formatUsd(c.lastMinUsd)} in the last minute, about the usual pace.`;
   const who = c.side === "long" ? "longs" : c.side === "short" ? "shorts" : "both sides";
