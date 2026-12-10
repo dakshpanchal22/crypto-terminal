@@ -208,10 +208,10 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
       `Far from the median mid: ${offMarket.map((r) => `${r.venue} (${r.devBps! > 0 ? "+" : ""}${r.devBps!.toFixed(0)} bps)`).join(", ")}. That is either a real dislocation or a venue quoting something other than this pair; the panel cannot tell which, so treat it as a check, not a trade.`,
     );
   }
-  const failed = rows.filter((r) => r.error);
-  if (failed.length) notes.push(`Not answering: ${failed.map((r) => `${r.venue} (${r.error})`).join(", ")}.`);
   notes.push("Gap and spreads are quoted before trading fees, withdrawal fees and transfer time. A positive gap is not free money.");
 
+  // Who answered and who did not is returned as data, not as a note: the panel prints it once, above the table, from
+  // this same array. It used to be a note as well, so the page said it twice.
   const answered = rows.filter((r) => !r.error).map((r) => r.venue);
   const refused = rows.filter((r) => r.error).map((r) => ({ venue: r.venue, reason: r.error! }));
   return { rows, ccy, bestBid, bestAsk, gapBps, tightestBps, median, excluded, answered, refused, notes };
