@@ -5,8 +5,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
+import { parseTickers } from "./chartTools";
 import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
-import { assetFilters, clusterStories, corroboration, diffSnapshot, parseSnapshot, publicationOrder, sourceQuality, takeSnapshot, type NewsSnapshot, type StoryCluster } from "./newsDesk";
+import { assetFilters, clusterStories, corroboration, diffSnapshot, marketMoves, parseSnapshot, publicationOrder, sourceQuality, takeSnapshot, type NewsSnapshot, type StoryCluster } from "./newsDesk";
 import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
 import { HISTORY_API } from "./hosted";
 import { NewsBrief } from "./NewsBrief";
@@ -14,6 +15,8 @@ import { NewsBrief } from "./NewsBrief";
 const SNAP_KEY = "ks-news-snapshot-v1";
 const PREFETCH_KEY = "ks-brief-prefetch-at";
 const PREFETCH_EVERY_MS = 10 * 60 * 1000;
+
+const money = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: n >= 100 ? 2 : 4 });
 
 export function NewsPanel({ symbol }: { symbol: string }) {
   const [items, setItems] = useState<NewsItem[]>([]);
@@ -33,6 +36,9 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const [snapshot, setSnapshot] = useState<NewsSnapshot | null>(() => parseSnapshot(localStorage.getItem(SNAP_KEY)));
   const lastHash = useRef<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [mkt, setMkt] = useState<Record<string, { last: number; changePct: number }>>({});
+  const [mktAt, setMktAt] = useState<number | null>(null);
+  const [mktFail, setMktFail] = useState<number | null>(null);
 
   useEffect(() => {
     let dead = false;
@@ -76,6 +82,20 @@ export function NewsPanel({ symbol }: { symbol: string }) {
     return () => { dead = true; clearInterval(t); };
   }, [tick]);
 
+  // The reference coins for the header. Kept apart from the story list on purpose: this is what the market did
+  // over 24 hours, with no story attached to it, so the reader gets context without a causal read.
+  useEffect(() => {
+    let dead = false;
+    const go = () =>
+      fetch("https://data-api.binance.vision/api/v3/ticker/24hr?symbols=" + encodeURIComponent(JSON.stringify(["BTCUSDT", "ETHUSDT"])))
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+        .then((j) => { if (!dead) { setMkt(parseTickers(j)); setMktAt(Date.now()); setMktFail(null); } })
+        .catch(() => { if (!dead) setMktFail(Date.now()); });
+    go();
+    const t = setInterval(go, 60000);
+    return () => { dead = true; clearInterval(t); };
+  }, []);
+
   // Stories, not headlines: one row per event, ranked by the impact score whose basis is printed on the row.
   const clusters = useMemo(() => clusterStories(items, now), [items, now]);
   const diff = useMemo(() => diffSnapshot(snapshot, clusters), [snapshot, clusters]);
@@ -84,6 +104,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   // How much of tonight's news has a single carrier. Shown in the header because it is a fact about the feed a
   // reader should feel, not a number to go looking for.
   const failed = !!failAt && !busy;
+  const moves = useMemo(() => marketMoves(mkt), [mkt]);
   const singleCount = useMemo(() => clusters.filter((c) => corroboration(c).single).length, [clusters]);
 
   const shown = useMemo(() => clusters.filter((c) => {
@@ -118,6 +139,30 @@ export function NewsPanel({ symbol }: { symbol: string }) {
         </span>
         {diff.added.length > 0 && <button className="news-new" onClick={() => setNewOnly((v) => !v)} title="Headlines that were not in the feed at your last check. Click to show only those.">{diff.added.length} new</button>}
       </h3>
+      <div className="news-market">
+        {moves.length > 0 ? (
+          <p className="small">
+            <span className="dim">Market, 24h:</span>{" "}
+            {moves.map((m, i) => (
+              <span key={m.sym}>
+                {i > 0 ? " · " : ""}
+                <b>{m.sym}</b> {money(m.last)}{" "}
+                <span className={m.changePct >= 0 ? "up" : "down"}>{m.changePct >= 0 ? "+" : ""}{m.changePct.toFixed(2)}%</span>
+              </span>
+            ))}
+            {" "}
+            <span className="dim">
+              over 24 hours, separate from the stories below. Context only: nothing here ties a story to a move,
+              and this does not say which caused which.
+            </span>
+          </p>
+        ) : (
+          <p className="small warn">
+            Market line: {mktFail ? "could not read Binance 24h tickers, so there are no numbers to show." : "reading Binance 24h tickers..."}
+          </p>
+        )}
+        {mktAt && <Fresh at={mktAt} every="every minute" failedAt={mktFail} />}
+      </div>
       <div className="toolbar">
         <button className={onlyCoin ? "active" : ""} onClick={() => setOnlyCoin((v) => !v)}>{baseOf(symbol)} only</button>
         <button className={newOnly ? "active" : ""} onClick={() => setNewOnly((v) => !v)} disabled={!diff.since}>new since last check</button>
