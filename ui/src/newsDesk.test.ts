@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assetFilters, clusterStories, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
+import { assetFilters, clusterStories, corroboration, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
 import type { NewsItem } from "./news";
 
 const item = (id: string, source: string, title: string, published: number, assets: string[] = [], summary = ""): NewsItem =>
@@ -153,5 +153,26 @@ describe("filters", () => {
     const f = assetFilters(clusters, 4);
     expect(f[0]).toBe("BTC");
     expect(f).toContain("SOL");
+  });
+});
+
+describe("corroboration", () => {
+  const cluster = (sources: string[]) => ({ key: "k", lead: null as any, items: [], sources, first: 0, last: 0, assets: [], entities: [], score: 0, basis: [] });
+
+  it("marks a single-outlet story as unconfirmed rather than letting it look like the rest", () => {
+    const c = corroboration(cluster(["CoinDesk"]));
+    expect(c.single).toBe(true);
+    expect(c.label).toBe("1 outlet");
+    expect(c.note).toContain("Nothing in this feed confirms it independently");
+  });
+
+  it("counts carriers, and says two outlets are not independent confirmation", () => {
+    const two = corroboration(cluster(["CoinDesk", "The Block"]));
+    expect(two.single).toBe(false);
+    expect(two.label).toBe("2 outlets");
+    expect(two.note).toContain("repeating one origin");
+    const five = corroboration(cluster(["a", "b", "c", "d", "e"]));
+    expect(five.label).toBe("5 outlets");
+    expect(five.note).toContain("not how many confirmed it");
   });
 });
