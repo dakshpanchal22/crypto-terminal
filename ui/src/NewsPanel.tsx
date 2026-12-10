@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fresh } from "./Fresh";
 import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
-import { assetFilters, clusterStories, diffSnapshot, parseSnapshot, sourceQuality, takeSnapshot, type NewsSnapshot } from "./newsDesk";
+import { assetFilters, clusterStories, corroboration, diffSnapshot, parseSnapshot, sourceQuality, takeSnapshot, type NewsSnapshot } from "./newsDesk";
 import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
 import { HISTORY_API } from "./hosted";
 import { NewsBrief } from "./NewsBrief";
@@ -135,6 +135,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
         {shown.slice(0, 12).map((c) => {
           const q = sourceQuality(c.lead.source);
           const others = c.items.slice(1, 3);
+          const corr = corroboration(c);
           return (
             <li key={c.key}>
               <button className="news-row" onClick={() => setOpen(c.lead)} title="Open the detail view for this story">
@@ -142,7 +143,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
                   <span className="dim">{ago(c.lead.published, now)}</span>
                   <span className="news-src">{c.lead.source}</span>
                   <span className="news-tier dim">{q.label}</span>
-                  {c.sources.length > 1 && <span className="dim">{c.sources.length} outlets</span>}
+                  <span className={corr.single ? "news-corr single" : "news-corr"} title={corr.note}>{corr.label}</span>
                   {c.assets.slice(0, 3).map((a) => <span key={a} className="asset-chip">{a}</span>)}
                   <span className="impact" title={`Impact ${c.score} out of 100. Basis: ${c.basis.join(", ") || "no weighted factor"}`}>{c.score}</span>
                 </span>
@@ -165,7 +166,8 @@ export function NewsPanel({ symbol }: { symbol: string }) {
         <p className="small dim">
           This is polling, not a live feed: a story
           shows up within its source's own feed delay plus up to a minute. Headlines are the sources' own words,
-          unedited. Stories are grouped by headline word overlap (two shared significant words and 60% containment
+          unedited. The outlet count on each row is how many feeds carried that story, not how many confirmed it, and a
+          story marked "1 outlet" has no second carrier in this feed at all. Stories are grouped by headline word overlap (two shared significant words and 60% containment
           inside 12 hours), the impact number is our weighting with its components printed on each row, and the source
           labels are our own editorial tiers, not a measurement. No sentiment score: a keyword score would pretend to
           know more than it does.
