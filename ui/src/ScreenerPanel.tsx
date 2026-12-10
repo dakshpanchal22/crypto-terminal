@@ -1,6 +1,7 @@
 // Screener + heatmap panel: all OKX spot USDT pairs (public data).
 import { useEffect, useState } from "react";
-import { Fresh } from "./Fresh";
+import { Fresh, ReadFailed } from "./Fresh";
+import { useProviderRetry } from "./retry";
 import { breadth, fetchScreener, formatUsd, heatColor, heatmap, PRESETS, Preset, Row, screen } from "./screener";
 import { pct, pctOf } from "./format";
 
@@ -14,6 +15,8 @@ export function ScreenerPanel() {
   const [preset, setPreset] = useState<Preset>("gainers");
   const [floor, setFloor] = useState(1);
   const [view, setView] = useState<"table" | "map">("table");
+  const [nonce, setNonce] = useState(0);
+  const retry = useProviderRetry(!!err, () => setNonce((n) => n + 1));
 
   useEffect(() => {
     let cancelled = false;
@@ -37,7 +40,7 @@ export function ScreenerPanel() {
       cancelled = true;
       clearInterval(t);
     };
-  }, []);
+  }, [nonce]);
 
   const list = rows ? screen(rows, preset, FLOORS[floor][1]) : [];
   const tiles = rows ? heatmap(rows.filter((r) => r.volUsd >= FLOORS[floor][1]), 30) : [];
@@ -51,7 +54,7 @@ export function ScreenerPanel() {
         <span className="dim small">min volume</span>
         {FLOORS.map(([n], i) => <button key={n} className={i === floor ? "active" : ""} onClick={() => setFloor(i)}>{n}</button>)}
       </div>
-      {err && <p className="small warn">Could not load OKX tickers: {err}</p>}
+      {err && <ReadFailed what="OKX tickers" why={err} onRetry={retry.retryNow} retry={retry} />}
       {!rows && !err && <p className="dim">reading venue tickers...</p>}
       {rows && view === "table" && (
         <>
