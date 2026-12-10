@@ -29,6 +29,9 @@ export function CoverageView({ reg, err }: { reg: Registry | null; err: string |
         <h3>Coverage <small>what this build knows and what it does not</small></h3>
         <p className="warn">This terminal does not claim to cover every digital asset or every market. Numbers below are counts from specific snapshots and providers.</p>
         {err && <div className="warn">Registry snapshot unavailable: {err}</div>}
+        {/* Before the snapshot lands this page was a heading and a warning with nothing under them, which reads as
+            an empty result rather than a pending one. */}
+        {!reg && !err && <div className="dim">Reading the registry snapshot...</div>}
         {stats && reg && (
           <table><tbody>
             <tr><td>Assets in registry snapshot</td><td><b>{stats.total.toLocaleString()}</b></td></tr>
@@ -74,4 +77,4 @@ export function CoverageView({ reg, err }: { reg: Registry | null; err: string |
       </div>
     </div>
   );
-}
+      }
