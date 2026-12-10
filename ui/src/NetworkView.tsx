@@ -392,7 +392,7 @@ export function NetworkView() {
 
             {defi.dex.venues.length > 0 && (
               <>
-                <div className="small dim" style={{ marginTop: 8 }}>Busiest spot DEXes by 24h volume. DefiLlama's DEX overview also counts prediction markets and perp venues; those are left out so this list is spot only.</div>
+                <div className="small dim" style={{ marginTop: 8 }}>Busiest spot DEXes by 24h volume. DefiLlama's DEX overview also counts prediction markets and perp venues; those are left out so this list is spot only. These figures are 24-hour trading volume, money that moved through each venue, not the value locked in it: the DeFi tab lists several of the same names with their TVL, which is a different quantity and normally a different size, so the two are not meant to agree.</div>
                 <table className="small">
                   <thead><tr><th>venue</th><th>24h volume</th><th>top chains</th></tr></thead>
                   <tbody>
@@ -433,4 +433,4 @@ export function NetworkView() {
       </div>
     </div>
   );
-                }
+}
