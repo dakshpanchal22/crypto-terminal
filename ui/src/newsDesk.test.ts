@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assetFilters, marketMoves, publicationOrder, clusterStories, corroboration, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
+import { assetFilters, marketMoves, missingMoves, publicationOrder, clusterStories, corroboration, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
 import type { NewsItem } from "./news";
 import type { StoryCluster } from "./newsDesk";
 
@@ -214,5 +214,19 @@ describe("marketMoves", () => {
   it("drops a quote with a non-numeric field", () => {
     const out = marketMoves({ BTCUSDT: { last: NaN, changePct: 1 } as never, ETHUSDT: { last: 1469, changePct: 0 } });
     expect(out.map((m) => m.sym)).toEqual(["ETH"]);
+  });
+});
+
+describe("missingMoves", () => {
+  it("names a coin the exchange did not answer for", () => {
+    expect(missingMoves({ BTCUSDT: { last: 48783.06, changePct: 2.52 } })).toEqual(["ETH"]);
+  });
+
+  it("names nothing when both answered", () => {
+    expect(missingMoves({ BTCUSDT: { last: 1, changePct: 1 }, ETHUSDT: { last: 2, changePct: -1 } })).toEqual([]);
+  });
+
+  it("counts a quote with a non-numeric field as missing", () => {
+    expect(missingMoves({ BTCUSDT: { last: 1, changePct: 1 }, ETHUSDT: { last: 2, changePct: NaN } })).toEqual(["ETH"]);
   });
 });
