@@ -48,6 +48,12 @@ describe("hydrate then dedupe", () => {
   it("returns an empty tape when there is nothing stored and nothing live", () => {
     expect(hydrateThenMerge([], [], Date.now())).toEqual([]);
   });
+  it("leaves a row written before the venue existed unlabelled rather than calling it OKX", () => {
+    const now = 10_000;
+    const stored: Trade[] = [{ id: 11, time: now - 100, price: 100, qty: 1, isSell: false }];
+    const merged = hydrateThenMerge(stored, [], now);
+    expect(merged[0].venue).toBeUndefined();
+  });
   it("keeps both venues when their trade ids collide", () => {
     const now = 10_000;
     const stored: Trade[] = [{ id: 7, time: now - 100, price: 100, qty: 1, isSell: false, venue: "BITGET" }];
