@@ -65,6 +65,17 @@ button.active { background: #f5a623; color: #000; }
 .deriv-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .deriv-table td, .deriv-table th { padding: 3px 6px; border-bottom: 1px solid #22262d; }
 .deriv-table th { text-align: left; color: var(--dim); font-weight: 500; }
+
+/* Liquidations: two lines per venue. The venue line carries the count and the window it covers; the long and short
+   figures sit on the line beneath, right-aligned, so both are readable inside a 240px column. The six-column version
+   was 351px wide inside a 291px panel at 1440, and its short figure rendered as "$96". Fixed layout and no sideways
+   scroll: if these two numbers do not fit, the panel has failed at the one comparison it exists for. */
+.liq-table { table-layout: fixed; }
+.liq-table th, .liq-table td { white-space: normal; overflow-wrap: anywhere; }
+.liq-table th:nth-child(2), .liq-table th:nth-child(3), .liq-table td:nth-child(2), .liq-table td:nth-child(3) { width: 72px; padding-right: 0; }
+.liq-table th:first-child { width: auto; }
+.liq-table .liq-venue td { border-bottom: none; padding-bottom: 0; }
+.liq-table .liq-venue + tr td { border-bottom: 1px solid var(--line); }
 .deriv p { margin: 4px 0; }
 
 /* Alerts panel */
