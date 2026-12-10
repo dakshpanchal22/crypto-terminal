@@ -9,7 +9,7 @@ import { runBacktest, splitAndFit, walkForward, BacktestResult, FoldResult, Spli
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
 import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, fmtBps, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
-import { walkBook, walkProvenance } from "./bookWalk";
+import { walkBook, walkProvenance, wholeBookSize } from "./bookWalk";
 import type { Depth } from "./types";
 import { BookCompare } from "./BookCompare";
 import { ReadFailed } from "./Fresh";
@@ -48,6 +48,9 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   const [size, setSize] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
   const [walkUsed, setWalkUsed] = useState<{ bps: number; line: string } | null>(null);
+  // What the result on screen was actually computed with. The inputs can change after a run, and a percentage
+  // sitting under different inputs reads as theirs unless it says otherwise.
+  const [ranAt, setRanAt] = useState<{ size: number | null; bps: number; feeBps: number } | null>(null);
   const depthAt = useRef<number | null>(null);
   useEffect(() => { if (depth) depthAt.current = Date.now(); }, [depth]);
   const [slip, setSlip] = useState<SlippageModel | null>(null);
@@ -79,6 +82,8 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   const wantWalk = slipOverride === null && sizeMode === "book" && Number.isFinite(sizeN) && sizeN > 0;
   // What the field says it will use, before the run: a refusal has to be visible before the press, not after it.
   const preview = wantWalk ? walkBook(depth, "buy", sizeN) : null;
+  // One click that fills the size with everything resting on the side a buy would hit: the market's size, not ours.
+  const wholeBook = wholeBookSize(depth, "buy");
 
   const run = () => {
     if (busyRef.current) {
@@ -118,6 +123,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           : null;
         setWalkUsed(used);
         const costs = { feeBps, slippageBps: used ? used.bps : slipOverride ?? model.bps };
+        setRanAt({ size: used ? sizeN : null, bps: costs.slippageBps, feeBps });
         const r = splitAndFit(candles, { ...costs, splitPct });
         setSplit(r);
         // The number this panel used to print: one pass over the whole window at two votes, nothing held back.
@@ -186,6 +192,11 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           <input type="number" value={size} min={0} step="any" placeholder="none"
             onChange={(e) => { setSize(e.target.value); setRefusal(null); }} />
         </label>
+        {wholeBook !== null && (
+          <button type="button" className="bt-whole" onClick={() => { setSize(String(wholeBook)); setRefusal(null); }}>
+            use the whole book ({wholeBook} {baseOf(symbol)})
+          </button>
+        )}
         <label>fit on (%)
           <input type="number" value={splitPct} min={50} max={90} step={5}
             onChange={(e) => setSplitPct(Number(e.target.value))} />
@@ -231,10 +242,16 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       )}
 
       {split?.ok && split.outSample && split.inSample && split.chosen && (
-        <>
+        <div style={refusal ? { opacity: 0.45 } : undefined}>
           <div className="bt-headline">
             <div className="dim small">Held-back result, net of fees and slippage</div>
             <div className={"bt-headline-num " + cls(split.outSample.totalReturnPct)}>{fmt(split.outSample.totalReturnPct)}%</div>
+            {ranAt && (
+              <div className="dim small bt-ran-at">
+                Run at {ranAt.size !== null ? `${ranAt.size} ${baseOf(symbol)}, walked through the book` : "no order size: half the tightest live spread"},
+                {" "}slippage {fmtBps(ranAt.bps)} bps, fee {ranAt.feeBps} bps. This figure belongs to those inputs only.
+              </div>
+            )}
             <div className="dim small">
               Chosen on the first {fmt(split.inPct, 0)}% of the window ({day(split.inFromTime)} to {day(split.inToTime)}, {split.inBars} candles),
               then run once on the last {fmt(100 - split.inPct, 0)}% it never saw ({day(split.outFromTime)} to {day(split.outToTime)}, {split.outBars} candles).
@@ -308,7 +325,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
               </tbody>
             </table>
           </details>
-        </>
+        </div>
       )}
 
       {legacy && (
