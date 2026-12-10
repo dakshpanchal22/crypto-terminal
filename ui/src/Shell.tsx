@@ -3,7 +3,7 @@ import { Logo } from "./Logo";
 import { TABS } from "./tabs";
 import { parseRoute, assetHref } from "./router";
 import { ScreenContext } from "./polling";
-import { loadRegistry, loadIndex, searchIndex, networkLabel, kindLabel, type Registry, type IndexAsset } from "./registry";
+import { loadRegistry, loadIndex, loadAddressMap, searchIndex, searchAddressMap, looksLikeAddress, networkLabel, kindLabel, type Registry, type IndexAsset, type WireAddressMap } from "./registry";
 import { AssetsView } from "./AssetsView";
 import { AssetProfile } from "./AssetProfile";
 import { useTheme, setTheme } from "./theme";
@@ -68,31 +68,60 @@ function useSearchIndex() {
   return { assets, err, start };
 }
 
+/** The contract-address map, fetched the first time a query looks like an address and never before. A name or ticker
+ *  search stays on the small index; a pasted address is what asks for this. */
+function useAddressMap(wanted: boolean) {
+  const [map, setMap] = useState<WireAddressMap | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!wanted || map || asked.current) return;
+    asked.current = true;
+    loadAddressMap().then(setMap).catch((e) => { setErr(String(e.message ?? e)); asked.current = false; });
+  }, [wanted, map]);
+  return { map, err };
+}
+
 function SearchBox() {
   const { assets, err, start } = useSearchIndex();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const hits = useMemo(() => (assets && q.trim().length > 0 ? searchIndex(assets, q, 8) : []), [assets, q]);
+  const isAddr = looksLikeAddress(q);
+  const { map: addrMap, err: addrErr } = useAddressMap(isAddr);
+  // A pasted address is looked up in the address map; its hits point at rows of the index, so the index is needed for
+  // the label as well. Names and tickers never touch the address map.
+  const hits = useMemo(() => {
+    const query = q.trim();
+    if (!query) return [];
+    if (isAddr) {
+      if (!addrMap || !assets) return [];
+      return searchAddressMap(addrMap, query, 8).map((row) => assets[row]).filter((a): a is IndexAsset => !!a);
+    }
+    return assets ? searchIndex(assets, query, 8) : [];
+  }, [assets, addrMap, q, isAddr]);
+  useEffect(() => { if (isAddr) start(); }, [isAddr, start]);
   useEffect(() => {
     const f = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", f);
     return () => document.removeEventListener("mousedown", f);
   }, []);
+  // What the dropdown says while it is still fetching. "No match" is only ever printed when the thing that answers
+  // the question is actually here: an address still being looked up is not a miss.
+  const pending = isAddr ? (!addrMap && !addrErr ? "looking that address up in the contract map..." : !assets ? "loading the asset index..." : null)
+    : (!assets && !err ? "the asset index is still loading, results appear here when it lands" : null);
+  const failed = isAddr ? addrErr : err;
   return (
     <div className="search" ref={ref}>
-      <input aria-label="Search assets" placeholder={err ? "asset index unavailable" : assets ? "Search name or ticker..." : "loading asset index..."} value={q}
+      <input aria-label="Search assets" placeholder={failed ? "asset search unavailable" : "Search name, ticker or contract address..."} value={q}
         onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => { setOpen(true); start(); }}
         onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) { window.location.hash = assetHref(hits[0].id); setOpen(false); } if (e.key === "Escape") setOpen(false); }} />
       {open && q.trim() && (
         <div className="dropdown">
-          {/* A search that runs before the index has landed must never report "no match": nothing found while the
-              data is still downloading is a false negative, and it is the same class of lie as a zero for a blank
-              field. The loading state gets its own row until the index is actually here. */}
-          {!assets && !err && <div className="dim row">the asset index is still loading, results appear here when it lands</div>}
-          {!assets && err && <div className="dim row">the asset index did not load: {err}</div>}
-          {assets && hits.length === 0 && <div className="dim row">No match in the registry index.</div>}
-          {assets && hits.map((a) => (
+          {pending && <div className="dim row">{pending}</div>}
+          {!pending && failed && <div className="dim row">{isAddr ? "the contract map did not load" : "the asset index did not load"}: {failed}</div>}
+          {!pending && !failed && hits.length === 0 && <div className="dim row">{isAddr ? "No contract address in the snapshot matches that." : "No match in the registry index."}</div>}
+          {hits.map((a) => (
             <a key={a.id} className="row hit" href={assetHref(a.id)} onClick={() => setOpen(false)}>
               <b>{a.symbol.toUpperCase()}</b> {a.name} <span className="dim">{kindLabel(a)}{a.network ? ` on ${networkLabel(a.network)}` : ""}{a.rank ? ` #${a.rank}` : ""}</span>
             </a>
