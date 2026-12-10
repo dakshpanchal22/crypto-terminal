@@ -65,6 +65,7 @@ function SearchBox({ reg, err }: { reg: Registry | null; err: string | null }) {
 }
 
 export function Shell({ children, status }: { children: ReactNode; status: ReactNode }) {
+  const [navOpen, setNavOpen] = useState(false);
   const route = useRoute();
   const { reg, err } = useRegistry();
   const theme = useTheme();
@@ -78,7 +79,10 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         <span className="tagline">co-powered by Shesha Fintech and AI</span>
         <SearchBox reg={reg} err={err} />
       </header>
-      <nav className="mainnav">
+      {/* On a phone the twelve tabs were four stacked rows above anything else, so the active one stays and the
+          rest sit behind one control. On a wide screen the toggle is hidden and every tab shows as before. */}
+      <nav className={"mainnav" + (navOpen ? " open" : "")}>
+        <button className="navtoggle" aria-expanded={navOpen} onClick={() => setNavOpen((v) => !v)}>{navOpen ? "Hide sections" : "All sections"}</button>
         {TABS.map((t) => <Fragment key={t.key}>{nav(t.href, t.key, t.label, t.views.includes(route.view))}</Fragment>)}
         <span className="dim small navnote">research only, no trading</span>
         <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
