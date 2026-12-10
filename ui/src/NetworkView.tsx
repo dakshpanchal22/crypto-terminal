@@ -2,6 +2,7 @@
 // much value and volume sits on the chains themselves. Free public endpoints only, read by this browser:
 // mempool.space for Bitcoin, a public JSON-RPC for Ethereum gas, DefiLlama for TVL / DEX volume / stablecoin supply,
 // and OKX tickers for the prices used to put costs in dollars.
+import { fmtDay } from "./format";
 import { useEffect, useMemo, useState } from "react";
 import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, missingSources, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
 import { lendingProtocols, loadDefi as loadDefiSnapshot, type DefiSnapshot } from "./defi";
@@ -362,7 +363,7 @@ export function NetworkView() {
                   </table>
                 ) : <div className="dim">This snapshot carries no yield pools yet: it was built before the yields job was added, and the next deploy fills it.</div>}
                 <div className="small dim" style={{ marginTop: 4 }}>
-                  Snapshot built {new Date(snap.generatedAt).toLocaleString("en-GB")}{snap.sources.some((x) => !x.ok) ? `; sources that failed at build time: ${snap.sources.filter((x) => !x.ok).map((x) => x.id).join(", ")}` : ""}. A build-time figure, not a live read.
+                  Snapshot built {fmtDay(Date.parse(snap.generatedAt))}{snap.sources.some((x) => !x.ok) ? `; sources that failed at build time: ${snap.sources.filter((x) => !x.ok).map((x) => x.id).join(", ")}` : ""}. A build-time figure, not a live read.
                 </div>
               </>
             )}
@@ -432,4 +433,4 @@ export function NetworkView() {
       </div>
     </div>
   );
-}
+                }
