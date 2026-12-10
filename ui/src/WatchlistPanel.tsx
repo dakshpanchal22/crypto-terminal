@@ -3,6 +3,7 @@ import { Fresh } from "./Fresh";
 import { cleanPair, isPair, parseTickers, type Quote } from "./chartTools";
 import { loadLists, saveLists, type Watchlists } from "./workspace";
 import { dirClass } from "./format";
+import { useOnScreen } from "./polling";
 
 const REST = "https://data-api.binance.vision";
 const fmtPrice = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: n >= 100 ? 2 : n >= 1 ? 4 : 8 });
@@ -17,11 +18,14 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
   const [failAt, setFailAt] = useState<number | null>(null);
   const syms = lists[active] ?? [];
   const key = syms.join(",");
+  const onScreen = useOnScreen();
 
   const update = (next: Watchlists) => { setLists(next); saveLists(next); };
 
   useEffect(() => {
     if (!syms.length) { setQuotes({}); return; }
+    // A section page hides this panel, so there is no one to show these quotes to.
+    if (!onScreen) return;
     let dead = false;
     const go = () => fetch(`${REST}/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
@@ -30,7 +34,7 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
     go();
     const t = setInterval(go, 15000);
     return () => { dead = true; clearInterval(t); };
-  }, [key]);
+  }, [key, onScreen]);
 
   async function add() {
     const s = cleanPair(input);
