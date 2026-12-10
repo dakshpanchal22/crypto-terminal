@@ -101,3 +101,13 @@ export const qtyShort = (v: number | null): string => {
   if (a >= 0.01) return v.toFixed(3);
   return v.toFixed(5);
 };
+
+/** What a failed request should say to a reader. A browser's AbortError carries the message "signal is aborted
+ *  without reason", which is JavaScript talking to itself: nobody visiting a page asked about signals. Timeouts and
+ *  aborts become "no answer before the timeout"; anything else keeps its own short message. */
+export function failureText(e: unknown, max = 60): string {
+  const err = e as { name?: string; message?: unknown } | null | undefined;
+  const msg = String(err?.message ?? e ?? "");
+  if (err?.name === "AbortError" || /abort/i.test(msg)) return "no answer before the timeout";
+  return msg.slice(0, max);
+}
