@@ -4,6 +4,7 @@
 // never saw those fills. Both pay the same fee and slippage, and both start at
 // the book's first fill, so the only difference left is the decisions.
 
+import { fmtDateTime } from "./format";
 import { useState } from "react";
 import { equity, markPrice, newAccount, PaperAccount } from "./paper";
 import { runBacktest, windowStartIndex } from "./backtest";
@@ -52,7 +53,7 @@ export function BookCompare({ symbol, interval, prices }: { symbol: string; inte
         const idx = windowStartIndex(cs, firstFillMs);
         if (idx < 0) {
           setCmp(null);
-          setErr(`The ${cs.length} ${interval} candles loaded here begin at ${new Date(cs[0].time * 1000).toLocaleString()}, after your first paper fill (${new Date(firstFillMs).toLocaleString()}). A shorter interval reaches further back; pick one and compare again.`);
+          setErr(`The ${cs.length} ${interval} candles loaded here begin at ${fmtDateTime(cs[0].time * 1000)}, after your first paper fill (${fmtDateTime(firstFillMs)}). A shorter interval reaches further back; pick one and compare again.`);
           return;
         }
         const lastClose = cs[cs.length - 1].close;
@@ -96,7 +97,7 @@ export function BookCompare({ symbol, interval, prices }: { symbol: string; inte
             </tbody>
           </table>
           <p className="dim small">
-            {new Date(cmp.fromTime * 1000).toLocaleString()} to now, {cmp.bars} {interval} candles on {symbol}, both sides paying 10 bps fee and 5 bps slippage.
+            {fmtDateTime(cmp.fromTime * 1000)} to now, {cmp.bars} {interval} candles on {symbol}, both sides paying 10 bps fee and 5 bps slippage.
             Your line is what you actually did, marked at the {cmp.mark}; the rules line is a replay that never saw your fills. A gap between them is not a verdict on either:
             one book of trades proves nothing, and the rules were picked after the fact.
           </p>
