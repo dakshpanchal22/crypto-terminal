@@ -38,34 +38,56 @@ describe("fee drag", () => {
 describe("spot leg choice", () => {
   it("prefers the same exchange's own quote", () => {
     const spot = [
-      { venue: "Kraken", last: 100_000, at: at - 1_000 },
-      { venue: "OKX", last: 100_100, at: at - 9_000 },
+      { venue: "Kraken", last: 100_000, at: at - 1_000, quoteCcy: "USD" as const },
+      { venue: "OKX", last: 100_100, at: at - 9_000, quoteCcy: "USDT" as const },
     ];
     expect(pickSpot("OKX", spot)?.venue).toBe("OKX");
   });
   it("falls back to the freshest quote and the row says it was cross-venue", () => {
     const spot = [
-      { venue: "Kraken", last: 100_000, at: at - 9_000 },
-      { venue: "Coinbase", last: 100_050, at: at - 500 },
+      { venue: "Kraken", last: 100_000, at: at - 9_000, quoteCcy: "USD" as const },
+      { venue: "Coinbase", last: 100_050, at: at - 500, quoteCcy: "USD" as const },
     ];
     const [row] = carryRows([{ venue: "Bybit", mark: 100_200, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
-    expect(row.spotVenue).toBe("Coinbase");
+    expect(row.spotVenue).toBe("Coinbase"); // freshest of the only currency available
     expect(row.sameVenue).toBe(false);
+    expect(row.ccyMismatch).toBe(true); // and the row says the currencies differ
     expect(row.basisBps).toBeCloseTo(((100_200 - 100_050) / 100_050) * 10_000, 6);
   });
   it("ignores a spot leg with no price", () => {
     const spot = [
-      { venue: "OKX", last: null, at },
-      { venue: "Kraken", last: 100_000, at: at - 1_000 },
+      { venue: "OKX", last: null, at, quoteCcy: "USDT" as const },
+      { venue: "Kraken", last: 100_000, at: at - 1_000, quoteCcy: "USD" as const },
     ];
     expect(pickSpot("OKX", spot)?.venue).toBe("Kraken");
   });
 });
 
+describe("quote currency", () => {
+  it("prefers a USDT spot leg and ignores a fresher USD one", () => {
+    const spot = [
+      { venue: "Coinbase", last: 100_500, at: at - 100, quoteCcy: "USD" as const },
+      { venue: "OKX", last: 100_000, at: at - 9_000, quoteCcy: "USDT" as const },
+    ];
+    expect(pickSpot("Bitget", spot)?.venue).toBe("OKX");
+    const [row] = carryRows([{ venue: "Bitget", mark: 100_100, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
+    expect(row.ccyMismatch).toBe(false);
+    expect(row.basisBps).toBeCloseTo(10, 6);
+  });
+
+  it("uses a USD leg only when nothing else exists, and says the basis mixes assets", () => {
+    const spot = [{ venue: "Coinbase", last: 100_000, at: at - 100, quoteCcy: "USD" as const }];
+    const [row] = carryRows([{ venue: "Bitget", mark: 100_100, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
+    expect(row.spotCcy).toBe("USD");
+    expect(row.ccyMismatch).toBe(true);
+    expect(row.error).toContain("mixes two assets");
+  });
+});
+
 describe("carry rows", () => {
   const spot = [
-    { venue: "OKX", last: 100_000, at: at - 2_000 },
-    { venue: "Bitget", last: 100_100, at: at - 3_000 },
+    { venue: "OKX", last: 100_000, at: at - 2_000, quoteCcy: "USDT" as const },
+    { venue: "Bitget", last: 100_100, at: at - 3_000, quoteCcy: "USDT" as const },
   ];
 
   it("nets the fee assumption off the annualised funding", () => {
