@@ -337,3 +337,15 @@ export function marketMoves(quotes: Record<string, { last: number; changePct: nu
   }
   return out;
 }
+
+/** Which of the two reference coins the exchange did not answer for. Used to name the gap instead of leaving a
+ *  coin out of the line silently: a coin that vanishes from a header reads as if it were unchanged or irrelevant. */
+export function missingMoves(quotes: Record<string, { last: number; changePct: number }>): string[] {
+  const want: [string, string][] = [["BTC", "BTCUSDT"], ["ETH", "ETHUSDT"]];
+  return want
+    .filter(([, pair]) => {
+      const q = quotes[pair];
+      return !q || !Number.isFinite(q.last) || !Number.isFinite(q.changePct);
+    })
+    .map(([sym]) => sym);
+}
