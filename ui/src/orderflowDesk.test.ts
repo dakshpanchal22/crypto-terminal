@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absorption, barImbalance, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
+import { absorption, barImbalance, deltaSeries, diagonalFlags, divergenceRate, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
 import type { Candle, Trade } from "./types";
 
 const bar = (i: number, o: number, h: number, l: number, c: number, v = 10): Candle => ({ time: 1_800_000_000 + i * 60, open: o, high: h, low: l, close: c, volume: v });
@@ -200,5 +200,38 @@ describe("barImbalance", () => {
     const r = barImbalance(cells, [["ask"], ["ask"]], 0);
     expect(r.buy).toBe(2);
     expect(r.stacked).toBe(false);
+  });
+});
+
+describe("divergenceRate", () => {
+  // A series where price rises and cumulative delta falls every bar: the rule fires on every bar, which is exactly
+  // the case the page has to be honest about.
+  const allFlag = (n: number) => Array.from({ length: n }, (_, i) => ({ time: i * 60_000, delta: -1, cum: 100 - i * 5, close: 100 + i }));
+  // A series where price and delta move together: nothing flags, gated or not.
+  const noneFlag = (n: number) => Array.from({ length: n }, (_, i) => ({ time: i * 60_000, delta: 1, cum: 100 + i * 5, close: 100 + i }));
+
+  it("reports the flag rate as a share of bars", () => {
+    const r = divergenceRate(allFlag(10), 3, 2);
+    expect(r.bars).toBe(10);
+    expect(r.flagged).toBe(7);
+    expect(r.ratePct).toBe(70);
+  });
+
+  it("says nothing flags when price and delta agree", () => {
+    const r = divergenceRate(noneFlag(10), 3, 2);
+    expect(r.flagged).toBe(0);
+    expect(r.ratePct).toBe(0);
+  });
+
+  it("counts what the gate removed against the ungated rule", () => {
+    const series = allFlag(10);
+    const r = divergenceRate(series, 3, 2);
+    expect(r.ungated).toBeGreaterThanOrEqual(r.flagged);
+    expect(r.gateRemoved).toBe(r.ungated - r.flagged);
+  });
+
+  it("returns a zero rate for an empty series rather than dividing by zero", () => {
+    const r = divergenceRate([], 3, 2);
+    expect(r).toEqual({ bars: 0, flagged: 0, ungated: 0, gateRemoved: 0, ratePct: 0 });
   });
 });
