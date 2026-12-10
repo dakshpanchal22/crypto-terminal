@@ -3,10 +3,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Candle } from "./types";
 import { fetchCandles, fetchOlderCandles } from "./hosted";
 import { mergeCandles } from "./chart/math";
+import { CHART_REFRESH_MS } from "./polling";
 
 const PAGE = 1000;
 
-export function useCandleHistory(symbol: string, interval: string) {
+/**
+ * The newest candles for a pair, plus the refresh that keeps them current.
+ * refreshMs is how often the refresh may read the exchange, or null when nothing on screen reads these
+ * candles: a hidden chart must not keep polling. Passing a cadence in again reads once straight away, so
+ * the bars are not the ones from whenever the chart was hidden.
+ */
+export function useCandleHistory(symbol: string, interval: string, refreshMs: number | null = CHART_REFRESH_MS) {
   const [candles, setCandles] = useState<Candle[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The 20-second refresh used to fail silently, which left the newest candle
@@ -29,22 +36,42 @@ export function useCandleHistory(symbol: string, interval: string) {
     fetchCandles(symbol, interval, PAGE)
       .then((c) => { if (dead) return; first.current = c[0]?.time ?? null; setCandles(c); if (c.length < PAGE) { done.current = true; setReachedStart(true); } })
       .catch((e) => !dead && setError(String(e)));
-    const t = setInterval(() => {
-      fetchCandles(symbol, interval, 300)
-        .then((c) => {
-          if (dead) return;
-          setCandles((old) => (old.length === 0 ? old : mergeCandles(old, c)));
-          setRefreshError(null);
-          setRefreshFailedSince(null);
-        })
-        .catch((e) => {
-          if (dead) return;
-          setRefreshError(String((e as Error)?.message ?? e).slice(0, 80));
-          setRefreshFailedSince((since) => since ?? Date.now());
-        });
-    }, 20000);
-    return () => { dead = true; clearInterval(t); };
+    return () => { dead = true; };
   }, [symbol, interval, key]);
+
+  // One read of the newest bars, kept apart from the timer so a chart coming back on screen can read
+  // immediately instead of waiting out the interval.
+  const readNewest = useCallback(() => {
+    const k = key;
+    return fetchCandles(symbol, interval, 300)
+      .then((c) => {
+        if (k !== keyRef.current) return;
+        setCandles((old) => (old.length === 0 ? old : mergeCandles(old, c)));
+        setRefreshError(null);
+        setRefreshFailedSince(null);
+      })
+      .catch((e) => {
+        if (k !== keyRef.current) return;
+        setRefreshError(String((e as Error)?.message ?? e).slice(0, 80));
+        setRefreshFailedSince((since) => since ?? Date.now());
+      });
+  }, [symbol, interval, key]);
+
+  // The refresh timer, and nothing else. null means no visible panel reads these candles, so the timer
+  // stops: a hidden chart does not read the exchange.
+  const readNewestRef = useRef(readNewest);
+  readNewestRef.current = readNewest;
+  const firstTimer = useRef(true);
+  useEffect(() => { firstTimer.current = true; }, [symbol, interval]);
+  useEffect(() => {
+    if (refreshMs === null) return;
+    // A cadence arriving here means a panel came back on screen, so read now rather than showing bars
+    // from whenever it was hidden. The first read of a pair is the one above, so this does not double it.
+    if (!firstTimer.current) void readNewestRef.current();
+    firstTimer.current = false;
+    const t = setInterval(() => void readNewestRef.current(), refreshMs);
+    return () => clearInterval(t);
+  }, [refreshMs, symbol, interval]);
 
   const loadOlder = useCallback(() => {
     if (busy.current || done.current || first.current === null) return;
