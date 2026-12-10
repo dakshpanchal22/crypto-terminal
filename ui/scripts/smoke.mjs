@@ -27,6 +27,8 @@ const EXPECT = [
   "Sample: ",
   "Showing the run stored at ",
   "Cost multiplier",
+  "Search name or ticker",
+  "the asset index is still loading",
   ...(process.env.SMOKE_EXPECT ? process.env.SMOKE_EXPECT.split(",").map((s) => s.trim()).filter(Boolean) : []),
 ];
 
@@ -38,6 +40,24 @@ async function get(url) {
   return r.text();
 }
 
+// One snapshot, two payloads: the full registry that asset pages read, and the small index the header search reads.
+// Two files that can disagree is a new way for the site to contradict itself, so the check is not that each exists
+// but that they carry the same snapshot date, which only holds if one generator wrote both.
+async function registryCheck() {
+  const base = new globalThis.URL("./", URL_ARG).href;
+  const full = JSON.parse(await get(bust(new globalThis.URL("data/registry.json", base).href)));
+  const index = JSON.parse(await get(bust(new globalThis.URL("data/registry-index.json", base).href)));
+  if (!full.generatedAt || !index.generatedAt) throw new Error("a registry file carries no snapshot date");
+  if (full.generatedAt !== index.generatedAt) {
+    throw new Error(`the registry files disagree on the snapshot date: ${full.generatedAt} vs ${index.generatedAt}`);
+  }
+  if (!Array.isArray(index.assets) || index.assets.length === 0) throw new Error("the registry index carries no assets");
+  if (index.assets.length !== (full.assets || []).length) {
+    throw new Error(`the index has ${index.assets.length} assets and the full registry ${(full.assets || []).length}`);
+  }
+  return { generatedAt: full.generatedAt, full: full.assets.length };
+}
+
 async function attempt() {
   const page = await get(bust(URL_ARG));
   const names = [...page.matchAll(/assets\/(index-[A-Za-z0-9_-]+\.js)/g)].map((m) => m[1]);
@@ -45,7 +65,8 @@ async function attempt() {
   const name = names[0];
   const bundle = await get(bust(new globalThis.URL(`assets/${name}`, URL_ARG).href));
   const missing = EXPECT.filter((s) => !bundle.includes(s));
-  return { name, missing, bytes: bundle.length };
+  const registry = await registryCheck();
+  return { name, missing, bytes: bundle.length, registry };
 }
 
 const started = Date.now();
@@ -57,6 +78,7 @@ for (;;) {
       console.log(`PASS  ${URL_ARG}`);
       console.log(`      bundle served by the page: ${last.name} (${Math.round(last.bytes / 1024)} kB)`);
       console.log(`      ${EXPECT.length} expected strings present, read from the deployed bundle`);
+      console.log(`      registry snapshot ${last.registry.generatedAt}: ${last.registry.full} assets in both files`);
       process.exit(0);
     }
     console.log(`wait  ${last.name}: ${last.missing.length} string(s) not in it yet: ${last.missing.slice(0, 3).join(" | ")}`);
