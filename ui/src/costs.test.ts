@@ -42,11 +42,45 @@ describe("slippageFromSpread", () => {
     expect(m.readings[0].venue).toBe("OKX"); // tightest first
   });
 
+  it("ignores a zero spread instead of treating it as free trading", () => {
+    const m = slippageFromSpread([
+      { venue: "Bitget", spreadBps: 0 },
+      { venue: "OKX", spreadBps: 0.4 },
+      { venue: "Kraken", spreadBps: 2.5 },
+    ]);
+    expect(m.measured).toBe(true);
+    expect(m.bps).toBeCloseTo(0.2, 6);
+    expect(m.readings.map((r) => r.venue)).not.toContain("Bitget");
+    expect(m.basis).toContain("OKX");
+  });
+
+  it("never returns zero slippage, even when every venue reports a zero spread", () => {
+    const m = slippageFromSpread([
+      { venue: "Bitget", spreadBps: 0 },
+      { venue: "OKX", spreadBps: 0 },
+    ], 5);
+    expect(m.measured).toBe(false);
+    expect(m.bps).toBe(5);
+    expect(m.bps).toBeGreaterThan(0);
+    expect(m.basis).toContain("not a free trade");
+  });
+
+  it("says when the spread is so tight it only describes the top of the book", () => {
+    const tight = slippageFromSpread([{ venue: "OKX", spreadBps: 0.04 }]);
+    expect(tight.bps).toBeCloseTo(0.02, 6);
+    expect(tight.implausiblyTight).toBe(true);
+    expect(tight.basis).toContain("top of the book only");
+    const normal = slippageFromSpread([{ venue: "OKX", spreadBps: 2 }]);
+    expect(normal.implausiblyTight).toBe(false);
+    expect(normal.basis).not.toContain("top of the book only");
+  });
+
   it("says it is an assumption, not a measurement, when no venue answered", () => {
     const m = slippageFromSpread([], 5, ["OKX (http 429)"]);
     expect(m.measured).toBe(false);
     expect(m.bps).toBe(5);
-    expect(m.basis).toContain("assumption");
+    expect(m.basis).toContain("stated 5 bps");
+    expect(m.basis).toContain("not a measurement");
     expect(m.failed).toEqual(["OKX (http 429)"]);
   });
 
