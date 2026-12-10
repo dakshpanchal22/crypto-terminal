@@ -107,7 +107,8 @@ export function BasisCarryView() {
           the spot leg, and the fact that funding flips. Research only: this panel cannot place an order and nothing in it is a recommendation.
         </p>
         <p className="dim small">
-          Spot legs are matched in USDT, because a USD quote is a different asset: a USD leg is used only when no USDT quote exists,
+          This is the same spot rule the Futures table (F9) uses: the venue's own spot where this browser can read it,
+          OKX's otherwise, both legs read in the same call. Spot legs are matched in USDT, because a USD quote is a different asset: a USD leg is used only when no USDT quote exists,
           and that row says so instead of mixing the two. Ranking: highest carry first, ties to the larger basis, and any row that could not be computed sorts last rather than as zero.
           Rows marked <span className="tag-cross">cross-venue</span> price a perp against another exchange's spot quote, which carries an
           extra assumption a same-venue row does not: two venues can diverge without either being wrong.
