@@ -178,6 +178,24 @@ describe("what this tab has seen since it opened", () => {
     const r = readBuffer(b, 10 * 60000);
     expect(Math.round(r.minutes)).toBe(10);
     expect(r.fills).toBe(2);
+    // One fill arrived while the tab was open, over ten minutes: the seed never enters the rate.
+    expect(r.seeded).toBe(1);
+    expect(r.added).toBe(1);
+    expect(r.perMin).toBeCloseTo(0.1, 5);
+  });
+
+  it("keeps the seed out of the rate, so the venue's capped window cannot become a rate for this tab's age", () => {
+    // A hundred fills seeded at load, one more after five minutes: the observed rate is 0.2/min, not 20/min.
+    const seed = Array.from({ length: 100 }, (_, i) => mk(1000 + i));
+    let b = absorb(undefined, "OKX", seed, 0);
+    const atLoad = readBuffer(b, 0);
+    expect(atLoad.seeded).toBe(100);
+    expect(atLoad.added).toBe(0);
+    expect(atLoad.perMin).toBeNull();
+    b = absorb(b, "OKX", [mk(400000)], 5 * 60000);
+    const r = readBuffer(b, 5 * 60000);
+    expect(r.fills).toBe(101);
+    expect(r.added).toBe(1);
     expect(r.perMin).toBeCloseTo(0.2, 5);
   });
 
