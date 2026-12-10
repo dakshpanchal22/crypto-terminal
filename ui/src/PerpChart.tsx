@@ -33,6 +33,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
   const [depth, setDepth] = useState<Depth | null>(null);
   const [depthVenue, setDepthVenue] = useState("");
   const [depthErrors, setDepthErrors] = useState<string[]>([]);
+  const good = useRef(false);
   const [tickers, setTickers] = useState<PerpTicker[]>([]);
   // An empty watchlist with no reason looks like a quiet market; name the feed that failed instead.
   const [tickErr, setTickErr] = useState<string | null>(null);
@@ -110,11 +111,20 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
   // Book and watchlist.
   useEffect(() => {
     let dead = false;
+    // A book belongs to one coin: drop the old one on a switch so a slow or failed read for the new coin can never
+    // leave the previous coin's levels on screen under the new header.
+    good.current = false;
+    setDepth(null); setDepthVenue(""); setDepthErrors([]);
     const load = () => {
       fetchPerpDepth(coin, 400).then((r) => {
         if (dead) return;
+        good.current = !!r.depth;
         setDepth(r.depth); setDepthVenue(r.venue); setDepthErrors(r.depth ? [] : r.errors);
-      }).catch(() => {});
+      }).catch((e) => {
+        if (dead) return;
+        // Keep a book this coin already showed; only name the failure when there is nothing to show.
+        if (!good.current) { setDepth(null); setDepthVenue(""); setDepthErrors([String((e as Error)?.message ?? e).slice(0, 60)]); }
+      });
     };
     load();
     const t = window.setInterval(load, 5_000);
