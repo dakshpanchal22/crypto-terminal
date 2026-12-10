@@ -27,7 +27,7 @@ const EXPECT = [
   "Sample: ",
   "Showing the run stored at ",
   "Cost multiplier",
-  "Search name or ticker",
+  "Search name, ticker or contract address",
   "the asset index is still loading",
   "looking that address up in the contract map",
   ...(process.env.SMOKE_EXPECT ? process.env.SMOKE_EXPECT.split(",").map((s) => s.trim()).filter(Boolean) : []),
@@ -46,8 +46,12 @@ async function get(url) {
 // but that they carry the same snapshot date, which only holds if one generator wrote both.
 async function registryCheck() {
   const base = new globalThis.URL("./", URL_ARG).href;
-  const full = JSON.parse(await get(bust(new globalThis.URL("data/registry.json", base).href)));
-  const index = JSON.parse(await get(bust(new globalThis.URL("data/registry-index.json", base).href)));
+  const [fullText, indexText] = await Promise.all([
+    get(bust(new globalThis.URL("data/registry.json", base).href)),
+    get(bust(new globalThis.URL("data/registry-index.json", base).href)),
+  ]);
+  const full = JSON.parse(fullText);
+  const index = JSON.parse(indexText);
   if (!full.generatedAt || !index.generatedAt) throw new Error("a registry file carries no snapshot date");
   if (full.generatedAt !== index.generatedAt) {
     throw new Error(`the registry files disagree on the snapshot date: ${full.generatedAt} vs ${index.generatedAt}`);
@@ -59,17 +63,26 @@ async function registryCheck() {
   // The address map is sharded. Every shard the list names must exist and hold what the list says it holds, and the
   // shards must add up to the unsharded total: a missing shard would otherwise answer "no match" for the sixth of
   // the address space it covered, which is the one failure this check exists to make loud.
-  const manifest = JSON.parse(await get(bust(new globalThis.URL("data/registry-address/index.json", base).href)));
-  const whole = JSON.parse(await get(bust(new globalThis.URL("data/registry-address.json", base).href)));
+  const [manifestText, wholeText] = await Promise.all([
+    get(bust(new globalThis.URL("data/registry-address/index.json", base).href)),
+    get(bust(new globalThis.URL("data/registry-address.json", base).href)),
+  ]);
+  const manifest = JSON.parse(manifestText);
+  const whole = JSON.parse(wholeText);
   if (!manifest.total || !whole.a) throw new Error("the address map carries no total");
   if (manifest.total !== whole.a.length) throw new Error(`the shard list totals ${manifest.total} addresses, the whole map holds ${whole.a.length}`);
+  // The shards are fetched together: 36 files one after another made this check slow enough to time out, and a
+  // check that cannot finish is a check nobody runs.
+  const keys = Object.keys(manifest.shards);
+  const shardTexts = await Promise.all(keys.map((key) => get(bust(new globalThis.URL(`data/registry-address/${key}.json`, base).href))));
   let sum = 0;
-  for (const [key, n] of Object.entries(manifest.shards)) {
-    const sh = JSON.parse(await get(bust(new globalThis.URL(`data/registry-address/${key}.json`, base).href)));
+  keys.forEach((key, i) => {
+    const sh = JSON.parse(shardTexts[i]);
+    const n = manifest.shards[key];
     if (!Array.isArray(sh.a) || sh.a.length !== n) throw new Error(`address shard ${key} holds ${sh.a ? sh.a.length : "nothing"}, the list says ${n}`);
     if (sh.generatedAt !== manifest.generatedAt) throw new Error(`address shard ${key} is from ${sh.generatedAt}, the list from ${manifest.generatedAt}`);
     sum += sh.a.length;
-  }
+  });
   if (sum !== manifest.total) throw new Error(`the shards add up to ${sum} addresses, the map holds ${manifest.total}`);
   return { generatedAt: full.generatedAt, full: full.assets.length, addresses: manifest.total, shards: Object.keys(manifest.shards).length };
 }
@@ -109,4 +122,4 @@ for (;;) {
     process.exit(1);
   }
   await new Promise((r) => setTimeout(r, 10_000));
-}
+    }
