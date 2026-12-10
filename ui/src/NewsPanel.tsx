@@ -3,6 +3,7 @@
 // link out; clicking a row opens the detail view, which can fetch the article itself and have the model read
 // that one story. Nothing is scored or rewritten here, and a feed that is down is shown as down.
 
+import { fmtDateTime } from "./format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
 import { parseTickers } from "./chartTools";
@@ -316,7 +317,7 @@ function StoryDetail({ cluster, onClose }: { cluster: StoryCluster; onClose: () 
       <div className="news-detail" onClick={(e) => e.stopPropagation()}>
         <div className="news-detail-top">
           <span className="news-src">{item.source}</span>
-          <span className="dim small">{new Date(item.published).toLocaleString()} · {ago(item.published)}</span>
+          <span className="dim small">{fmtDateTime(item.published)} · {ago(item.published)}</span>
           <button className="news-close" onClick={onClose}>close</button>
         </div>
         <h4>{item.title}</h4>
