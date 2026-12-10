@@ -11,6 +11,9 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
   const [risk, setRisk] = useState("1");
   const [entry, setEntry] = useState("");
   const [stop, setStop] = useState("");
+  // Per side, percent. The venues' taker rates differ (0.02% to 0.10%), and the size depends on it, so the
+  // rate is an input with a visible default rather than a number buried in the maths.
+  const [fee, setFee] = useState("0.10");
   const [acc, setAcc] = useState<PaperAccount | null>(null);
 
   useEffect(() => {
@@ -53,7 +56,9 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
   }, []);
 
   const entryN = Number(entry || price);
-  const r = positionSize({ equity: Number(eq), riskPct: Number(risk), entry: entryN, stop: Number(stop) });
+  const feePct = Number(fee);
+  const feeBps = Number.isFinite(feePct) && feePct >= 0 && feePct < 5 ? feePct * 100 : 10;
+  const r = positionSize({ equity: Number(eq), riskPct: Number(risk), entry: entryN, stop: Number(stop), feeBps });
   const e = acc ? exposure(acc.positions, prices, paperEquity(acc, prices)) : null;
   const book = acc ? bookRisk(acc, prices) : null;
   const dd = maxDrawdown(samples);
@@ -66,11 +71,12 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
         <label>Risk % <input value={risk} onChange={(x) => setRisk(x.target.value)} /></label>
         <label>Entry <input placeholder={price ? f(price) : ""} value={entry} onChange={(x) => setEntry(x.target.value)} /></label>
         <label>Stop <input value={stop} onChange={(x) => setStop(x.target.value)} /></label>
+        <label>Fee % a side <input value={fee} onChange={(x) => setFee(x.target.value)} /></label>
       </div>
       {stop === "" ? <p className="small dim">Enter a stop price for {symbol}.</p> : "error" in r ? <p className="small warn">{r.error}</p> : (
         <div className="small">
           <div>{r.side.toUpperCase()} {f(r.qty, 6)} (about ${f(r.notional)}), leverage needed {f(r.leverageNeeded)}x</div>
-          <div className="dim">Risk ${f(r.riskUsd)}, stop {f(r.stopDistancePct)}% away, fees ${f(r.feesRoundTrip)}, 2R target {f(r.target)}</div>
+          <div className="dim">Risk ${f(r.riskUsd)}, stop {f(r.stopDistancePct)}% away, fees ${f(r.feesRoundTrip)} at {f(feeBps / 100, 2)}% a side, 2R target {f(r.target)}</div>
           {r.leverageNeeded > 1 && <div className="warn">Needs leverage. A wider stop or smaller risk avoids it.</div>}
         </div>
       )}
