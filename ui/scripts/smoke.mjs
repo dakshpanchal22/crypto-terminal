@@ -29,6 +29,7 @@ const EXPECT = [
   "Cost multiplier",
   "Search name or ticker",
   "the asset index is still loading",
+  "looking that address up in the contract map",
   ...(process.env.SMOKE_EXPECT ? process.env.SMOKE_EXPECT.split(",").map((s) => s.trim()).filter(Boolean) : []),
 ];
 
@@ -55,7 +56,22 @@ async function registryCheck() {
   if (index.assets.length !== (full.assets || []).length) {
     throw new Error(`the index has ${index.assets.length} assets and the full registry ${(full.assets || []).length}`);
   }
-  return { generatedAt: full.generatedAt, full: full.assets.length };
+  // The address map is sharded. Every shard the list names must exist and hold what the list says it holds, and the
+  // shards must add up to the unsharded total: a missing shard would otherwise answer "no match" for the sixth of
+  // the address space it covered, which is the one failure this check exists to make loud.
+  const manifest = JSON.parse(await get(bust(new globalThis.URL("data/registry-address/index.json", base).href)));
+  const whole = JSON.parse(await get(bust(new globalThis.URL("data/registry-address.json", base).href)));
+  if (!manifest.total || !whole.a) throw new Error("the address map carries no total");
+  if (manifest.total !== whole.a.length) throw new Error(`the shard list totals ${manifest.total} addresses, the whole map holds ${whole.a.length}`);
+  let sum = 0;
+  for (const [key, n] of Object.entries(manifest.shards)) {
+    const sh = JSON.parse(await get(bust(new globalThis.URL(`data/registry-address/${key}.json`, base).href)));
+    if (!Array.isArray(sh.a) || sh.a.length !== n) throw new Error(`address shard ${key} holds ${sh.a ? sh.a.length : "nothing"}, the list says ${n}`);
+    if (sh.generatedAt !== manifest.generatedAt) throw new Error(`address shard ${key} is from ${sh.generatedAt}, the list from ${manifest.generatedAt}`);
+    sum += sh.a.length;
+  }
+  if (sum !== manifest.total) throw new Error(`the shards add up to ${sum} addresses, the map holds ${manifest.total}`);
+  return { generatedAt: full.generatedAt, full: full.assets.length, addresses: manifest.total, shards: Object.keys(manifest.shards).length };
 }
 
 async function attempt() {
@@ -79,6 +95,7 @@ for (;;) {
       console.log(`      bundle served by the page: ${last.name} (${Math.round(last.bytes / 1024)} kB)`);
       console.log(`      ${EXPECT.length} expected strings present, read from the deployed bundle`);
       console.log(`      registry snapshot ${last.registry.generatedAt}: ${last.registry.full} assets in both files`);
+      console.log(`      address map: ${last.registry.addresses} addresses across ${last.registry.shards} shards, all present and adding up`);
       process.exit(0);
     }
     console.log(`wait  ${last.name}: ${last.missing.length} string(s) not in it yet: ${last.missing.slice(0, 3).join(" | ")}`);
