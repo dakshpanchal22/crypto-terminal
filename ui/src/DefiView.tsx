@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { categoryTotals, loadDefi, type DefiSnapshot } from "./defi";
 import { dirClass, pct, pctOf, usdShort } from "./format";
 import { ago } from "./news";
+import { ReadFailed } from "./Fresh";
+import { useProviderRetry } from "./retry";
 
 export function DefiView() {
   const [snap, setSnap] = useState<DefiSnapshot | null>(null);
@@ -9,7 +11,9 @@ export function DefiView() {
   const [tab, setTab] = useState<"protocols" | "chains" | "stables">("protocols");
   const [cat, setCat] = useState("");
   const [q, setQ] = useState("");
-  useEffect(() => { loadDefi().then(setSnap).catch((e) => setErr(String(e.message ?? e))); }, []);
+  const [nonce, setNonce] = useState(0);
+  const retry = useProviderRetry(!!err, () => setNonce((n) => n + 1));
+  useEffect(() => { setErr(null); loadDefi().then(setSnap).catch((e) => setErr(String(e.message ?? e))); }, [nonce]);
   const cats = useMemo(() => (snap ? categoryTotals(snap.protocols) : []), [snap]);
   const rows = useMemo(() => (snap ? snap.protocols.filter((p) => (!cat || p.category === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase()))) : []), [snap, cat, q]);
   const totalTvl = snap ? snap.chains.reduce((a, c) => a + c.tvl, 0) : 0;
@@ -17,7 +21,7 @@ export function DefiView() {
     <div className="page">
       <div className="panel">
         <h3>DeFi centre <small>DefiLlama snapshot{snap ? `, ${ago(Date.parse(snap.generatedAt))}` : ""}</small></h3>
-        {err && <div className="warn">DeFi snapshot unavailable: {err}</div>}
+        {err && <ReadFailed what="the DeFi snapshot" why={err} onRetry={retry.retryNow} retry={retry} />}
         {!snap && !err && <div className="dim">reading the DeFi snapshot...</div>}
         {snap && (<>
           <p className="dim small">Top {snap.protocols.length} protocols by TVL, {snap.chains.length} chains, {snap.stables.length} stablecoins. Refreshed daily at deploy, not live. TVL follows DefiLlama methodology. Entries categorised CEX are exchange reserves, not DeFi. Sources: {snap.sources.map((s) => `${s.id} ${s.ok ? "ok" : "FAILED"}`).join(", ")}.</p>
