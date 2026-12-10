@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { depthFor, topOfBook, walkBook, walkProvenance } from "./bookWalk";
+import { autoSlippage, depthFor, topOfBook, walkBook, walkProvenance } from "./bookWalk";
+import { slippageFromSpread } from "./costs";
 import type { Depth } from "./types";
 
 const book = (bids: [string, string][], asks: [string, string][]): Depth => ({ bids, asks });
@@ -98,5 +99,44 @@ describe("walkBook", () => {
     expect(line).toContain("Binance");
     expect(line).toContain("2 levels");
     expect(line).toContain("average fill 100.15");
+  });
+});
+
+describe("autoSlippage", () => {
+  const readings = [
+    { venue: "Bitget", spreadBps: 0.002 },
+    { venue: "Gate", spreadBps: 0.04 },
+  ];
+  const failed: string[] = [];
+
+  it("returns exactly the spread model's figure when no size is given", () => {
+    // The guarantee that nothing already on the page moves: the default path is the old path.
+    const spread = slippageFromSpread(readings, 5, failed);
+    const auto = autoSlippage({ readings, failed, depth: normal, size: 0 });
+    expect(auto.kind).toBe("spread");
+    if (auto.kind !== "spread") return;
+    expect(auto.why).toBe("no-size");
+    expect(auto.bps).toBe(spread.bps);
+  });
+
+  it("falls back to the spread model when no book is held for the pair", () => {
+    const spread = slippageFromSpread(readings, 5, failed);
+    const auto = autoSlippage({ readings, failed, depth: null, size: 4 });
+    expect(auto.kind).toBe("spread");
+    if (auto.kind !== "spread") return;
+    expect(auto.why).toBe("no-book");
+    expect(auto.bps).toBe(spread.bps);
+  });
+
+  it("walks the book when a size and a book are both there", () => {
+    const auto = autoSlippage({ readings, failed, depth: normal, size: 4 });
+    expect(auto.kind).toBe("walk");
+    if (auto.kind !== "walk") return;
+    expect(auto.bps).toBeCloseTo(15, 9);
+  });
+
+  it("refuses instead of falling back when the size is bigger than the book", () => {
+    const auto = autoSlippage({ readings, failed, depth: normal, size: 11 });
+    expect(auto.kind).toBe("refused");
   });
 });
