@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { appendSample, bookRisk, exposure, maxDrawdown, positionSize, type EquitySample } from "./risk";
 import { equity as paperEquity, PaperAccount } from "./paper";
+import { useOnScreen } from "./polling";
 
 const SAMPLE_KEY = "ct-paper-equity-v1";
 const f = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -15,8 +16,10 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
   // rate is an input with a visible default rather than a number buried in the maths.
   const [fee, setFee] = useState("0.10");
   const [acc, setAcc] = useState<PaperAccount | null>(null);
+  const onScreen = useOnScreen();
 
   useEffect(() => {
+    if (!onScreen) return;
     const read = () => {
       try {
         setAcc(JSON.parse(localStorage.getItem("ct-paper-v1") ?? "") as PaperAccount);
@@ -27,7 +30,7 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
     read();
     const t = setInterval(read, 3000);
     return () => clearInterval(t);
-  }, []);
+  }, [onScreen]);
 
   const [samples, setSamples] = useState<EquitySample[]>(() => {
     try {
@@ -40,6 +43,9 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
   const live = useRef({ acc, prices });
   live.current = { acc, prices };
   useEffect(() => {
+    // "One sample a minute while this panel is open" is what the panel promises, so a hidden panel stops
+    // writing samples rather than filling the series with hours it was not showing.
+    if (!onScreen) return;
     const tick = () => {
       const a = live.current.acc;
       if (!a) return;
@@ -53,7 +59,7 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
     tick();
     const t = setInterval(tick, 60_000);
     return () => clearInterval(t);
-  }, []);
+  }, [onScreen]);
 
   const entryN = Number(entry || price);
   const feePct = Number(fee);
