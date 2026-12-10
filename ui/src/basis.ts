@@ -117,9 +117,11 @@ export function carryRows(perp: PerpLeg[], spot: SpotLeg[], opts: { roundTripFee
       spotCcy: s?.quoteCcy ?? null,
       ccyMismatch,
       perp: p.mark,
-      perpAt: p.at,
+      // A leg that produced no price has no read time to report: the attempt was made, but "now" would say a quote
+      // is fresh when there is no quote at all.
+      perpAt: p.mark !== null ? p.at : null,
       spot: spotPx,
-      spotAt: s?.at ?? null,
+      spotAt: spotPx !== null ? s?.at ?? null : null,
       basisBps: bps,
       fundingRate: p.fundingRate,
       intervalHours: p.intervalHours,
