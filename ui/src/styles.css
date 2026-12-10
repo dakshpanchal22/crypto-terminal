@@ -354,3 +354,8 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 button.active .dim, button.active .up, button.active .down, button.active .small,
 .mainnav a.active .dim, .mainnav a.active .up, .mainnav a.active .down,
 .asset-chip.active .dim, .asset-chip.active .up, .asset-chip.active .down { color: inherit; }
+
+/* Two hover and disabled states were painted with hardcoded dark fills, which on the light theme left dark text on a
+   dark fill. They follow the theme now, like every other surface. */
+html[data-theme="light"] .news-row:hover { background: #f3ecd6; }
+html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; color: var(--dim); }
