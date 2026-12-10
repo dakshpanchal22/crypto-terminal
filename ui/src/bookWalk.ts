@@ -129,4 +129,4 @@ export function autoSlippage(o: {
   const w = walkBook(o.depth, o.side ?? "buy", o.size);
   if (!w.ok) return { kind: "refused", reason: w.reason };
   return { kind: "walk", bps: w.walk.bps, walk: w.walk };
-    }
+}
