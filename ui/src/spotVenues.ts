@@ -92,6 +92,8 @@ export function parseCoinbaseSpot(j: any, symbol: string, at = Date.now()): Spot
 
 export interface VenueRow {
   venue: string;
+  /** Percent from the median mid of the venues quoting the comparison currency. Null when there is no mid. */
+  devBps: number | null;
   quoteCcy: QuoteCcy;
   bid: number | null;
   ask: number | null;
@@ -113,6 +115,8 @@ export interface VenueComparison {
   gapBps: number | null;
   /** Spread of the single tightest venue, which is what a plain taker pays. */
   tightestBps: number | null;
+  /** Median mid across the venues in the comparison currency. */
+  median: number | null;
   /** Venues left out of the gap because they quote a different currency. */
   excluded: string[];
   notes: string[];
@@ -123,7 +127,7 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
   const rows: VenueRow[] = quotes.map((q) => {
     const mid = q.bid !== null && q.ask !== null ? (q.bid + q.ask) / 2 : q.last;
     const spreadBps = q.bid !== null && q.ask !== null && mid ? ((q.ask - q.bid) / mid) * 10_000 : null;
-    return { venue: q.venue, quoteCcy: q.quoteCcy, bid: q.bid, ask: q.ask, last: q.last, mid, spreadBps, volumeUsd: q.volumeUsd, ageMs: Math.max(0, now - q.at), error: q.error };
+    return { venue: q.venue, quoteCcy: q.quoteCcy, devBps: null, bid: q.bid, ask: q.ask, last: q.last, mid, spreadBps, volumeUsd: q.volumeUsd, ageMs: Math.max(0, now - q.at), error: q.error };
   }).sort((a, b) => (b.volumeUsd ?? -1) - (a.volumeUsd ?? -1));
 
   const inCcy = rows.filter((r) => r.quoteCcy === ccy && !r.error);
@@ -136,6 +140,14 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
     if (r.ask !== null && (!bestAsk || r.ask < bestAsk.price)) bestAsk = { venue: r.venue, price: r.ask };
   }
   const gapBps = bestBid && bestAsk && bestAsk.price > 0 ? ((bestBid.price - bestAsk.price) / bestAsk.price) * 10_000 : null;
+  // Median mid, and how far each venue sits from it. This is what makes a venue quoting off-market visible as a
+  // number instead of a plausible-looking row: a real dislocation and a bad feed look alike, so it is named as a
+  // check, not as an opportunity.
+  const mids = inCcy.map((r) => r.mid).filter((x): x is number => x !== null && x > 0).sort((a, b) => a - b);
+  const median = mids.length ? (mids.length % 2 ? mids[(mids.length - 1) / 2] : (mids[mids.length / 2 - 1] + mids[mids.length / 2]) / 2) : null;
+  for (const r of rows) {
+    r.devBps = median !== null && r.mid !== null && r.quoteCcy === ccy && !r.error ? ((r.mid - median) / median) * 10_000 : null;
+  }
   const spreads = inCcy.map((r) => r.spreadBps).filter((x): x is number => x !== null);
   const tightestBps = spreads.length ? Math.min(...spreads) : null;
 
@@ -144,9 +156,15 @@ export function compareQuotes(quotes: SpotQuote[], now = Date.now(), ccy: QuoteC
   if (excluded.length) notes.push(`Left out of the gap because they quote another currency: ${excluded.join(", ")}.`);
   const stale = rows.filter((r) => !r.error && r.ageMs > 60_000);
   if (stale.length) notes.push(`Not refreshed in the last minute: ${stale.map((r) => r.venue).join(", ")}.`);
+  const offMarket = rows.filter((r) => r.devBps !== null && Math.abs(r.devBps) > 50);
+  if (offMarket.length) {
+    notes.push(
+      `Far from the median mid: ${offMarket.map((r) => `${r.venue} (${r.devBps! > 0 ? "+" : ""}${r.devBps!.toFixed(0)} bps)`).join(", ")}. That is either a real dislocation or a venue quoting something other than this pair; the panel cannot tell which, so treat it as a check, not a trade.`,
+    );
+  }
   const failed = rows.filter((r) => r.error);
   if (failed.length) notes.push(`Not answering: ${failed.map((r) => `${r.venue} (${r.error})`).join(", ")}.`);
   notes.push("Gap and spreads are quoted before trading fees, withdrawal fees and transfer time. A positive gap is not free money.");
 
-  return { rows, ccy, bestBid, bestAsk, gapBps, tightestBps, excluded, notes };
+  return { rows, ccy, bestBid, bestAsk, gapBps, tightestBps, median, excluded, notes };
 }
