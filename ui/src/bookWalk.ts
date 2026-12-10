@@ -142,3 +142,35 @@ export function autoSlippage(o: {
   if (!w.ok) return { kind: "refused", reason: w.reason };
   return { kind: "walk", bps: w.walk.bps, walk: w.walk };
 }
+
+/**
+ * What the order-size field must show. Once a run has happened the field holds the size that run used, until the
+ * visitor edits it or presses again: a result and a field that disagree about the size is the one thing this
+ * panel must never show. `tracking` is the live whole-book size while that mode is on.
+ */
+export function sizeFieldText(frozen: number | null, tracking: number | null, manual: string): string {
+  if (frozen !== null && Number.isFinite(frozen)) return String(frozen);
+  if (tracking !== null && Number.isFinite(tracking)) return String(tracking);
+  return manual;
+}
+
+/**
+ * The explanation printed under the controls, for the model the run actually used. A walk and the spread model
+ * are different stories, and printing both leaves one of them false: when the walk ran, the spread sentence is
+ * not shown at all.
+ */
+export function runModelNote(o: {
+  walkLine: string | null;
+  spreadBasis: string | null;
+  size: number | null;
+  noBook: boolean;
+}): string {
+  if (o.walkLine) return o.walkLine;
+  const parts: string[] = [];
+  if (o.spreadBasis) parts.push(o.spreadBasis);
+  if (o.size === null) {
+    parts.push("No order size entered, so this uses half the tightest live spread: the same figure this panel printed before the size field existed.");
+  }
+  if (o.noBook) parts.push("The browser is not holding a book for this pair, so this run used the spread model instead of a walk.");
+  return parts.join(" ");
+}
