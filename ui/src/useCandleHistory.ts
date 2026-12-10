@@ -9,6 +9,10 @@ const PAGE = 1000;
 export function useCandleHistory(symbol: string, interval: string) {
   const [candles, setCandles] = useState<Candle[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // The 20-second refresh used to fail silently, which left the newest candle
+  // frozen while the price tape kept moving. These two carry that failure.
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [refreshFailedSince, setRefreshFailedSince] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [reachedStart, setReachedStart] = useState(false);
   const key = `${symbol}|${interval}`;
@@ -20,12 +24,24 @@ export function useCandleHistory(symbol: string, interval: string) {
   useEffect(() => {
     keyRef.current = key; busy.current = false; done.current = false; first.current = null;
     setCandles([]); setError(null); setReachedStart(false); setLoadingOlder(false);
+    setRefreshError(null); setRefreshFailedSince(null);
     let dead = false;
     fetchCandles(symbol, interval, PAGE)
       .then((c) => { if (dead) return; first.current = c[0]?.time ?? null; setCandles(c); if (c.length < PAGE) { done.current = true; setReachedStart(true); } })
       .catch((e) => !dead && setError(String(e)));
     const t = setInterval(() => {
-      fetchCandles(symbol, interval, 300).then((c) => { if (!dead) setCandles((old) => (old.length === 0 ? old : mergeCandles(old, c))); }).catch(() => {});
+      fetchCandles(symbol, interval, 300)
+        .then((c) => {
+          if (dead) return;
+          setCandles((old) => (old.length === 0 ? old : mergeCandles(old, c)));
+          setRefreshError(null);
+          setRefreshFailedSince(null);
+        })
+        .catch((e) => {
+          if (dead) return;
+          setRefreshError(String((e as Error)?.message ?? e).slice(0, 80));
+          setRefreshFailedSince((since) => since ?? Date.now());
+        });
     }, 20000);
     return () => { dead = true; clearInterval(t); };
   }, [symbol, interval, key]);
@@ -45,5 +61,5 @@ export function useCandleHistory(symbol: string, interval: string) {
       .finally(() => { if (k === keyRef.current) { busy.current = false; setLoadingOlder(false); } });
   }, [symbol, interval]);
 
-  return { candles, error, loadingOlder, reachedStart, loadOlder };
+  return { candles, error, refreshError, refreshFailedSince, loadingOlder, reachedStart, loadOlder };
 }
