@@ -274,7 +274,8 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .news-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 10.5px; color: var(--dim); margin-bottom: 1px; }
 .news-meta > * { white-space: nowrap; }
 .news-src { color: var(--amber); font-size: 10.5px; letter-spacing: .3px; text-transform: uppercase; }
-.asset-chip { border: 1px solid #3a3a3a; border-radius: 2px; padding: 0 3px; font-size: 9.5px; color: #d8d8d8; }
+/* Theme variables, not fixed greys: a chip hardcoded to #d8d8d8 was invisible on the light theme's white panel. */
+.asset-chip { border: 1px solid var(--line-2); border-radius: 2px; padding: 0 3px; font-size: 9.5px; color: var(--text, #d8d8d8); }
 /* Theme-aware: a hardcoded near-white left the headline washed out on the light theme, which read as a
    faint ghost of the description sitting above the real one. */
 .news-head { display: block; font-size: 12px; color: var(--text); line-height: 1.25; font-weight: 600; }
