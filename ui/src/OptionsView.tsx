@@ -43,6 +43,7 @@ export function OptionsView() {
   const [futs, setFuts] = useState<Fut[] | null>(null);
   const [dvolYear, setDvolYear] = useState<{ t: number; v: number }[]>([]);
   const [optStamp, setOptStamp] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const [dvolStamp, setDvolStamp] = useState<number | null>(null);
   const [fund, setFund] = useState<{ t: number; rate8h: number }[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -54,7 +55,7 @@ export function OptionsView() {
   useEffect(() => {
     let dead = false; const now = Date.now();
     setOpts(null); setFuts(null); setDvolYear([]); setFund([]); setErr(null); setTag(null); setOptStamp(null); setDvolStamp(null); setDvolErr(null); setFundErr(null);
-    cachedJson<unknown>(optionsUrl(ccy), 60_000).then(({ data, fetchedAt }) => { if (!dead) { setOpts(parseOptions(data)); setOptStamp(fetchedAt); } }).catch((e) => { if (!dead) setErr(String(e.message ?? e)); });
+    cachedJson<unknown>(optionsUrl(ccy), 60_000).then(({ data, fetchedAt }) => { if (!dead) { setOpts(parseOptions(data)); setOptStamp(fetchedAt); setFailAt(null); } }).catch((e) => { if (!dead) { setErr(String(e.message ?? e)); setFailAt(Date.now()); } });
     cachedJson<unknown>(futuresUrl(ccy), 60_000).then(({ data }) => { if (!dead) setFuts(parseFutures(data, Date.now())); }).catch(() => { if (!dead) setFuts([]); });
     cachedJson<unknown>(dvolYearUrl(ccy, now), 1_800_000).then(({ data, fetchedAt }) => { if (!dead) { setDvolYear(parseDvol(data)); setDvolStamp(fetchedAt); setDvolErr(null); } }).catch((e) => { if (!dead) setDvolErr(String(e?.message ?? e)); });
     cachedJson<unknown>(fundingHistUrl(ccy, now), 300_000).then(({ data }) => { if (!dead) { setFund(parseFundingHist(data)); setFundErr(null); } }).catch((e) => { if (!dead) setFundErr(String(e?.message ?? e)); });
@@ -88,6 +89,7 @@ export function OptionsView() {
         </div>
         <div className="dim small">{optStamp === null ? "reading Deribit quotes..." : `quotes read at ${hhmm(optStamp)} local, cached 60s`}
           {ds.points > 0 && dvolStamp !== null ? ` · volatility index read at ${hhmm(dvolStamp)} local, ${ds.points} daily closes` : ""}
+          {failAt && optStamp && failAt > optStamp ? ` · the read at ${hhmm(failAt)} local did not land, so this is the last good read` : ""}
           {rr.putStrike !== null && rr.callStrike !== null ? ` · 25-delta legs: put ${num0(rr.putStrike)}, call ${num0(rr.callStrike)}` : ""}
         </div>
         {err && <div className="warn">Options unavailable: {err}</div>}
