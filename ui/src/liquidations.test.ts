@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatUsd, Liq, parseGate, parseOkx, summarize, tone } from "./liquidations";
+import { absorb, cascade, cascadeTone, fillsPerMinute, formatUsd, Liq, parseGate, parseGateDetail, parseOkx, parseOkxDetail, readBuffer, sampleSpan, spanText, summarize, tone, type VenueBuffer } from "./liquidations";
 
 describe("parsers", () => {
   it("parses OKX liquidations using contract value", () => {
@@ -52,7 +52,6 @@ describe("summary", () => {
   });
 });
 
-import { cascade, cascadeTone } from "./liquidations";
 describe("cascade read", () => {
   const now = 1_700_000_000_000;
   const ev = (minAgo: number, usd: number, side: "long" | "short"): any => ({ venue: "OKX", time: now - minAgo * 60_000, price: 100, usd, side });
@@ -95,5 +94,107 @@ describe("cascade read", () => {
     expect(c.count).toBe(2);
     expect(c.lastMinUsd).toBe(180_000);
     expect(c.baselinePerMin).toBeGreaterThan(0);
+  });
+});
+
+// The two live shapes, trimmed to what the parsers read.
+const OKX_LIVE = { data: [{ instId: "BTC-USDT-SWAP", details: [
+  { sz: "0.49", bkPx: "48135.4", posSide: "short", side: "buy", ts: "1796901116162" },
+  { sz: "2", bkPx: "48135.4", posSide: "short", side: "buy", ts: "1796901116162" },
+] }] };
+const GATE_LIVE = [
+  { size: "56", order_size: "-56", fill_price: "48080.1", order_price: "47943.7", time: 1796901430, left: "0" },
+  { size: "20", order_size: "-60", fill_price: "48080.1", order_price: "47943.7", time: 1796901431, left: "-40" },
+];
+
+describe("a row is a fill, not an order", () => {
+  it("keeps two OKX rows that share a timestamp and a price as two fills", () => {
+    const p = parseOkxDetail(OKX_LIVE, 0.01, "BTC-USDT-SWAP");
+    expect(p.fills).toHaveLength(2);
+    expect(p.fills[0].usd).toBeCloseTo(0.49 * 0.01 * 48135.4);
+  });
+
+  it("counts a Gate row whose filled size is smaller than its order size as a partial fill", () => {
+    const p = parseGateDetail(GATE_LIVE, 0.0001);
+    expect(p.fills).toHaveLength(2);
+    expect(p.partials).toBe(1);
+    expect(p.fills[0].usd).toBeCloseTo(56 * 0.0001 * 48080.1);
+  });
+
+  it("refuses to price a row whose instrument it has no contract size for, and says how many", () => {
+    const other = { data: [{ instId: "BTC-USDT-260327", details: [{ sz: "1", bkPx: "48000", posSide: "long", ts: "1796901116162" }] }] };
+    const p = parseOkxDetail(other, 0.01, "BTC-USDT-SWAP");
+    expect(p.fills).toHaveLength(0);
+    expect(p.unvalued).toBe(1);
+  });
+});
+
+describe("the window a venue's records cover", () => {
+  const mk = (time: number): Liq => ({ venue: "OKX", time, price: 100, usd: 1, side: "long" });
+
+  it("measures the span of the records themselves, not a window we chose", () => {
+    expect(sampleSpan([mk(1000), mk(151500), mk(4000)])).toEqual({ ms: 150500, oldest: 1000, newest: 151500 });
+    expect(sampleSpan([])).toEqual({ ms: 0, oldest: null, newest: null });
+  });
+
+  it("prints that span the way a reader can check it", () => {
+    expect(spanText(9000)).toBe("9s");
+    expect(spanText(151500)).toBe("2m 32s"); // 151.5s rounds to the nearest second
+    expect(spanText(3390000)).toBe("56m 30s");
+    expect(spanText(3840000)).toBe("1h 4m");
+  });
+
+  it("gives a rate, which is the only figure comparable across venues", () => {
+    // 100 records over 2m31s and 46 records over 56m30s: a factor of about 24, not the factor of two the counts imply.
+    expect(fillsPerMinute(100, 151500)!).toBeCloseTo(39.6, 0);
+    expect(fillsPerMinute(46, 3390000)!).toBeCloseTo(0.81, 1);
+  });
+
+  it("refuses a rate when the span is too short to divide by", () => {
+    expect(fillsPerMinute(100, 2000)).toBeNull();
+    expect(fillsPerMinute(0, 60000)).toBeNull();
+  });
+});
+
+describe("what this tab has seen since it opened", () => {
+  const mk = (time: number, usd = 10): Liq => ({ venue: "OKX", time, price: 100, usd, side: "long" });
+
+  it("starts from the first answer and does not count the same fill twice on the next poll", () => {
+    let b: VenueBuffer | undefined = absorb(undefined, "OKX", [mk(1000), mk(2000)], 0);
+    expect(b.fills).toHaveLength(2);
+    b = absorb(b, "OKX", [mk(1000), mk(2000), mk(3000)], 60000);
+    expect(b.fills).toHaveLength(3);
+  });
+
+  it("keeps fills that share a timestamp as separate fills", () => {
+    const b = absorb(undefined, "OKX", [mk(1000), mk(1000)], 0);
+    expect(b.fills).toHaveLength(2);
+  });
+
+  it("labels the accumulation with its own duration and reports a polling gap instead of hiding it", () => {
+    let b = absorb(undefined, "OKX", [mk(1000)], 0);
+    b = absorb(b, "OKX", [mk(4000)], 10 * 60000); // a poll ten minutes late
+    expect(b.gaps).toBe(1);
+    const r = readBuffer(b, 10 * 60000);
+    expect(Math.round(r.minutes)).toBe(10);
+    expect(r.fills).toBe(2);
+    expect(r.perMin).toBeCloseTo(0.2, 5);
+  });
+
+  it("says nothing about a rate before a minute has passed", () => {
+    const r = readBuffer(absorb(undefined, "OKX", [mk(1000)], 0), 30000);
+    expect(r.perMin).toBeNull();
+  });
+});
+
+describe("the cascade read is unchanged", () => {
+  it("still compares the last minute with the trailing hour from the same two venues", () => {
+    const now = 3600e3;
+    const liqs: Liq[] = [];
+    for (let i = 0; i < 60; i++) liqs.push({ venue: "OKX", time: now - i * 60000 - 5000, price: 100, usd: 1000, side: "long" });
+    liqs.push({ venue: "Gate", time: now - 1000, price: 100, usd: 500000, side: "long" });
+    const c = cascade(liqs, now);
+    expect(c.verdict).toBe("forced");
+    expect(c.side).toBe("long");
   });
 });
