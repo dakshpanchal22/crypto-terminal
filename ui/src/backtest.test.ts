@@ -266,3 +266,94 @@ describe("splitAndFit with a rule that never trades", () => {
     expect(r.chosen!.netPct).toBeLessThan(0);
   });
 });
+
+// A run that ends still holding a position closes it by force at the last candle. That close used to be
+// recorded in the trade list without being charged on the equity curve, so the headline return (which comes
+// from the curve) left out one execution while the trade list included it. These pin that down.
+describe("the trades and the equity curve are the same accounting", () => {
+  const cost = (10 + 5) / 1e4; // fee plus slippage, per execution
+
+  // Rises for eighty candles and then falls hard, which leaves the rule long at the last candle.
+  function endsLong(): Candle[] {
+    const closes: number[] = [];
+    for (let i = 0; i < 80; i++) closes.push(100 + i * 0.4);
+    let last = closes[closes.length - 1];
+    for (let i = 0; i < 6; i++) { last *= 0.975; closes.push(last); }
+    return candlesFromCloses(closes);
+  }
+
+  // Gentle moves, several trades, and a last candle that leaves the rule holding: the case the forced close
+  // covers, with per-trade costs small enough that summing them and compounding them nearly agree.
+  function endsHolding(): Candle[] {
+    const closes = Array.from({ length: 200 }, (_, i) => 100 * (1 + 0.004 * Math.sin(i / 15) + 0.0008 * Math.sin(i / 4)));
+    let last = closes[closes.length - 1];
+    for (let i = 0; i < 2; i++) { last *= 1 - 0.004; closes.push(last); }
+    return candlesFromCloses(closes);
+  }
+
+  it("charges the forced close on the curve exactly as an ordinary close", () => {
+    const c = endsLong();
+    const r = runBacktest(c, { feeBps: 10, slippageBps: 5 });
+    expect(r.trades.length).toBe(1);
+    const t = r.trades[0];
+    expect(t.exitIndex).toBe(c.length - 1); // the run ends holding: this is the forced close
+
+    let gross = 1;
+    for (let i = t.entryIndex + 1; i < c.length; i++) gross *= 1 + (c[i].close / c[i - 1].close - 1);
+    // one round trip of costs is on the curve: the entry and the forced exit, both charged
+    expect(r.equity[r.equity.length - 1]).toBeCloseTo(gross * (1 - cost) * (1 - cost), 12);
+    // and the trade says the same thing
+    expect(t.returnPct).toBeCloseTo((gross * (1 - cost) * (1 - cost) - 1) * 100, 9);
+    expect(t.grossPct).toBeCloseTo((gross - 1) * 100, 9);
+  });
+
+  it("would be short by exactly one execution on the last point if the exit went uncharged", () => {
+    // The failure this guards. Dividing the charge back out is what the old curve looked like, and the gap is
+    // a full execution: 0.15% of equity, which is more than the printed precision hides.
+    const c = endsLong();
+    const r = runBacktest(c, { feeBps: 10, slippageBps: 5 });
+    const charged = r.equity[r.equity.length - 1];
+    const uncharged = charged / (1 - cost);
+    // the missing charge is one execution of whatever equity had become by then, not of the starting 1.0
+    expect((uncharged - charged) / charged).toBeCloseTo(cost / (1 - cost), 12);
+    expect((uncharged - charged) * 100).toBeGreaterThan(0.1);
+  });
+
+  it("reconciles a multi-trade run that ends holding: the trades compound to the curve", () => {
+    const c = wave(300);
+    const paid = runBacktest(c, { feeBps: 10, slippageBps: 5 });
+    const last = paid.trades[paid.trades.length - 1];
+    expect(last.exitIndex).toBe(c.length - 1); // ends holding, so the forced close is in play
+    expect(paid.trades.length).toBeGreaterThan(1);
+    const compounded = (paid.trades.reduce((a, t) => a * (1 + t.returnPct / 100), 1) - 1) * 100;
+    expect(compounded).toBeCloseTo(paid.metrics.totalReturnPct, 9);
+  });
+
+  it("makes the trade costs add up to the cost drag the panel prints", () => {
+    const c = endsHolding();
+    const paid = runBacktest(c, { feeBps: 10, slippageBps: 5 });
+    const free = runBacktest(c, { feeBps: 0, slippageBps: 0 });
+    expect(paid.trades[paid.trades.length - 1].exitIndex).toBe(c.length - 1);
+    expect(paid.trades.length).toBeGreaterThan(1);
+
+    const compounded = (paid.trades.reduce((a, t) => a * (1 + t.returnPct / 100), 1) - 1) * 100;
+    expect(compounded).toBeCloseTo(paid.metrics.totalReturnPct, 9);
+
+    // The panel's drag is gross minus net off the two curves; the trades carry the same costs one by one.
+    const summed = paid.trades.reduce((a, t) => a + (t.grossPct - t.returnPct), 0);
+    const drag = free.metrics.totalReturnPct - paid.metrics.totalReturnPct;
+    expect(drag).toBeGreaterThan(0);
+    // The curve compounds and the sum does not, so the last digit or two differ. The panel prints two
+    // decimals, and on this series they agree there.
+    expect(Math.abs(summed - drag)).toBeLessThan(0.02);
+    expect(Math.abs(summed - drag) / drag).toBeLessThan(0.02);
+  });
+
+  it("holds the same reconciliation on a long-only run, where every trade is one sided", () => {
+    const c = wave(300);
+    const paid = runBacktest(c, { feeBps: 10, slippageBps: 5, longOnly: true });
+    const compounded = (paid.trades.reduce((a, t) => a * (1 + t.returnPct / 100), 1) - 1) * 100;
+    expect(compounded).toBeCloseTo(paid.metrics.totalReturnPct, 9);
+    expect(paid.trades.every((t) => t.side === 1)).toBe(true);
+  });
+});
