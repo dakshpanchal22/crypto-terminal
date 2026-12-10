@@ -63,7 +63,10 @@ export function SpotVenuesView() {
   return (
     <div className="page">
       <div className="panel">
-        <h3>Spot venues <small>one coin, {VENUES.length} venues probed, {cmp.answered.length} answering, read by this browser</small></h3>
+        {/* Until every probe has returned there is no answer to report, so the header says what is happening rather
+            than counting zero. "0 answering" while the table still reads "Reading tickers..." is a confident false
+            statement on a slow connection. */}
+        <h3>Spot venues <small>one coin, {VENUES.length} venues {busy ? "probing" : `probed, ${cmp.answered.length} answering`}, read by this browser</small></h3>
         <div className="toolbar">
           {PERP_COINS.map((c) => <button key={c} className={c === base ? "active" : ""} onClick={() => setBase(c)}>{c}</button>)}
           <span className="dim small">refreshed every 15s</span>
@@ -72,7 +75,7 @@ export function SpotVenuesView() {
           Each row is that venue's own public ticker for {base}, fetched by this browser from the exchange. The gap below compares
           venues quoting {cmp.ccy} only: USD and USDT are different assets, so mixing them would invent a spread that does not exist.
         </p>
-        <p className="small">
+        {!busy && <p className="small">
           <span className="up">Answered just now ({cmp.answered.length} of {VENUES.length}):</span>{" "}
           <span className="dim">{cmp.answered.length ? cmp.answered.join(", ") : "nothing answered, so this page has no market reading at all"}</span>
           {cmp.refused.length > 0 && (
@@ -83,7 +86,7 @@ export function SpotVenuesView() {
               </span>
             </>
           )}
-        </p>
+        </p>}
         {binanceRow && !binanceRow.error && (
           <p className="dim small">
             Binance is read here through data-api.binance.vision, its public data mirror, which is the endpoint that answered.
