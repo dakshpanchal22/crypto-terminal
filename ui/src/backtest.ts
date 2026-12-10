@@ -302,6 +302,8 @@ export function judge(inNet: number, outNet: number, outHold: number, outTrades 
   };
 }
 
+import type { CostRow } from "./sample";
+
 export interface SplitConfig {
   /** Share of the candles used to fit, in percent. The rest is held back. */
   splitPct: number;
@@ -333,6 +335,32 @@ export interface SplitResult {
   /** The trades the held-back run actually opened, so a caller can check none of them predate the split. */
   outTrades: TradeRecord[];
   verdict: Verdict;
+}
+
+/**
+ * What the held-back result would have been if a round trip cost half, one, or twice what the panel charged.
+ * The rule is held fixed: the fit may only re-choose the combination that was already chosen, so the only thing
+ * that differs between the rows is the cost. Refitting at each cost would move the rule as well as the costs and
+ * the table would then be measuring two things at once.
+ */
+export function costSensitivity(
+  candles: Candle[],
+  cfg: SplitConfig,
+  chosen: { threshold: number; longOnly: boolean },
+  mults: number[] = [0.5, 1, 2],
+): CostRow[] {
+  return mults.map((mult) => {
+    const feeBps = cfg.feeBps * mult;
+    const slippageBps = cfg.slippageBps * mult;
+    const r = splitAndFit(candles, { ...cfg, feeBps, slippageBps, thresholdGrid: [chosen.threshold] });
+    return {
+      mult,
+      feeBps,
+      slippageBps,
+      netPct: r.ok && r.outSample ? r.outSample.totalReturnPct : null,
+      trades: r.ok && r.outSample ? r.outSample.trades : null,
+    };
+  });
 }
 
 /** Fit the rule on the first part of the window, then run that one rule on the rest, once. */
