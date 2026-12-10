@@ -4,7 +4,7 @@
 // and OKX tickers for the prices used to put costs in dollars.
 import { fmtDay } from "./format";
 import { useEffect, useMemo, useState } from "react";
-import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, missingSources, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
+import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, missingSources, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, parseNextBlock, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
 import { lendingProtocols, loadDefi as loadDefiSnapshot, type DefiSnapshot } from "./defi";
 import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainDex, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
 import { parseOkxSpot } from "./spotVenues";
@@ -104,9 +104,10 @@ export function NetworkView() {
   useEffect(() => {
     let dead = false;
     const load = async () => {
-      const [height, fees, mempool, hashrate, gasNow, btcTick, ethTick] = await Promise.all([
+      const [height, fees, blocks, mempool, hashrate, gasNow, btcTick, ethTick] = await Promise.all([
         getJson("https://mempool.space/api/blocks/tip/height").catch(() => null),
         getJson("https://mempool.space/api/v1/fees/recommended").catch(() => null),
+        getJson("https://mempool.space/api/v1/fees/mempool-blocks").catch(() => null),
         getJson("https://mempool.space/api/mempool").catch(() => null),
         getJson("https://mempool.space/api/v1/mining/hashrate/3d").catch(() => null),
         getGasPrice(),
@@ -123,6 +124,7 @@ export function NetworkView() {
         mempoolFeeBtc: mem.feeBtc,
         fees: parseFeeTiers(fees ?? {}),
         hashrateEhs: parseHashrateEhs(hashrate ?? {}),
+        nextBlock: parseNextBlock(blocks ?? null),
         error: null,
       };
       const btcPx = parseOkxSpot(btcTick ?? {}, "BTC").last;
@@ -218,6 +220,25 @@ export function NetworkView() {
         {tiers.length > 0 && (
           <>
             <p className="small dim">Cost of a typical {VB_TYPICAL} vB transaction at each fee tier. The size is an assumption about a one-input, two-output payment; a wallet with many inputs costs more.</p>
+            {/* Four identical rows read as a table that failed to load. They are not: mempool.space's recommended-fees
+                endpoint stops at 1 sat/vB, so below that floor every tier comes back the same. Its projection for the
+                block being mined is measured from the mempool and does discriminate, so that is printed next to it. */}
+            {btc?.nextBlock && btc.nextBlock.medianFee !== null && (() => {
+              const nb = btc.nextBlock;
+              const flat = tiers.length > 1 && tiers.every((t) => t.rate === tiers[0].rate);
+              const med = nb.medianFee!;
+              const medText = med < 1 ? med.toFixed(2) : med.toFixed(1);
+              return (
+                <p className="small dim">
+                  Measured from the mempool, not from the tier table: mempool.space projects the next block at a median of{" "}
+                  <b>{medText} sat/vB</b> across {num0(nb.nTx)} transactions{nb.vsizeMb !== null ? ` in ${nb.vsizeMb.toFixed(1)} MvB` : ""}
+                  {nb.feeHigh !== null ? `, with its top fee at ${nb.feeHigh < 10 ? nb.feeHigh.toFixed(1) : Math.round(nb.feeHigh)} sat/vB` : ""}.
+                  {flat
+                    ? ` Every tier above reads ${tiers[0].rate} sat/vB because the recommended-fees endpoint stops at 1 sat/vB: below that floor it returns the same number for all four, which is the API's limit rather than four separate estimates.`
+                    : ""}
+                </p>
+              );
+            })()}
             <table className="small">
               <thead><tr><th>tier</th><th>sat/vB</th><th>fee (sat)</th><th>fee (USD)</th></tr></thead>
               <tbody>
