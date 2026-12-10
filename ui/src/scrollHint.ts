@@ -2,9 +2,18 @@
 // simply look cut off. This marks a scrollable panel with the direction it can still move in, and clears the mark
 // once it has been scrolled to that end. It never marks a panel that has nothing hidden, because a fade that
 // claims content where there is none is the same mistake as a number that claims a measurement it did not take.
-const SEL = ".panel, .of-wrap";
+// The scrollable box is not always a .panel: on some views it is an unclassed wrapper div, so the scan has to
+// look at the element's own computed overflow instead of guessing from a class name.
+const SEL = "div, section, table";
+
+function scrolls(el: HTMLElement): boolean {
+  if (el.scrollWidth <= el.clientWidth + 2) return false;
+  const ox = getComputedStyle(el).overflowX;
+  return ox === "auto" || ox === "scroll";
+}
 
 function mark(el: HTMLElement) {
+  if (!scrolls(el)) { el.classList.remove("more-right", "more-left"); return; }
   const hiddenRight = el.scrollWidth - el.clientWidth - el.scrollLeft;
   el.classList.toggle("more-right", hiddenRight > 2);
   el.classList.toggle("more-left", el.scrollLeft > 2);
