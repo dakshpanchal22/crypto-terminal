@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { assetFilters, clusterStories, corroboration, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
+import { assetFilters, publicationOrder, clusterStories, corroboration, diffSnapshot, entitiesIn, impactOf, parseSnapshot, similarity, sourceQuality, takeSnapshot, tokens, wordMatch } from "./newsDesk";
 import type { NewsItem } from "./news";
+import type { StoryCluster } from "./newsDesk";
 
 const item = (id: string, source: string, title: string, published: number, assets: string[] = [], summary = ""): NewsItem =>
   ({ id, source, title, published, assets, summary, link: `https://example.com/${id}`, author: "", image: null });
@@ -174,5 +175,25 @@ describe("corroboration", () => {
     const five = corroboration(cluster(["a", "b", "c", "d", "e"]));
     expect(five.label).toBe("5 outlets");
     expect(five.note).toContain("not how many confirmed it");
+  });
+});
+
+describe("publicationOrder", () => {
+  const mk = (id: string, source: string, published: number, title = `${source} report`) =>
+    ({ id, source, title, link: `https://${source}.example/${id}`, published, summary: "", assets: [], score: 0, summaryOf: "" } as unknown as NewsItem);
+
+  it("puts the earliest publication first, whichever item is the lead", () => {
+    const cluster = { lead: mk("b", "wire", 2000), items: [mk("b", "wire", 2000), mk("a", "desk", 1000)], key: "k" } as unknown as StoryCluster;
+    const out = publicationOrder(cluster);
+    expect(out.map((e: { source: string }) => e.source)).toEqual(["desk", "wire"]);
+    expect(out[1].lead).toBe(true);
+    expect(out[0].lead).toBe(false);
+  });
+
+  it("does not mutate the cluster's own order", () => {
+    const items = [mk("b", "wire", 2000), mk("a", "desk", 1000)];
+    const cluster = { lead: items[0], items, key: "k" } as unknown as StoryCluster;
+    publicationOrder(cluster);
+    expect(items.map((i: { source: string }) => i.source)).toEqual(["wire", "desk"]);
   });
 });
