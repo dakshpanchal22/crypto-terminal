@@ -163,12 +163,14 @@ export function OrderFlowView() {
   const windowMs = useMemo(() => spanMs(trades), [trades]);
   const fp = useMemo(() => realFootprint(trades, candles, intervalSec, 12), [trades, candles, intervalSec]);
   const series = useMemo(() => deltaSeries(trades, candles, intervalSec, 12), [trades, candles, intervalSec]);
-  const divs = useMemo(() => divergences(series, 3, 2), [series]);
+  // No delta gate: measured on this panel the flag rate was identical at 2%, 5%, 10% and no gate at all, so a
+  // threshold here would be decoration. What gates the rule is the price-against-cumulative-delta condition.
+  const divs = useMemo(() => divergences(series, 3, 0), [series]);
   // A divergence whose bar is not on the chart cannot be marked, so it must not be counted either. The caption and
   // the marks are both built from this list, which is why they cannot disagree.
   const divsDrawn = useMemo(() => divs.filter((d) => series.some((p) => p.time === d.time)), [divs, series]);
   // What the rule says about its own selectivity: a flag on almost every bar is not information.
-  const divRate = useMemo(() => divergenceRate(series, 3, [2, 5, 10]), [series]);
+  const divRate = useMemo(() => divergenceRate(series, 3, [0]), [series]);
   const abs = useMemo(() => absorption(trades, candles, intervalSec), [trades, candles, intervalSec]);
   const sess = useMemo(() => sessions(Date.now(), 3).map((w) => ({ w, p: sessionProfile(trades, w.fromMs, w.toMs, 36) })), [trades]);
   const big = useMemo(() => (trades.length ? bigPrints(trades, trades[0].time, trades[trades.length - 1].time + 1, 15) : []), [trades]);
@@ -420,10 +422,10 @@ export function OrderFlowView() {
             Bars are delta per {interval} bar (green positive, red negative, scale {qty(maxDelta)}). The amber line is cumulative delta over the same bars, drawn on its own scale from {qty(cumLo)} to {qty(cumHi)}; it starts at the oldest bar the tape covers, so it is a window reading, not a session reading.
           </p>
           <p className="dim small">
-            Flag rate over {divRate.bars} bars: {divRate.byThreshold.map((t) => `${t.flagged} (${t.ratePct}%) at a ${t.minPct}% delta gate`).join(", ")}, and {divRate.ungated} ({divRate.bars ? +((divRate.ungated / divRate.bars) * 100).toFixed(1) : 0}%) with no gate at all. The rate barely moves across gates, so what gates this rule is the condition itself, not the threshold: price higher while cumulative delta falls, or the mirror, over three bars. A rate near 100% would mean the rule is always on; this is the number to judge it by, not the count alone.
+            Flag rate: {divRate.byThreshold[0]?.flagged ?? 0} of {divRate.bars} bars ({divRate.byThreshold[0]?.ratePct ?? 0}%). There is no delta threshold: measured on this panel the rate came out the same at a 2%, 5% and 10% gate as with none, so a gate would be decoration. What gates this is the condition alone, price higher while cumulative delta falls, or the mirror, over three bars. A rate near 100% would mean the rule is always on; this is the number to judge it by, not the count.
           </p>
           <p className="dim small">
-            Divergences (price against cumulative delta, {divs.length} flagged, {divsDrawn.length} marked below{divs.length === divsDrawn.length ? "" : `, ${divs.length - divsDrawn.length} not drawn because their bar is no longer on the chart`}): {divs.length === 0 ? "none in this window" : divsDrawn.slice(-5).map((d) => `${hm(d.time)} ${d.kind} (${d.note})`).join(", ")}. Each one is also marked on the chart: a dot at the bottom for a bullish divergence, at the top for a bearish one, at that bar's time. This is a heuristic over 3-bar swings with a 2% delta move required, not a signal.
+            Divergences (price against cumulative delta, {divs.length} flagged, {divsDrawn.length} marked below{divs.length === divsDrawn.length ? "" : `, ${divs.length - divsDrawn.length} not drawn because their bar is no longer on the chart`}): {divs.length === 0 ? "none in this window" : divsDrawn.slice(-5).map((d) => `${hm(d.time)} ${d.kind} (${d.note})`).join(", ")}. Each one is also marked on the chart: a dot at the bottom for a bullish divergence, at the top for a bearish one, at that bar's time. This is a heuristic over 3-bar swings with no delta threshold, not a signal.
           </p>
         </>)}
       </div>
