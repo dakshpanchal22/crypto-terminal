@@ -164,11 +164,15 @@ export function runModelNote(o: {
   spreadBasis: string | null;
   size: number | null;
   noBook: boolean;
+  /** True when the half-spread model was selected, so the missing size is the panel's choice, not the visitor's. */
+  spreadChosen?: boolean;
 }): string {
   if (o.walkLine) return o.walkLine;
   const parts: string[] = [];
   if (o.spreadBasis) parts.push(o.spreadBasis);
-  if (o.size === null) {
+  // Only say the size is missing when the visitor could have entered one. In half-spread mode the panel turned the
+  // field off, and telling them they left it empty would blame them for the panel's own choice.
+  if (o.size === null && !o.spreadChosen) {
     parts.push("No order size entered, so this uses half the tightest live spread: the same figure this panel printed before the size field existed.");
   }
   if (o.noBook) parts.push("The browser is not holding a book for this pair, so this run used the spread model instead of a walk.");
