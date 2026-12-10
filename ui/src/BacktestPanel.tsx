@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { runBacktest, splitAndFit, walkForward, BacktestResult, FoldResult, SplitResult } from "./backtest";
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
-import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
+import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, fmtBps, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
 import { walkBook, walkProvenance } from "./bookWalk";
 import type { Depth } from "./types";
 import { BookCompare } from "./BookCompare";
@@ -211,7 +211,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       )}
       {preview && preview.ok && !refusal && (
         <p className="dim small">
-          {preview.walk.bps.toFixed(2)} bps for {size} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
+          {fmtBps(preview.walk.bps)} bps for {size} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
         </p>
       )}
       <p className="dim small">
