@@ -17,6 +17,9 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    // Funding and open interest belong to one coin. Drop the old rows on a switch, or a slow or failed read for the
+    // new coin leaves the previous coin's numbers on screen under the new symbol.
+    setRows([]); setWhen(null); setFailAt(null);
     const load = () => {
       fetchDerivatives(symbol)
         .then((r) => {
