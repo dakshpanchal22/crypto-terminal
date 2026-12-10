@@ -1,7 +1,7 @@
 // Order Flow desk: a full-screen read of the perp trade tape and the bars it printed into. Every number on this
 // page is measured from prints this tab actually holds, and each panel states the window and print count behind
 // it. Bars the tape does not reach are left blank rather than modelled, and the reads that are heuristics say so.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Candle, Trade } from "./types";
 import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
 import { fetchCtVal, mergePrints, openPerpTape, sizeUnit, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
@@ -61,6 +61,9 @@ export function OrderFlowView() {
   // The ladder is the one thing here that wants the whole screen: a footprint read across more bars than a panel
   // can hold. Full screen only changes how many rows and bars are drawn from the same measured cells, never the data.
   const [full, setFull] = useState(false);
+  // Which price band is expanded to its prints. Held as the true band index (0 = lowest price), not the row
+  // position on screen, so it cannot drift from the cells it describes.
+  const [openBand, setOpenBand] = useState<number | null>(null);
   useEffect(() => {
     if (!full) return;
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setFull(false); };
@@ -70,6 +73,7 @@ export function OrderFlowView() {
 
   useEffect(() => {
     let dead = false;
+    setOpenBand(null);
     setCandles([]); setErrors([]);
     setCandleErr(null); setCandleAt(null);
     fetchPerpCandles(coin, interval, 300)
@@ -215,6 +219,15 @@ export function OrderFlowView() {
     return out.sort((a, b2) => a.time - b2.time);
   }, [grid, flags]);
 
+  // The prints behind the expanded band, newest first. Same tape the cells were bucketed from, so the list and the
+  // cell can never disagree; the band is half-open at the top so a print on the boundary is counted once.
+  const bandPrints = useMemo(() => {
+    if (!grid || openBand === null) return [] as Trade[];
+    const band = grid.rows[openBand];
+    if (!band) return [] as Trade[];
+    return trades.filter((t) => t.price >= band.lo && t.price < band.hi).sort((a, b) => b.time - a.time);
+  }, [grid, openBand, trades]);
+
   const maxDelta = useMemo(() => series.reduce((a, p) => Math.max(a, Math.abs(p.delta)), 0) || 1, [series]);
   const cumLo = useMemo(() => series.reduce((a, p) => Math.min(a, p.cum), 0), [series]);
   const cumHi = useMemo(() => series.reduce((a, p) => Math.max(a, p.cum), 0), [series]);
@@ -267,21 +280,51 @@ export function OrderFlowView() {
                 <tr><th>price</th>{grid.times.map((t) => <th key={t}>{hm(t)}</th>)}<th>delta</th></tr>
               </thead>
               <tbody>
-                {grid.rows.map((row, r) => {
+                {grid.rows.map((_row, r) => {
                   const rIdx = grid.rows.length - 1 - r;
+                  // The price label has to come from the band the cells were bucketed into, not from the row
+                  // position: the ladder draws highest price first, and a label taken from the other end of the
+                  // array puts every band's volumes next to the wrong price.
+                  const band = grid.rows[rIdx];
+                  const open = openBand === rIdx;
                   return (
-                    <tr key={row.lo}>
-                      <td className="of-px">{px(row.lo)}</td>
-                      {grid.cells[rIdx].map((cell, b) => {
-                        const imbSide = flags ? flags[rIdx][b] : null;
-                        return (
-                          <td key={b} className={"of-cell" + (imbSide ? ` of-imb of-${imbSide}` : "")} title={`${px(row.lo)} to ${px(row.hi)} at ${hm(grid.times[b])}: sell ${sizeOf(cell.sell)}, buy ${sizeOf(cell.buy)}`}>
-                            {cell.sell > 0 || cell.buy > 0 ? <><span className="of-sell">{sizeOf(cell.sell)}</span><span className="of-x">x</span><span className="of-buy">{sizeOf(cell.buy)}</span></> : ""}
+                    <Fragment key={band.lo}>
+                      <tr className="of-rowlink" onClick={() => setOpenBand(open ? null : rIdx)} title={`${px(band.lo)} to ${px(band.hi)}: click for the prints behind this band`}>
+                        <td className="of-px">{px(band.lo)}</td>
+                        {grid.cells[rIdx].map((cell, b) => {
+                          const imbSide = flags ? flags[rIdx][b] : null;
+                          return (
+                            <td key={b} className={"of-cell" + (imbSide ? ` of-imb of-${imbSide}` : "")} title={`${px(band.lo)} to ${px(band.hi)} at ${hm(grid.times[b])}: sell ${sizeOf(cell.sell)}, buy ${sizeOf(cell.buy)}`}>
+                              {cell.sell > 0 || cell.buy > 0 ? <><span className="of-sell">{sizeOf(cell.sell)}</span><span className="of-x">x</span><span className="of-buy">{sizeOf(cell.buy)}</span></> : ""}
+                            </td>
+                          );
+                        })}
+                        <td className="of-dcell">{""}</td>
+                      </tr>
+                      {open && (
+                        <tr className="of-detail">
+                          <td colSpan={grid.times.length + 2}>
+                            <div className="small">
+                              <b>Prints in {px(band.lo)} to {px(band.hi)}</b>{" "}
+                              <span className="dim">
+                                {bandPrints.length} of the {num0(trades.length)} prints this tab holds fall in this band
+                                {bandPrints.length > 30 ? `, newest 30 shown` : ""}.
+                              </span>
+                              {bandPrints.length === 0 ? (
+                                <div className="dim">No print landed in this band in the window the tape covers.</div>
+                              ) : (
+                                <table>
+                                  <thead><tr><th>time</th><th>price</th><th>size ({unit})</th><th>side</th></tr></thead>
+                                  <tbody>{bandPrints.slice(0, 30).map((t) => (
+                                    <tr key={t.id}><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>
+                                  ))}</tbody>
+                                </table>
+                              )}
+                            </div>
                           </td>
-                        );
-                      })}
-                      <td className="of-dcell">{""}</td>
-                    </tr>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
                 <tr className="of-foot">
