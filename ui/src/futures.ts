@@ -16,6 +16,8 @@ export interface FutVenue {
   oi: number | null; // open interest as the venue reports it
   oiUnit: "coin" | "USD" | null;
   mark: number | null;
+  /** When this venue's mark was read, ms. The basis is only printed when it matches the spot's read time. */
+  markAt?: number | null;
   error: string | null;
   /** Open interest now against a few hours ago, when the venue publishes a free series for it. */
   oiShiftPct?: number | null;
@@ -24,7 +26,7 @@ export interface FutVenue {
   longShort?: number | null;
 }
 
-export interface FutRow { coin: string; venues: FutVenue[]; spot: number | null; spotSource: string | null }
+export interface FutRow { coin: string; venues: FutVenue[]; spot: number | null; spotSource: string | null; spotAt?: number | null }
 
 export const FUT_MAJORS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE"];
 
@@ -39,6 +41,29 @@ export function annualise(rate: number | null, intervalHours: number): { perInte
 export function basis(mark: number | null, spot: number | null): number | null {
   if (mark === null || spot === null || !(spot > 0) || !Number.isFinite(mark) || !Number.isFinite(spot)) return null;
   return ((mark - spot) / spot) * 100;
+}
+
+/**
+ * Basis, but only when both legs were read at the same moment.
+ *
+ * The two legs come from different calls: the spot from an OKX ticker (or the Worker's cached index price) and the
+ * mark from the venue. During a fast move a spot that is minutes old against a fresh mark prints a basis several
+ * times its real size, which is what the Futures table did. Rather than clamp the figure, the pair is refused when
+ * the legs are further apart than `maxGapMs`, and the gap is returned so the cell can say why it is empty.
+ */
+export function basisPinned(
+  mark: number | null,
+  markAt: number | null | undefined,
+  spot: number | null,
+  spotAt: number | null | undefined,
+  maxGapMs = 20_000,
+): { pct: number | null; gapMs: number | null } {
+  const b = basis(mark, spot);
+  if (b === null) return { pct: null, gapMs: null };
+  if (markAt == null || spotAt == null) return { pct: null, gapMs: null };
+  const gap = Math.abs(markAt - spotAt);
+  if (!Number.isFinite(gap) || gap > maxGapMs) return { pct: null, gapMs: gap };
+  return { pct: b, gapMs: gap };
 }
 
 /** How far away the next settlement is, in plain words. */
@@ -187,7 +212,9 @@ async function viaWorker(coins: string[]): Promise<FutRow[] | null> {
           longShort: v.longShort ? num(v.longShort.ratio) : null,
         };
       });
-      rows.push({ coin: coins[i], spot: num(j.spot), spotSource: j.spotSource || null, venues });
+      const fetchedAt = num(j.fetched);
+      for (const v of venues) v.markAt = fetchedAt;
+      rows.push({ coin: coins[i], spot: num(j.spot), spotSource: j.spotSource || null, spotAt: fetchedAt, venues });
     }
     return rows.some((r) => r.venues.some((v) => v.funding !== null || v.oi !== null)) ? rows : null;
   } catch { return null; }
@@ -198,12 +225,13 @@ async function viaWorker(coins: string[]): Promise<FutRow[] | null> {
  *  proxy supplies. The Futures view paints this first so the table is never blank while the proxy thinks. */
 export async function fetchFuturesDirect(coins: string[] = FUT_MAJORS): Promise<{ rows: FutRow[]; spotSource: string | null }> {
   const spot = await fetchSpot(coins);
-  const rows = await Promise.all(coins.map(async (coin) => ({
-    coin,
-    spot: spot[coin] ?? null,
-    spotSource: spot[coin] ? "OKX spot" : null,
-    venues: await Promise.all([okx(coin), bitget(coin), binance(coin), bybit(coin)]),
-  })));
+  const spotAt = Date.now();
+  const rows = await Promise.all(coins.map(async (coin) => {
+    const venues = await Promise.all([okx(coin), bitget(coin), binance(coin), bybit(coin)]);
+    const markAt = Date.now();
+    for (const v of venues) v.markAt = markAt;
+    return { coin, spot: spot[coin] ?? null, spotSource: spot[coin] ? "OKX spot" : null, spotAt, venues };
+  }));
   return { rows, spotSource: Object.values(spot).some((v) => v) ? "OKX spot" : null };
 }
 
@@ -223,7 +251,11 @@ export async function fetchFutures(coins: string[] = FUT_MAJORS): Promise<{ rows
         const fn = direct[v.venue];
         if (!fn) return;
         try {
-          const fresh = await fn(row.coin);
+          // Both legs or neither: a mark refreshed from the browser against the Worker's older spot is exactly the
+          // mixed pair that printed a basis ten times too large.
+          const [fresh, freshSpot] = await Promise.all([fn(row.coin), missingMark || missingAll ? fetchSpot([row.coin]) : Promise.resolve({} as Record<string, number | null>)]);
+          if (freshSpot[row.coin]) { row.spot = freshSpot[row.coin]; row.spotAt = Date.now(); row.spotSource = "OKX spot"; }
+          fresh.markAt = Date.now();
           if (missingAll && (fresh.funding !== null || fresh.oi !== null)) {
             row.venues[i] = { ...fresh, oiShiftPct: v.oiShiftPct ?? null, longShort: v.longShort ?? null };
           } else if (fresh.mark !== null) {
