@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Fresh } from "./Fresh";
 import { BS, MP, classifyQuery, fromUnits, parseBtcAddress, parseBtcBlocks, parseBtcTx, parseBtcTxList, parseEthBlocks, parseEvmAddress, parseEvmTx, parseEvmTxList, topTokens, type BtcAddress, type BtcBlock, type BtcTx, type EthBlock, type EvmAddress, type EvmTx, type Query } from "./wallet";
 import { ago } from "./news";
-import { num0, pctOf } from "./format";
+import { dirClass, num0, pctOf } from "./format";
 
 async function get(url: string, ms = 30000): Promise<any> {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
@@ -140,7 +140,7 @@ export function WalletView() {
           </tbody></table>
           <h4>Latest transactions <small>net = received minus spent by this address</small></h4>
           {res.txs.length === 0 ? <div className="dim">None returned.</div> : <table><thead><tr><th>Txid</th><th>When</th><th>Net (BTC)</th><th>Fee (sats)</th><th>In / out</th><th>Status</th></tr></thead><tbody>
-            {res.txs.map((t) => <tr key={t.txid}><td><a href={`https://mempool.space/tx/${t.txid}`} target="_blank" rel="noreferrer">{short(t.txid)}</a></td><td className="dim">{t.time ? ago(t.time * 1000) : "pending"}</td><td className={(t.net ?? 0) >= 0 ? "up" : "down"}>{(t.net ?? 0) >= 0 ? "+" : ""}{btc(t.net ?? 0)}</td><td>{t.fee ?? "n/a"}</td><td>{t.inputs} / {t.outputs}</td><td>{t.confirmed ? "confirmed" : "unconfirmed"}</td></tr>)}
+            {res.txs.map((t) => <tr key={t.txid}><td><a href={`https://mempool.space/tx/${t.txid}`} target="_blank" rel="noreferrer">{short(t.txid)}</a></td><td className="dim">{t.time ? ago(t.time * 1000) : "pending"}</td><td className={dirClass(t.net)}>{t.net === null || t.net === undefined ? "n/a" : (t.net >= 0 ? "+" : "") + btc(t.net)}</td><td>{t.fee ?? "n/a"}</td><td>{t.inputs} / {t.outputs}</td><td>{t.confirmed ? "confirmed" : "unconfirmed"}</td></tr>)}
           </tbody></table>}
         </>}
         {res?.k === "btc-tx" && <table><tbody>
