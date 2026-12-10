@@ -1,7 +1,7 @@
 // Tests for the cost model: the fee presets and the slippage that is read from a live spread.
 
 import { describe, expect, it } from "vitest";
-import { FEE_PRESETS, baseOf, feeBpsFor, slippageFromSpread } from "./costs";
+import { FEE_PRESETS, baseOf, feeBpsFor, fmtBps, slippageFromSpread } from "./costs";
 
 describe("fee presets", () => {
   it("every preset has a venue, a source and positive maker and taker rates", () => {
@@ -101,6 +101,24 @@ describe("slippageFromSpread", () => {
       { venue: "Bitget", spreadBps: 1.0 },
     ]);
     expect(m.basis).toContain("Bitget");
+  });
+});
+
+describe("fmtBps", () => {
+  it("never prints a real spread as zero", () => {
+    expect(fmtBps(0)).toBe("0");
+    expect(fmtBps(0.2)).toBe("0.2");
+    expect(fmtBps(0.002)).toBe("0.002");
+    expect(fmtBps(0.0004)).toBe("<0.001");
+    expect(fmtBps(NaN)).toBe("-");
+  });
+
+  it("keeps a sub-hundredth spread out of the zero reading end to end", () => {
+    const m = slippageFromSpread([{ venue: "Bitget", spreadBps: 0.004 }]);
+    expect(m.bps).toBeGreaterThan(0);
+    expect(m.implausiblyTight).toBe(true);
+    expect(m.basis).not.toContain("so 0 bps");
+    expect(m.basis).toContain("0.002 bps");
   });
 });
 
