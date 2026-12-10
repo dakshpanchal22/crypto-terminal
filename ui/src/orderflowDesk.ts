@@ -236,21 +236,32 @@ export function barImbalance(
   return { buy, sell, best, bestSide, stacked };
 }
 
+export interface DivergenceThreshold {
+  minPct: number;
+  flagged: number;
+  ratePct: number;
+}
+
 export interface DivergenceRate {
   bars: number;
-  flagged: number;   // bars the rule flags with the delta gate applied
-  ungated: number;   // bars it would flag with the gate removed
-  gateRemoved: number;
-  ratePct: number;   // flagged as a share of bars
+  ungated: number;              // bars the rule flags with no delta gate at all
+  byThreshold: DivergenceThreshold[];
 }
 
 /**
- * How much the rule actually says. A flag that is on almost every bar carries no information, so the page shows
- * the rate and how many candidates the delta gate removed, rather than leaving a reader to assume the count is rare.
+ * How much the rule actually says, at several delta gates at once. A flag that is on almost every bar carries no
+ * information, and a gate that removes two candidates out of twenty-seven is decoration; both facts belong on the
+ * page rather than in a caption that advertises the threshold.
  */
-export function divergenceRate(series: DeltaPoint[], lookback = 3, minPct = 2): DivergenceRate {
+export function divergenceRate(series: DeltaPoint[], lookback = 3, thresholds: number[] = [2, 5, 10]): DivergenceRate {
   const bars = series.length;
-  const flagged = divergences(series, lookback, minPct).length;
-  const ungated = minPct > 0 ? divergences(series, lookback, 0).length : flagged;
-  return { bars, flagged, ungated, gateRemoved: Math.max(0, ungated - flagged), ratePct: bars ? +((flagged / bars) * 100).toFixed(1) : 0 };
+  const pct = (n: number) => (bars ? +((n / bars) * 100).toFixed(1) : 0);
+  return {
+    bars,
+    ungated: divergences(series, lookback, 0).length,
+    byThreshold: thresholds.map((minPct) => {
+      const flagged = divergences(series, lookback, minPct).length;
+      return { minPct, flagged, ratePct: pct(flagged) };
+    }),
+  };
 }
