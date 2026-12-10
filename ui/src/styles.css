@@ -455,3 +455,24 @@ html[data-theme="light"] .bt-headline { background: #fff; }
 html[data-theme="light"] .bt-verdict { background: #fffdf7; }
 html[data-theme="light"] .bt-verdict.edge-dies { background: #fdf1f0; }
 html[data-theme="light"] .bt-verdict.cost { background: #fff8e8; }
+
+/* The legacy comparison table is four columns and an inline equity curve, which is about 480px of content in a
+   phone-width panel. Below 480 it stacks into one column per row instead of clipping: every number stays, and only
+   the curve goes, because every figure on the curve is also printed as text in the same table. */
+@media (max-width: 480px) {
+  .bt-legacy td { display: block; width: auto; }
+  .bt-legacy td.r { padding-left: 16px; text-align: left; }
+  .bt-legacy td.bt-eq { display: none; }
+}
+
+/* At exactly 1360 the full nav is one pixel from full and the tour button was the element that gave, wrapping
+   "where to go" onto two lines right on the breakpoint edge. Two pixels of padding per tab buys back the 26px it
+   needs; the button is told not to wrap so the label cannot break again, and the padding comes back above 1400
+   where there is room for it. */
+@media (min-width: 1100px) {
+  .mainnav a { padding: 5px 5px; }
+  .mainnav .tourbtn { white-space: nowrap; }
+}
+@media (min-width: 1400px) {
+  .mainnav a { padding: 5px 6px; }
+}
