@@ -1,7 +1,7 @@
 // F9 Futures: funding, annualised funding, next settlement, open interest and basis across the majors,
 // plus the measured liquidation ladder and the forced-liquidation cascade read. Research only, no orders.
 import { useEffect, useMemo, useState } from "react";
-import { annualise, basis, fetchFutures, fetchFuturesDirect, untilFunding, ladder, FUT_MAJORS, type FutRow } from "./futures";
+import { annualise, basisPinned, fetchFutures, fetchFuturesDirect, untilFunding, ladder, FUT_MAJORS, type FutRow } from "./futures";
 import { cascade, cascadeTone, fetchLiquidationsMany, formatUsd, type Liq } from "./liquidations";
 import { PerpChart } from "./PerpChart";
 import { pctOf } from "./format";
@@ -104,7 +104,8 @@ export function FuturesView() {
             <tbody>
               {rows.map((r) => r.venues.map((v, i) => {
                 const a = annualise(v.funding, v.intervalHours);
-                const b = basis(v.mark, r.spot);
+                const bp = basisPinned(v.mark, v.markAt, r.spot, r.spotAt);
+                const b = bp.pct;
                 return (
                   <tr key={r.coin + v.venue}>
                     <td style={{ padding: "2px 8px" }}>{i === 0 ? r.coin : ""}</td>
@@ -115,7 +116,10 @@ export function FuturesView() {
                     <td style={{ padding: "2px 8px", textAlign: "right" }}>{fmtOi(v.oi, v.oiUnit)}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className={v.oiShiftPct == null ? "dim" : v.oiShiftPct >= 0 ? "up" : "down"}>{v.oiShiftPct == null ? <span className="dim">{partial ? (oiAllWaiting ? "…" : "via proxy, a few seconds") : "no free history"}</span> : `${v.oiShiftPct >= 0 ? "+" : ""}${v.oiShiftPct.toFixed(1)}% / ${(v.oiShiftHours || 0).toFixed(1)}h`}</td>
                     <td style={{ padding: "2px 8px", textAlign: "right" }} className="dim">{v.longShort == null ? (partial ? (lsAllWaiting ? <span className="dim">…</span> : "via proxy, a few seconds") : "-") : pctOf(v.longShort * 100, 1)}</td>
-                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={b === null ? "dim" : b >= 0 ? "up" : "down"}>{pct(b, 3)}</td>
+                    <td style={{ padding: "2px 8px", textAlign: "right" }} className={b === null ? "dim" : b >= 0 ? "up" : "down"}
+                      title={b === null && bp.gapMs !== null ? `the spot and the mark were read ${Math.round(bp.gapMs / 1000)}s apart, so no basis is printed` : undefined}>
+                      {b === null && bp.gapMs !== null ? <span className="dim">legs apart</span> : pct(b, 3)}
+                    </td>
                   </tr>
                 );
               }))}
