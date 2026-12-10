@@ -45,3 +45,18 @@ export const baseOf = (symbol: string): string => symbol.replace(/USDT$/, "");
  *  not a flat one, so it must not borrow the gain colour. */
 export const dirClass = (n: number | null | undefined): string =>
   n === null || n === undefined || !Number.isFinite(n) ? "dim" : n >= 0 ? "up" : "down";
+
+/**
+ * A size or a signed delta at a readable precision. The thresholds are on the magnitude, so a negative delta
+ * gets the same number of decimals as its positive twin: comparing the signed value made every negative fall
+ * through to five decimals, which is how a column ended up printing -349.20510 next to +515.
+ */
+export const qtyShort = (v: number | null): string => {
+  if (v === null || !Number.isFinite(v)) return "-";
+  const a = Math.abs(v);
+  if (a >= 1000) return `${(v / 1000).toFixed(1)}k`;
+  if (a >= 10) return v.toFixed(0);
+  if (a >= 1) return v.toFixed(1);
+  if (a >= 0.01) return v.toFixed(3);
+  return v.toFixed(5);
+};
