@@ -347,3 +347,10 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .news-detail .up { color: var(--up, #26a69a); }
 .news-detail .down { color: var(--down, #ef5350); }
 .news-detail h5 { color: var(--amber, #f0a030); }
+
+/* An active tab or chip fills with amber, but the price and change spans inside it kept their own dim, up and down
+   colours, which are unreadable on that fill. Inside an active control they inherit its own text colour instead;
+   the sign in front of the number still carries the direction. */
+button.active .dim, button.active .up, button.active .down, button.active .small,
+.mainnav a.active .dim, .mainnav a.active .up, .mainnav a.active .down,
+.asset-chip.active .dim, .asset-chip.active .up, .asset-chip.active .down { color: inherit; }
