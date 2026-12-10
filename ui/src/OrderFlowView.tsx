@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Candle, Trade } from "./types";
 import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
-import { fetchCtVal, mergePrints, openPerpTape, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
+import { fetchCtVal, mergePrints, openPerpTape, sizeUnit, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 import { absorption, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
@@ -48,6 +48,11 @@ export function OrderFlowView() {
   // If the tape never starts, the panels below stay empty. Silence there would read as
   // "nothing traded", so a failed start names itself.
   const [startNote, setStartNote] = useState<string | null>(null);
+  // The contract size decides whether a print size is coins or contracts. Null means
+  // we could not read it, and every size on the page then says "contracts".
+  const [ctVal, setCtVal] = useState<number | null>(null);
+  const [tapeEpoch, setTapeEpoch] = useState(0);
+  const unit = sizeUnit(ctVal);
   // When the 20s candle refresh stops answering the ladder keeps drawing the last good read, so it has to say so.
   const [candleAt, setCandleAt] = useState<number | null>(null);
   const [candleErr, setCandleErr] = useState<string | null>(null);
@@ -78,7 +83,7 @@ export function OrderFlowView() {
       for (const t of merged) buffer.push(t);
       if (!dead) setTrades(merged);
     };
-    setTrades([]); setSeedNote(null); setStored(null); setStoreNote(null); setStartNote(null);
+    setTrades([]); setSeedNote(null); setStored(null); setStoreNote(null); setStartNote(null); setCtVal(null);
     setTapeStatus({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
     let handle: { close: () => void } | null = null;
     let flushTimer: number | null = null;
@@ -100,13 +105,14 @@ export function OrderFlowView() {
         setStored({ prints: saved.length, oldest: saved[0].time });
         flushedMs = saved[saved.length - 1].time;
       }
-      const ctVal = await fetchCtVal(coin);
+      const cv = await fetchCtVal(coin);
       if (dead) return;
+      setCtVal(cv);
       const seed = await fetchPerpTrades(coin).catch(() => ({ trades: [], windowMs: 0, errors: [] as string[] }));
       if (dead) return;
       if (seed.trades.length) push(seed.trades);
       if (seed.errors.length) setSeedNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
-      handle = openPerpTape(coin, ctVal, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) { setStartNote(null); window.clearTimeout(stall); } } });
+      handle = openPerpTape(coin, cv, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) { setStartNote(null); window.clearTimeout(stall); } } });
       if (available) {
         flushTimer = window.setInterval(() => {
           const fresh = buffer.filter((t) => t.time > flushedMs);
@@ -120,7 +126,22 @@ export function OrderFlowView() {
      }
     })();
     return () => { dead = true; window.clearTimeout(stall); if (flushTimer) window.clearInterval(flushTimer); handle?.close(); };
-  }, [coin]);
+  }, [coin, tapeEpoch]);
+
+  // The contract size is retried while it is unknown, and a successful retry restarts
+  // the tape so the sizes it emits are converted from that point on.
+  useEffect(() => {
+    if (ctVal !== null) return;
+    let dead = false;
+    const t = window.setInterval(() => {
+      void fetchCtVal(coin).then((v) => {
+        if (dead || v === null) return;
+        setCtVal(v);
+        setTapeEpoch((e) => e + 1);
+      });
+    }, 20_000);
+    return () => { dead = true; window.clearInterval(t); };
+  }, [ctVal, coin]);
 
   const intervalSec = secs(interval);
   const windowMs = useMemo(() => spanMs(trades), [trades]);
@@ -208,6 +229,12 @@ export function OrderFlowView() {
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
         {candleErr && <div className="warn">The candle refresh stopped answering ({candleErr}), so the ladder below is the last good read rather than the current one.</div>}
         <Fresh at={candleAt} every="20 s" />
+        {ctVal === null && (
+          <div className="warn">
+            Contract size could not be read from OKX, so every size on this page is in contracts, not coins. The read is retried
+            every 20 seconds and the page switches to coins, restarting the tape, when OKX answers.
+          </div>
+        )}
         {startNote && <div className="warn">{startNote}</div>}
         {seedNote && <div className="warn">{seedNote}</div>}
         {storeNote && <div className="warn">{storeNote}</div>}
@@ -307,8 +334,8 @@ export function OrderFlowView() {
 
       <div className="panel">
         <h3>Tape <small>largest prints in the buffer</small></h3>
-        <p className="dim small">Largest {big.length} prints out of {num0(trades.length)} held{windowMs ? `, covering the last ${span(windowMs)}` : ""}. Sizes are coins, converted from OKX contracts with the contract value.</p>
-        <table><thead><tr><th>time</th><th>price</th><th>size</th><th>side</th></tr></thead>
+        <p className="dim small">Largest {big.length} prints out of {num0(trades.length)} held{windowMs ? `, covering the last ${span(windowMs)}` : ""}. {unit === "coins" ? "Sizes are coins, converted from OKX contracts with the contract value." : "Sizes are OKX contracts, because the contract value could not be read, so they are not comparable to coin sizes elsewhere."}</p>
+        <table><thead><tr><th>time</th><th>price</th><th>size ({unit})</th><th>side</th></tr></thead>
           <tbody>{big.map((t) => <tr key={t.time + "-" + t.price} className="tape-row"><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>)}</tbody>
         </table>
         <h5 className="dim small">Level refill activity</h5>
@@ -319,7 +346,7 @@ export function OrderFlowView() {
           not claim to tell them apart.
         </p>
         {ice.length === 0 ? <p className="dim small">None in the buffer this tape holds.</p> : (
-          <table><thead><tr><th>level</th><th>window</th><th>prints</th><th>total size</th><th>buy share</th></tr></thead>
+          <table><thead><tr><th>level</th><th>window</th><th>prints</th><th>total size ({unit})</th><th>buy share</th></tr></thead>
             <tbody>{ice.map((x) => (
               <tr key={x.price + "-" + x.from}>
                 <td>{px(x.price)}</td>
@@ -332,7 +359,7 @@ export function OrderFlowView() {
           </table>
         )}
         <h5 className="dim small">Latest prints</h5>
-        <table><thead><tr><th>time</th><th>price</th><th>size</th><th>side</th></tr></thead>
+        <table><thead><tr><th>time</th><th>price</th><th>size ({unit})</th><th>side</th></tr></thead>
           <tbody>{lastPrints.map((t) => <tr key={t.id} className="tape-row"><td>{hm(t.time)}</td><td>{px(t.price)}</td><td>{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>)}</tbody>
         </table>
       </div>
