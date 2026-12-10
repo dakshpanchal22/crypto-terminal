@@ -324,8 +324,8 @@ export function NetworkView() {
               <>
                 <div className="small dim" style={{ marginTop: 8 }}>
                   Chain TVL, top {topChains.length} of {chainName} chains DefiLlama tracks. Three different totals are in play and each figure below belongs to one of them:
-                  the {topChains.length} rows shown add up to {usdCompact(topSum)}; DefiLlama's {chainName} per-chain figures add up to {usdCompact(chainTotal)}, and the share column is of that
-                  {chainName}-chain sum, not of the rows shown; and its all-chains total above is {usdCompact(defi.tvl.total)}, which is larger than either and is a different aggregate
+                  the {topChains.length} rows shown add up to {usdCompact(topSum)}; DefiLlama's {chainName} per-chain figures add up to {usdCompact(chainTotal)}, and the share column is of
+                  that {chainName}-chain sum, not of the rows shown; and its all-chains total above is {usdCompact(defi.tvl.total)}, which is larger than either and is a different aggregate
                   that includes chains it does not break out here. All three are DefiLlama's own numbers and are not reconciled here.
                 </div>
                 <table className="small">
