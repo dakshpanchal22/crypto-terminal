@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   annualizeFunding, formatOi, fundingSpread, fundingTone,
   parseBinance, parseBinanceOi, parseBitgetFunding, parseBitgetOi,
-  parseBybit, parseOkxFunding, parseOkxOi, VenueRow,
+  parseBitgetMark, parseBybit, parseOkxFunding, parseOkxMark, parseOkxOi, VenueRow,
 } from "./derivatives";
 
 function row(venue: string): VenueRow {
@@ -44,6 +44,25 @@ describe("parsers", () => {
     expect(r.fundingRate).toBeCloseTo(0.0001);
     expect(r.openInterestBase).toBeCloseTo(40000);
     expect(r.markPrice).toBeCloseTo(47900);
+  });
+
+  it("parses OKX mark price from its own endpoint", () => {
+    // real shape: the funding-rate endpoint carries no price, so this is a second call
+    const r = parseOkxMark({ code: "0", msg: "", data: [{ instType: "SWAP", instId: "BTC-USDT-SWAP", markPx: "47850.2", ts: "1796659200000" }] }, row("OKX"));
+    expect(r.markPrice).toBeCloseTo(47850.2);
+    expect(r.fundingRate).toBeNull(); // a mark read must not invent a funding rate
+  });
+
+  it("parses Bitget mark price from its ticker", () => {
+    const r = parseBitgetMark({ code: "00000", msg: "success", requestTime: 1796659200000, data: [{ symbol: "BTCUSDT", lastPr: "47840", askPr: "47841", bidPr: "47839", markPrice: "47845.5", indexPrice: "47844.1", ts: "1796659200000" }] }, row("Bitget"));
+    expect(r.markPrice).toBeCloseTo(47845.5);
+    expect(r.fundingRate).toBeNull();
+  });
+
+  it("leaves a mark price null when the payload has none, rather than guessing", () => {
+    expect(parseOkxMark({ code: "0", data: [{ instId: "BTC-USDT-SWAP" }] }, row("OKX")).markPrice).toBeNull();
+    expect(parseBitgetMark({ code: "00000", data: [{ symbol: "BTCUSDT", lastPr: "47840" }] }, row("Bitget")).markPrice).toBeNull();
+    expect(parseOkxMark({ code: "0", data: [] }, row("OKX")).markPrice).toBeNull();
   });
 
   it("leaves fields null on a malformed payload instead of crashing", () => {
