@@ -140,7 +140,8 @@ export function FuturesView() {
       <Fresh at={seen || null} every="60 s" failedAt={failAt} />
       <div className="small dim">
         Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
-        Basis is the venue mark price against OKX spot. Open interest is shown in the unit the venue reports and is not converted.
+        Basis is the venue's mark price against its own spot where this browser can read it, and against OKX spot otherwise.
+        Open interest is shown in the unit the venue reports and is not converted.
         Binance futures and Bybit refuse this network (restricted location and a country block), so their rows say unavailable rather than showing a guess.
         Open-interest history and the long/short account split come from the venue statistics endpoints, which the browser is not allowed to call cross-origin;
         {partial ? " the table above is already the venues' own answers; those two columns arrive a few seconds later from the Krypto Shesha proxy." : proxied === false ? " the futures proxy route is not live yet, so those two columns say no free history. Everything else on this page is measured directly." : " they are fetched through the Krypto Shesha proxy."}
