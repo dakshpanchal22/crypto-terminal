@@ -46,6 +46,14 @@ button.active { background: #f5a623; color: #000; }
   .col-left, .col-right { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; }
 }
 
+/* Below 1100px the chart takes the top of the page. On a projector the chart is the product and a watchlist is
+   not, so the watchlist, signal and alerts panels move under it instead of above it. The coin row and the
+   timeframe row live inside the main column, so they stay directly above the chart where they drive it. Nothing
+   changes at or above 1100px. */
+@media (max-width: 1099.98px) {
+  .col-main { order: -1; overflow: visible; min-width: 0; max-width: 100%; }
+}
+
 /* Backtest panel */
 .backtest h4 { margin: 8px 0 4px; font-size: 12px; color: var(--text); font-weight: 600; }
 .bt-controls { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 6px 0 10px; }
