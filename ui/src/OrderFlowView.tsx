@@ -58,6 +58,15 @@ export function OrderFlowView() {
   const [candleErr, setCandleErr] = useState<string | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
   const bars = useRef(24);
+  // The ladder is the one thing here that wants the whole screen: a footprint read across more bars than a panel
+  // can hold. Full screen only changes how many rows and bars are drawn from the same measured cells, never the data.
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setFull(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [full]);
 
   useEffect(() => {
     let dead = false;
@@ -161,7 +170,7 @@ export function OrderFlowView() {
     const barsShown = Math.min(bars.current, Math.max(0, series.length));
     if (!fp || !barsShown || !candles.length) return null;
     const times = series.slice(-barsShown).map((p) => p.time);
-    const rowsN = 22;
+    const rowsN = full ? 44 : 22;
     const points: { b: number; price: number; buy: number; sell: number }[] = [];
     for (let b = 0; b < times.length; b++) {
       const cells = fp.cells.get(times[b]) ?? fp.cells.get(toMs(times[b]));
@@ -186,7 +195,7 @@ export function OrderFlowView() {
     const delta = times.map((_, b) => cells.reduce((a, row) => a + row[b].buy - row[b].sell, 0));
     const rows = Array.from({ length: rowsN }, (_, r) => ({ lo: lo + step * r, hi: lo + step * (r + 1) }));
     return { times, rows, cells, delta, prints: fp.trades };
-  }, [fp, series, candles]);
+  }, [fp, series, candles, full]);
 
   // Diagonal imbalances on the same ladder the table draws: a buy band against the sell one tick below it, and the
   // mirror. Computed here so the highlight and the list underneath can never disagree.
@@ -241,8 +250,12 @@ export function OrderFlowView() {
         {storeNote && <div className="warn">{storeNote}</div>}
       </div>
 
-      <div className="panel">
+      <div className={"panel" + (full ? " of-full" : "")}>
         <h3>Footprint <small>buy x sell per price band, measured</small></h3>
+        <div className="toolbar">
+          <button onClick={() => setFull((v) => !v)}>{full ? "Exit full screen (Esc)" : "Full screen"}</button>
+          {full && <span className="dim small">More of the same measured cells: {grid ? grid.rows.length : 0} price rows across the bars the tape covers. Nothing here is modelled to fill the screen.</span>}
+        </div>
         {!grid && <div className="dim">Waiting for prints. The ladder fills as the tape covers bars.</div>}
         {grid && (<>
           <p className="dim small">
@@ -387,4 +400,4 @@ export function OrderFlowView() {
       </div>
     </div>
   );
-      }
+}
