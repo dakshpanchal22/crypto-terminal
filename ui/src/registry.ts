@@ -57,6 +57,48 @@ export function unpackIndex(w: WireIndex): IndexAsset[] {
   return out;
 }
 
+/** The address map: what a pasted contract address is looked up in, and nothing else. One row per address, sorted,
+ *  with the 0x prefix stripped (EVM addresses are stored lowercase, so stripping the prefix is safe) and pointing at
+ *  the row of the search index that owns it. It is fetched only when the query looks like an address, so a visitor
+ *  who searches names and tickers never pays for it. */
+export type WireAddressMap = { version: 1; generatedAt: string; assets: number; a: string[]; o: number[] };
+
+/** The key an address is stored under: no 0x prefix. EVM addresses are case-insensitive and already lowercased by
+ *  normalizeAddress, so dropping the prefix cannot make two different addresses collide. */
+export const addressKey = (address: string): string => {
+  const a = normalizeAddress(address.trim());
+  return a.toLowerCase().startsWith("0x") ? a.slice(2) : a;
+};
+
+export function addressMapFromWire(w: WireRegistry): WireAddressMap {
+  const seen = new Map<string, number>();
+  (w.assets ?? []).forEach((a, row) => {
+    for (const [, address] of a[3] ?? []) {
+      const k = addressKey(address);
+      if (k && !seen.has(k)) seen.set(k, row);
+    }
+  });
+  const keys = [...seen.keys()].sort();
+  return { version: 1, generatedAt: w.generatedAt, assets: (w.assets ?? []).length, a: keys, o: keys.map((k) => seen.get(k) as number) };
+}
+
+/** Rows in the search index whose asset holds this address. The map is sorted, so this is a binary search for the
+ *  exact address and then a walk over the contiguous prefix range, not a scan of 29,000 strings on every keystroke. */
+export function searchAddressMap(map: WireAddressMap, query: string, limit = 8): number[] {
+  const k = addressKey(query);
+  if (k.length < 8) return [];
+  const a = map.a;
+  let lo = 0, hi = a.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (a[mid] < k) lo = mid + 1; else hi = mid; }
+  const out: number[] = [];
+  if (a[lo] === k) out.push(map.o[lo]);
+  for (let i = lo; i < a.length && out.length < limit; i++) {
+    if (!a[i].startsWith(k)) break;
+    if (a[i] !== k) out.push(map.o[i]);
+  }
+  return out.slice(0, limit);
+}
+
 export function unpack(w: WireRegistry): Registry {
   const assets: RegAsset[] = [];
   for (const a of w.assets ?? []) {
@@ -209,4 +251,16 @@ export function loadIndex(): Promise<IndexAsset[]> {
       .catch((e) => { indexCache = null; throw e; });
   }
   return indexCache;
+}
+
+let addrCache: Promise<WireAddressMap> | null = null;
+/** Loads the address map once, and only when someone has pasted something that looks like a contract address. */
+export function loadAddressMap(): Promise<WireAddressMap> {
+  if (!addrCache) {
+    const url = `${import.meta.env.BASE_URL}data/registry-address.json`;
+    addrCache = fetch(url)
+      .then((r) => { if (!r.ok) throw new Error(`address map not found (HTTP ${r.status})`); return r.json() as Promise<WireAddressMap>; })
+      .catch((e) => { addrCache = null; throw e; });
+  }
+  return addrCache;
 }
