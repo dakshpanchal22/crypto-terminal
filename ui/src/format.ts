@@ -10,12 +10,20 @@ export interface Freshness { text: string; stale: boolean }
 
 /** One rule for saying how old a panel's data is, used by every panel that shows a read time.
  *  staleAfterMs is the point where the panel stops pretending to be current: past it the text says so. */
-export function freshness(at: number | null, now: number, opts: { every?: string; staleAfterMs?: number } = {}): Freshness {
+export function freshness(
+  at: number | null,
+  now: number,
+  opts: { every?: string; staleAfterMs?: number; failedAt?: number | null } = {},
+): Freshness {
   if (at === null) return { text: "reading...", stale: false };
-  const stale = opts.staleAfterMs !== undefined && now - at > opts.staleAfterMs;
+  // A failed read must never be dressed up as a successful one: the time shown is the last read that landed,
+  // and a newer failed attempt is named with its own time.
+  const failed = opts.failedAt != null && opts.failedAt > at ? opts.failedAt : null;
+  const stale = failed !== null || (opts.staleAfterMs !== undefined && now - at > opts.staleAfterMs);
   const parts = [`read ${hhmmss(at)} local`];
   if (opts.every) parts.push(`refreshes ${opts.every}`);
-  if (stale) parts.push("stale: the last refresh has not landed");
+  if (failed !== null) parts.push(`the read at ${hhmmss(failed)} local did not land, so this is the last good read`);
+  if (opts.staleAfterMs !== undefined && now - at > opts.staleAfterMs && failed === null) parts.push("stale: the last refresh has not landed");
   return { text: parts.join(", "), stale };
 }
 
