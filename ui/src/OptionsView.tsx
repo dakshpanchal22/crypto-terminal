@@ -1,3 +1,4 @@
+import { ReadFailed } from "./Fresh";
 import { useEffect, useMemo, useState } from "react";
 import { cachedJson } from "./profile";
 import { OPT_CCYS, atmIv, chainFor, dvolStats, dvolYearUrl, itmSide, expiries, fundingHistUrl, futuresUrl, maxPain, optionsUrl, parseDvol, parseFundingHist, parseFutures, parseOptions, putCallRatio, skew25, bsGreeks, smilePoints, spotOf, termStructure, type OptCcy, type Opt, type Fut } from "./options";
@@ -41,6 +42,8 @@ export function OptionsView() {
   const [ccy, setCcy] = useState<OptCcy>("BTC");
   const [opts, setOpts] = useState<Opt[] | null>(null);
   const [futs, setFuts] = useState<Fut[] | null>(null);
+  const [futsErr, setFutsErr] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const [dvolYear, setDvolYear] = useState<{ t: number; v: number }[]>([]);
   const [optStamp, setOptStamp] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
@@ -54,13 +57,15 @@ export function OptionsView() {
 
   useEffect(() => {
     let dead = false; const now = Date.now();
-    setOpts(null); setFuts(null); setDvolYear([]); setFund([]); setErr(null); setTag(null); setOptStamp(null); setDvolStamp(null); setDvolErr(null); setFundErr(null);
+    setOpts(null); setFuts(null); setDvolYear([]); setFund([]); setErr(null); setTag(null); setOptStamp(null); setDvolStamp(null); setDvolErr(null); setFundErr(null); setFutsErr(null);
     cachedJson<unknown>(optionsUrl(ccy), 60_000).then(({ data, fetchedAt }) => { if (!dead) { setOpts(parseOptions(data)); setOptStamp(fetchedAt); setFailAt(null); } }).catch((e) => { if (!dead) { setErr(String(e.message ?? e)); setFailAt(Date.now()); } });
-    cachedJson<unknown>(futuresUrl(ccy), 60_000).then(({ data }) => { if (!dead) setFuts(parseFutures(data, Date.now())); }).catch(() => { if (!dead) setFuts([]); });
+    cachedJson<unknown>(futuresUrl(ccy), 60_000)
+      .then(({ data }) => { if (!dead) { setFuts(parseFutures(data, Date.now())); setFutsErr(null); } })
+      .catch((e) => { if (!dead) setFutsErr(String((e as Error)?.message ?? e).slice(0, 60)); });
     cachedJson<unknown>(dvolYearUrl(ccy, now), 1_800_000).then(({ data, fetchedAt }) => { if (!dead) { setDvolYear(parseDvol(data)); setDvolStamp(fetchedAt); setDvolErr(null); } }).catch((e) => { if (!dead) setDvolErr(String(e?.message ?? e)); });
     cachedJson<unknown>(fundingHistUrl(ccy, now), 300_000).then(({ data }) => { if (!dead) { setFund(parseFundingHist(data)); setFundErr(null); } }).catch((e) => { if (!dead) setFundErr(String(e?.message ?? e)); });
     return () => { dead = true; };
-  }, [ccy]);
+  }, [ccy, retry]);
 
   const now = Date.now();
   const exps = useMemo(() => (opts ? expiries(opts).filter((e) => e.ms > now) : []), [opts]);
@@ -87,7 +92,9 @@ export function OptionsView() {
           {OPT_CCYS.map((c) => <button key={c} className={ccy === c ? "active" : ""} onClick={() => setCcy(c)}>{c}</button>)}
           {exps.length > 0 && <select aria-label="Expiry" value={cur ?? ""} onChange={(e) => setTag(e.target.value)}>{exps.map((e) => <option key={e.tag} value={e.tag}>{e.tag} ({((e.ms - now) / 86400000).toFixed(1)}d)</option>)}</select>}
         </div>
-        <div className="dim small">{optStamp === null ? "reading Deribit quotes..." : `quotes read at ${hhmm(optStamp)} local, cached 60s`}
+        <div className="dim small">{optStamp === null
+          ? (err ? <ReadFailed what="Deribit option quotes" why={err} onRetry={() => setRetry((n) => n + 1)} /> : "reading Deribit quotes...")
+          : `quotes read at ${hhmm(optStamp)} local, cached 60s`}
           {ds.points > 0 && dvolStamp !== null ? ` · volatility index read at ${hhmm(dvolStamp)} local, ${ds.points} daily closes` : ""}
           {failAt && optStamp && failAt > optStamp ? ` · the read at ${hhmm(failAt)} local did not land, so this is the last good read` : ""}
           {rr.putStrike !== null && rr.callStrike !== null ? ` · 25-delta legs: put ${num0(rr.putStrike)}, call ${num0(rr.callStrike)}` : ""}
@@ -125,7 +132,8 @@ export function OptionsView() {
       </div>
       <div className="panel">
         <h3>Futures curve and basis <small>Deribit {ccy} futures. Basis is annualised from mark vs index.</small></h3>
-        {!futs && <div className="dim">reading the Deribit futures curve...</div>}
+        {!futs && futsErr && <ReadFailed what="the Deribit futures curve" why={futsErr} onRetry={() => setRetry((n) => n + 1)} />}
+        {!futs && !futsErr && <div className="dim">reading the Deribit futures curve...</div>}
         {futs && futs.length === 0 && <div className="warn">Futures unavailable.</div>}
         {futs && futs.length > 0 && <table><thead><tr><th>Contract</th><th>Days</th><th>Mark</th><th>Index</th><th>Basis</th><th>Basis annualised</th><th>OI</th><th>24h volume</th></tr></thead><tbody>
           {futs.map((x) => <tr key={x.name}><td>{x.name}</td><td>{x.days === null ? "perp" : x.days.toFixed(1)}</td><td>{usd0(x.mark)}</td><td>{usd0(x.index)}</td><td>{f1(x.basisPct, 3)}%</td><td>{x.basisApr === null ? "n/a" : f1(x.basisApr, 1) + "%"}</td><td>{usdShort(x.oiUsd)}</td><td>{usdShort(x.volUsd)}</td></tr>)}
