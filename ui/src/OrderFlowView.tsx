@@ -8,7 +8,7 @@ import { fetchCtVal, mergePrints, openPerpTape, sizeUnit, tapeWindow as spanMs, 
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 import { absorption, barImbalance, deltaSeries, diagonalFlags, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
-import { num0 } from "./format";
+import { num0, qtyShort } from "./format";
 import { Fresh } from "./Fresh";
 import { BookHeatmap } from "./BookHeatmap";
 
@@ -19,7 +19,9 @@ const toMs = (t: number) => (t > 1e11 ? t : t * 1000);
 const hm = (t: number) => new Date(toMs(t)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + "Z";
 const px = (v: number) => (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : v >= 1 ? v.toFixed(2) : v.toFixed(4));
 // Small prints are common on a perp tape, so anything under 1 keeps enough digits to stay non-zero.
-const qty = (v: number) => (!Number.isFinite(v) ? "-" : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v >= 0.01 ? v.toFixed(3) : v.toFixed(5));
+// Sizes and deltas share one formatter, and its thresholds are on the magnitude so signs cannot change the
+// precision of a column.
+const qty = (v: number) => qtyShort(v);
 // Footprint cells can hold sizes far below a thousandth of a coin, so this keeps significant
 // digits rather than a fixed number of decimals: a size that exists never prints as all zeros.
 const sizeOf = (v: number) => {
@@ -162,6 +164,9 @@ export function OrderFlowView() {
   const fp = useMemo(() => realFootprint(trades, candles, intervalSec, 12), [trades, candles, intervalSec]);
   const series = useMemo(() => deltaSeries(trades, candles, intervalSec, 12), [trades, candles, intervalSec]);
   const divs = useMemo(() => divergences(series, 3, 2), [series]);
+  // A divergence whose bar is not on the chart cannot be marked, so it must not be counted either. The caption and
+  // the marks are both built from this list, which is why they cannot disagree.
+  const divsDrawn = useMemo(() => divs.filter((d) => series.some((p) => p.time === d.time)), [divs, series]);
   const abs = useMemo(() => absorption(trades, candles, intervalSec), [trades, candles, intervalSec]);
   const sess = useMemo(() => sessions(Date.now(), 3).map((w) => ({ w, p: sessionProfile(trades, w.fromMs, w.toMs, 36) })), [trades]);
   const big = useMemo(() => (trades.length ? bigPrints(trades, trades[0].time, trades[trades.length - 1].time + 1, 15) : []), [trades]);
@@ -392,14 +397,16 @@ export function OrderFlowView() {
               return <rect key={p.time} x={i * w + 1} y={p.delta >= 0 ? 90 - h : 90} width={Math.max(1, w - 2)} height={h} fill={p.delta >= 0 ? "var(--up)" : "var(--down)"} opacity="0.75" />;
             })}
             <polyline fill="none" stroke="var(--amber)" strokeWidth="1.5" points={series.map((p, i) => `${(i + 0.5) * (640 / series.length)},${150 - ((p.cum - cumLo) / ((cumHi - cumLo) || 1)) * 50}`).join(" ")} />
-            {divs.map((d) => {
+            {divsDrawn.map((d, n) => {
               const i = series.findIndex((p) => p.time === d.time);
-              if (i < 0) return null;
               const x = (i + 0.5) * (640 / series.length);
               const bull = String(d.kind).toLowerCase().indexOf("bull") >= 0;
+              // A tick down to the bar plus a dot: with dozens of bars on one chart, bare dots close together read
+              // as a single smudge, and a count that cannot be seen is a count nobody can check.
               return (
-                <g key={`${d.time}-${d.kind}`}>
-                  <circle cx={x} cy={bull ? 170 : 10} r={4} fill={bull ? "var(--up)" : "var(--down)"} stroke="var(--bg, #0b0b0b)" strokeWidth="1" />
+                <g key={`${d.time}-${d.kind}-${n}`}>
+                  <line x1={x} y1={bull ? 156 : 24} x2={x} y2={bull ? 172 : 8} stroke={bull ? "var(--up)" : "var(--down)"} strokeWidth={1} opacity={0.55} />
+                  <circle cx={x} cy={bull ? 174 : 6} r={2.5} fill={bull ? "var(--up)" : "var(--down)"} stroke="var(--bg, #0b0b0b)" strokeWidth={0.75} />
                   <title>{`${hm(d.time)} ${d.kind} divergence`}</title>
                 </g>
               );
@@ -409,7 +416,7 @@ export function OrderFlowView() {
             Bars are delta per {interval} bar (green positive, red negative, scale {qty(maxDelta)}). The amber line is cumulative delta over the same bars, drawn on its own scale from {qty(cumLo)} to {qty(cumHi)}; it starts at the oldest bar the tape covers, so it is a window reading, not a session reading.
           </p>
           <p className="dim small">
-            Divergences (price against cumulative delta, {divs.length} flagged): {divs.length === 0 ? "none in this window" : divs.slice(-5).map((d) => `${hm(d.time)} ${d.kind} (${d.note})`).join(", ")}. Each one is also marked on the chart: a dot at the bottom for a bullish divergence, at the top for a bearish one, at that bar's time. This is a heuristic over 3-bar swings with a 2% delta move required, not a signal.
+            Divergences (price against cumulative delta, {divs.length} flagged, {divsDrawn.length} marked below{divs.length === divsDrawn.length ? "" : `, ${divs.length - divsDrawn.length} not drawn because their bar is no longer on the chart`}): {divs.length === 0 ? "none in this window" : divsDrawn.slice(-5).map((d) => `${hm(d.time)} ${d.kind} (${d.note})`).join(", ")}. Each one is also marked on the chart: a dot at the bottom for a bullish divergence, at the top for a bearish one, at that bar's time. This is a heuristic over 3-bar swings with a 2% delta move required, not a signal.
           </p>
         </>)}
       </div>
