@@ -4,7 +4,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Candle, Trade } from "./types";
 import { PERP_COINS, fetchPerpCandles, fetchPerpTrades } from "./perp";
-import { fetchCtVal, mergePrints, openPerpTape, sizeUnit, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
+import { fetchCtVal, mergePrints, openTradeStream, sizeUnit, tapeWindow as spanMs, type TapeStatus } from "./perpTape";
 import { bigPrints, realFootprint } from "./chart/realfootprint";
 import { appendTape, hydrateTape, tapeStoreAvailable } from "./tapeStore";
 import { absorption, barImbalance, deltaSeries, diagonalFlags, divergenceRate, divergences, icebergs, sessionProfile, sessions } from "./orderflowDesk";
@@ -44,6 +44,9 @@ export function OrderFlowView() {
   const [errors, setErrors] = useState<string[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [tapeStatus, setTapeStatus] = useState<TapeStatus>({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
+  // The second venue runs beside the first and reports on its own line. A venue that says nothing is not evidence
+  // of quiet, so it gets its own state rather than being folded into OKX's.
+  const [bitgetStatus, setBitgetStatus] = useState<TapeStatus>({ connected: false, venue: "Bitget", reconnects: 0, gapFilled: 0, note: "connecting" });
   const [seedNote, setSeedNote] = useState<string | null>(null);
   const [stored, setStored] = useState<{ prints: number; oldest: number } | null>(null);
   const [storeNote, setStoreNote] = useState<string | null>(null);
@@ -55,6 +58,11 @@ export function OrderFlowView() {
   const [ctVal, setCtVal] = useState<number | null>(null);
   const [tapeEpoch, setTapeEpoch] = useState(0);
   const unit = sizeUnit(ctVal);
+  const byVenue = useMemo(() => {
+    let okx = 0, bitget = 0;
+    for (const t of trades) { if (t.venue === "BITGET") bitget++; else okx++; }
+    return { okx, bitget };
+  }, [trades]);
   // When the 20s candle refresh stops answering the ladder keeps drawing the last good read, so it has to say so.
   const [candleAt, setCandleAt] = useState<number | null>(null);
   const [candleErr, setCandleErr] = useState<string | null>(null);
@@ -102,6 +110,7 @@ export function OrderFlowView() {
     setTrades([]); setSeedNote(null); setStored(null); setStoreNote(null); setStartNote(null); setCtVal(null);
     setTapeStatus({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
     let handle: { close: () => void } | null = null;
+    let handle2: { close: () => void } | null = null;
     let flushTimer: number | null = null;
     let flushedMs = 0;
     // A start that hangs looks identical to a start that failed, so both get a note.
@@ -128,7 +137,8 @@ export function OrderFlowView() {
       if (dead) return;
       if (seed.trades.length) push(seed.trades);
       if (seed.errors.length) setSeedNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
-      handle = openPerpTape(coin, cv, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) { setStartNote(null); window.clearTimeout(stall); } } });
+      handle = openTradeStream("OKX", coin, cv, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) { setStartNote(null); window.clearTimeout(stall); } } });
+      handle2 = openTradeStream("BITGET", coin, cv, push, (st) => { if (!dead) setBitgetStatus(st); });
       if (available) {
         flushTimer = window.setInterval(() => {
           const fresh = buffer.filter((t) => t.time > flushedMs);
@@ -141,7 +151,7 @@ export function OrderFlowView() {
        if (!dead) setStartNote(`The perp tape could not start: ${String((e as Error)?.message ?? e).slice(0, 80)}. Nothing on this page is live until it does.`);
      }
     })();
-    return () => { dead = true; window.clearTimeout(stall); if (flushTimer) window.clearInterval(flushTimer); handle?.close(); };
+    return () => { dead = true; window.clearTimeout(stall); if (flushTimer) window.clearInterval(flushTimer); handle?.close(); handle2?.close(); };
   }, [coin, tapeEpoch]);
 
   // The contract size is retried while it is unknown, and a successful retry restarts
@@ -257,12 +267,14 @@ export function OrderFlowView() {
           {windowMs ? ` covering the last ${span(windowMs)}` : ""}
           {fp.bars ? `, which reaches ${fp.bars} of the ${candles.length} loaded ${interval} bars` : ""}. Candles come from {venue || "the perp venue"} and trades from the OKX public trade stream (Bitget as the seed fallback). Bars the tape does not reach are left blank, never modelled.
           {stored ? ` ${num0(stored.prints)} of those prints were rehydrated from the tape this browser saved, reaching back to ${hm(stored.oldest)}.` : ""}
+          {" "}By venue: <b>{num0(byVenue.okx)}</b> OKX, <b>{num0(byVenue.bitget)}</b> Bitget{byVenue.bitget === 0 ? " (Bitget has not delivered a print in this window, so every cell below is OKX alone)" : ""}.
         </p>
         <div className="toolbar">
           {PERP_COINS.map((c) => <button key={c} className={c === coin ? "active" : ""} onClick={() => setCoin(c)}>{c}</button>)}
           <span className="dim small">bar</span>
           {OF_INTERVALS.map((i) => <button key={i} className={i === interval ? "active" : ""} onClick={() => setIntervalValue(i)}>{i}</button>)}
           <span className={"status " + (tapeStatus.connected ? "up" : "down")}>{tapeStatus.connected ? `live ${tapeStatus.venue} tape` : tapeStatus.note ?? "tape offline"}</span>
+          <span className={"status " + (bitgetStatus.connected ? "up" : "down")}>{bitgetStatus.connected ? "live Bitget tape" : bitgetStatus.note ?? "Bitget offline"}</span>
           {tapeStatus.reconnects > 0 && <span className="dim small">{tapeStatus.reconnects} reconnect{tapeStatus.reconnects === 1 ? "" : "s"}{tapeStatus.gapFilled ? `, ${tapeStatus.gapFilled} prints backfilled` : ""}</span>}
         </div>
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
@@ -330,9 +342,9 @@ export function OrderFlowView() {
                                 <div className="dim">No print landed in this band in the window the tape covers.</div>
                               ) : (
                                 <table>
-                                  <thead><tr><th>time</th><th>price</th><th>size ({unit})</th><th>side</th></tr></thead>
+                                  <thead><tr><th>time</th><th>price</th><th>size ({unit})</th><th>side</th><th>venue</th></tr></thead>
                                   <tbody>{bandPrints.slice(0, 12).map((t) => (
-                                    <tr key={t.id}><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>
+                                    <tr key={`${t.venue ?? "OKX"}-${t.id}`}><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td><td className="dim">{t.venue ?? "OKX"}</td></tr>
                                   ))}</tbody>
                                 </table>
                               )}
