@@ -308,14 +308,14 @@ export function OrderFlowView() {
                               <b>Prints in {px(band.lo)} to {px(band.hi)}</b>{" "}
                               <span className="dim">
                                 {bandPrints.length} of the {num0(trades.length)} prints this tab holds fall in this band
-                                {bandPrints.length > 30 ? `, newest 30 shown` : ""}.
+                                {bandPrints.length > 12 ? ", newest 12 shown" : ""}.
                               </span>
                               {bandPrints.length === 0 ? (
                                 <div className="dim">No print landed in this band in the window the tape covers.</div>
                               ) : (
                                 <table>
                                   <thead><tr><th>time</th><th>price</th><th>size ({unit})</th><th>side</th></tr></thead>
-                                  <tbody>{bandPrints.slice(0, 30).map((t) => (
+                                  <tbody>{bandPrints.slice(0, 12).map((t) => (
                                     <tr key={t.id}><td>{hm(t.time)}</td><td>{px(t.price)}</td><td className="big-print">{qty(t.qty)}</td><td className={t.isSell ? "down" : "up"}>{t.isSell ? "sell" : "buy"}</td></tr>
                                   ))}</tbody>
                                 </table>
