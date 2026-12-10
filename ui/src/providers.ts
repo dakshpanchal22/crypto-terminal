@@ -20,7 +20,8 @@ export const PROVIDERS: Provider[] = [
   { id: "gate", name: "Gate.io", category: "exchange", pingUrl: "https://api.gateio.ws/api/v4/spot/time", note: "Public market data." },
   { id: "kraken", name: "Kraken", category: "exchange", pingUrl: "https://api.kraken.com/0/public/Ticker?pair=XBTUSDT", note: "Spot tickers read directly in this browser: the Spot venues page and the Basis page both use them. Health is checked on the same endpoint those pages call." },
   { id: "kucoin", name: "KuCoin", category: "exchange", pingUrl: null, note: "Not used: its public API answers without browser (CORS) headers when tested from this page, so no request here can reach it. Listed so the gap is visible rather than implied." },
-  { id: "bybit", name: "Bybit", category: "exchange", pingUrl: null, note: "Blocked by region from the test environment (HTTP 403). Not bypassed." },
+  { id: "bybit", name: "Bybit", category: "exchange", pingUrl: "https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT", note: "Probed on the same endpoint the Spot venues page calls. It has not answered from this browser, so its health below is the measurement rather than a claim about the venue." },
+  { id: "mexc", name: "MEXC", category: "exchange", pingUrl: "https://api.mexc.com/api/v3/ticker/24hr?symbol=BTCUSDT", note: "Probed on the same endpoint the Spot venues page calls. It has not answered from this browser, so its health below is the measurement rather than a claim about the venue." },
 ];
 
 export type PingResult = { id: string; at: number; ok: boolean; status: number | null; ms: number | null; error?: string };
