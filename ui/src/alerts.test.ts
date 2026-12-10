@@ -3,7 +3,7 @@
 // true, and can fire again only after the condition clears.
 
 import { describe, expect, it } from "vitest";
-import { AlertContext, AlertRule, conditionMet, describeRule, evaluateRules, feedProblem } from "./alerts";
+import { AlertContext, AlertRule, conditionMet, describeRule, evaluateRules, feedProblem, oiForSymbol } from "./alerts";
 
 const ctx: AlertContext = { symbol: "BTCUSDT", price: 48000, change24hPct: 3.2, fundingRate: 0.0001, fundingPrev: -0.0002, openInterestUsd: 1.5e9, oiVenue: "OKX", verdict: "LEAN LONG" };
 
@@ -132,5 +132,19 @@ describe("rules whose feed is down are unchecked, never silently quiet", () => {
     const cleared = evaluateRules(back.rules, { ...ctx, openInterestUsd: 1e9 }, 5000);
     expect(cleared.rules[0].armed).toBe(true);
     expect(evaluateRules(cleared.rules, ctx, 6000).events.length).toBe(1);
+  });
+});
+
+describe("oiForSymbol", () => {
+  it("keeps open interest read for this symbol", () => {
+    expect(oiForSymbol({ symbol: "BTCUSDT", venue: "OKX", usd: 1.5e9 }, "BTCUSDT")?.usd).toBe(1.5e9);
+  });
+
+  it("drops open interest read for the previous symbol", () => {
+    expect(oiForSymbol({ symbol: "BTCUSDT", venue: "OKX", usd: 1.5e9 }, "ETHUSDT")).toBeNull();
+  });
+
+  it("stays null when nothing was read", () => {
+    expect(oiForSymbol(null, "BTCUSDT")).toBeNull();
   });
 });
