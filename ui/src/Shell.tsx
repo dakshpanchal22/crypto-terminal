@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { Logo } from "./Logo";
 import { TABS } from "./tabs";
 import { parseRoute, assetHref } from "./router";
+import { ScreenContext } from "./polling";
 import { loadRegistry, searchRegistry, networkLabel, kindLabel, type Registry } from "./registry";
 import { AssetsView } from "./AssetsView";
 import { AssetProfile } from "./AssetProfile";
@@ -90,7 +91,11 @@ export function Shell({ children, status }: { children: ReactNode; status: React
         <button className="themebtn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle light or dark theme">{theme === "dark" ? "light theme" : "dark theme"}</button>
         <span className="navstatus">{status}</span>
       </nav>
-      <div style={{ display: route.view === "terminal" ? "block" : "none" }}>{children}</div>
+      {/* The terminal stays mounted behind a section page so its state survives the trip back. That means its
+          panels keep running while nobody is looking at them, so they are told they are off screen and stand down. */}
+      <div style={{ display: route.view === "terminal" ? "block" : "none" }}>
+        <ScreenContext.Provider value={route.view === "terminal"}>{children}</ScreenContext.Provider>
+      </div>
       {route.view === "assets" && <AssetsView reg={reg} err={err} />}
       {route.view === "asset" && <AssetProfile key={route.id} id={route.id} reg={reg} />}
       {route.view === "exchanges" && <ExchangesView />}
