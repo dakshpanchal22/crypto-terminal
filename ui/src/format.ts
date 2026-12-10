@@ -40,3 +40,8 @@ export const num2 = (n: number | null): string => (n === null ? "-" : n.toLocale
 
 /** The base asset of a pair as this site names it: BTCUSDT -> BTC. */
 export const baseOf = (symbol: string): string => symbol.replace(/USDT$/, "");
+
+/** Colour for a signed number: up for a gain, down for a loss, and dim for a value nobody read. A missing change is
+ *  not a flat one, so it must not borrow the gain colour. */
+export const dirClass = (n: number | null | undefined): string =>
+  n === null || n === undefined || !Number.isFinite(n) ? "dim" : n >= 0 ? "up" : "down";
