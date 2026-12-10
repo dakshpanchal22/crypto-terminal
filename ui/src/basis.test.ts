@@ -135,8 +135,10 @@ describe("carry rows", () => {
 
   it("keeps a refused venue apart from one that answered without a price", () => {
     const [blocked] = carryRows([{ venue: "Binance", mark: null, fundingRate: null, intervalHours: 8, at, error: "Failed to fetch" }], spot);
-    expect(blocked.error).toContain("did not answer at all");
-    expect(blocked.error).toContain("Failed to fetch");
+    expect(blocked.error).toContain("did not answer from this browser on this network");
+    // The browser's raw error text stays available for a tooltip but never reaches the panel prose.
+    expect(blocked.error).not.toContain("Failed to fetch");
+    expect(blocked.rawError).toBe("Failed to fetch");
     const [gap] = carryRows([{ venue: "Binance", mark: null, fundingRate: 0.0001, intervalHours: 8, at, error: null }], spot);
     expect(gap.error).toContain("answered but returned no mark price");
   });
