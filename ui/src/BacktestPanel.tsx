@@ -221,7 +221,7 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
       {legacy && (
         <>
           <h4>The number this panel printed before <span className="dim">(whole window, one pass, 2 votes, nothing held back)</span></h4>
-          <table className="bt-metrics">
+          <table className="bt-metrics bt-legacy">
             <tbody>
               <tr><td>Strategy return</td><td className={"r " + cls(legacy.metrics.totalReturnPct)}>{fmt(legacy.metrics.totalReturnPct)}%</td>
                   <td>Buy &amp; hold</td><td className={"r " + cls(legacy.metrics.buyHoldPct)}>{fmt(legacy.metrics.buyHoldPct)}%</td></tr>
@@ -230,7 +230,7 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
               <tr><td>Profit factor</td><td className="r">{fmt(legacy.metrics.profitFactor)}</td>
                   <td>Sharpe (ann.)</td><td className="r">{fmt(legacy.metrics.sharpe)}</td></tr>
               <tr><td>Trades</td><td className="r">{legacy.metrics.trades}</td>
-                  <td>Equity curve</td><td className="r"><EquityCurve equity={legacy.equity} /></td></tr>
+                  <td className="bt-eq">Equity curve</td><td className="r bt-eq"><EquityCurve equity={legacy.equity} /></td></tr>
             </tbody>
           </table>
           <p className="dim small">
