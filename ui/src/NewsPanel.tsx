@@ -11,6 +11,7 @@ import { assetFilters, clusterStories, corroboration, diffSnapshot, marketMoves,
 import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
 import { HISTORY_API } from "./hosted";
 import { NewsBrief } from "./NewsBrief";
+import { failureTone, useProviderRetry } from "./retry";
 
 const SNAP_KEY = "ks-news-snapshot-v1";
 const PREFETCH_KEY = "ks-brief-prefetch-at";
@@ -39,6 +40,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const [mkt, setMkt] = useState<Record<string, { last: number; changePct: number }>>({});
   const [mktAt, setMktAt] = useState<number | null>(null);
   const [mktFail, setMktFail] = useState<number | null>(null);
+  const feedRetry = useProviderRetry(!!failAt && !busy && items.length === 0, () => { setBusy(true); setTick((t) => t + 1); });
 
   useEffect(() => {
     let dead = false;
@@ -207,6 +209,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           what="the news feed"
           why={err}
           onRetry={() => { setBusy(true); setTick((t) => t + 1); }}
+          retry={feedRetry}
         />
       )}
       {!(failed && !items.length) && <ul className="news-list">
@@ -238,7 +241,14 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           );
         })}
       </ul>}
-      {down.length > 0 && <p className="small dim">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}.</p>}
+      {/* Proportional: a couple of dead feeds under a panel that still filled is one quiet line a reader can
+          ignore; once most of them are down the panel is mostly empty and the failure is the story. */}
+      {down.length > 0 && failureTone(down.length, sources.length) === "loud" && (
+        <p className="small warn">Not answering right now: {down.map((s) => `${s.name}${s.error ? ` (${s.error})` : ""}`).join(", ")}. {sources.length - down.length} of {sources.length} sources are still answering.</p>
+      )}
+      {down.length > 0 && failureTone(down.length, sources.length) === "quiet" && (
+        <p className="small dim">{down.length} of {sources.length} sources unavailable ({down.map((s) => s.name).join(", ")}).</p>
+      )}
       {when && <Fresh at={when} every="every minute" failedAt={failAt} />}
       {when && (
         <p className="small dim">
