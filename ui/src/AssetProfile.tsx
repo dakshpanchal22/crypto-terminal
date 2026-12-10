@@ -39,7 +39,17 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
   const [poolsTried, setPoolsTried] = useState(false);
   const [loading, setLoading] = useState(true);
   const [news, setNews] = useState<NewsItem[] | null>(null);
-  useEffect(() => { let dead = false; fetchNewsFeed(HISTORY_API).then((p) => { if (!dead) setNews(p.items.length ? p.items : null); }).catch(() => {}); return () => { dead = true; }; }, [id]);
+  const [newsErr, setNewsErr] = useState<string | null>(null);
+  // A profile that shows no headlines has to say whether the desks had nothing or the read failed. Those are
+  // different facts, and only one of them is about the asset.
+  useEffect(() => {
+    let dead = false;
+    setNewsErr(null);
+    fetchNewsFeed(HISTORY_API)
+      .then((p) => { if (!dead) { setNews(p.items.length ? p.items : null); setNewsErr(p.error ?? null); } })
+      .catch((e) => { if (!dead) { setNews(null); setNewsErr(String((e as Error)?.message ?? e).slice(0, 90)); } });
+    return () => { dead = true; };
+  }, [id]);
 
   useEffect(() => {
     let dead = false;
@@ -121,6 +131,16 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
           <table><thead><tr><th>Pool</th><th>DEX</th><th>Liquidity</th><th>24h volume</th></tr></thead><tbody>
             {pools.slice(0, 10).map((p) => <tr key={p.address}><td>{p.name}</td><td>{p.dex}</td><td>{big(p.liquidityUsd)}</td><td>{big(p.volume24hUsd)}</td></tr>)}
           </tbody></table>
+        </div>
+      )}
+
+      {newsErr && (
+        <div className="panel">
+          <h3>News <small>recent headlines that mention this asset</small></h3>
+          <p className="small warn">
+            {news ? "Some news desks did not answer" : "Could not read the news feed"}: {newsErr}.
+            {news ? " The headlines below are from the desks that did." : " Nothing here says this asset had no news, only that the read failed."}
+          </p>
         </div>
       )}
 
