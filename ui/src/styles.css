@@ -432,3 +432,26 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
   .col-main { order: -1; overflow: visible; min-width: 0; max-width: 100%; }
   .col-left, .col-right { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; overflow: visible; }
 }
+
+/* Backtest honesty: the held-back number is the headline, and the sentence about it is meant to be impossible to miss. */
+.bt-headline { margin: 10px 0 6px; padding: 8px 10px; border: 1px solid var(--line-2); background: #080a0d; }
+.bt-headline-num { font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -.5px; }
+.bt-verdict { margin: 6px 0 10px; padding: 7px 10px; border: 1px solid var(--line-2); border-left: 3px solid var(--dim); background: #0a0c10; }
+.bt-verdict b { display: block; font-size: 13px; margin-bottom: 2px; }
+.bt-verdict .small { color: var(--dim); }
+.bt-verdict.edge-dies { border-left-color: var(--down); background: #150a0a; }
+.bt-verdict.edge-dies b { color: var(--down); }
+.bt-verdict.edge-weakens, .bt-verdict.no-edge-in-sample { border-left-color: var(--amber); }
+.bt-verdict.edge-weakens b, .bt-verdict.no-edge-in-sample b { color: var(--amber); }
+.bt-verdict.edge-holds { border-left-color: var(--up); }
+.bt-verdict.edge-holds b { color: var(--up); }
+.bt-verdict.cost { border-left-color: var(--amber); background: #120e06; }
+.bt-verdict.cost b { color: var(--amber); }
+.bt-split th { color: var(--dim); font-weight: 500; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.bt-cands { margin: 6px 0 2px; }
+.bt-cands summary { cursor: pointer; }
+.bt-cands table { margin-top: 4px; }
+html[data-theme="light"] .bt-headline { background: #fff; }
+html[data-theme="light"] .bt-verdict { background: #fffdf7; }
+html[data-theme="light"] .bt-verdict.edge-dies { background: #fdf1f0; }
+html[data-theme="light"] .bt-verdict.cost { background: #fff8e8; }
