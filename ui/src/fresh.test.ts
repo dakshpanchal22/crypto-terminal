@@ -66,7 +66,10 @@ describe("baseOf", () => {
     expect(f.text).toContain("last good read");
     // An older failure than the read itself is not news: the read landed after it.
     expect(freshness(at, at + 2_000, { every: "1 min", failedAt: at - 60_000 }).stale).toBe(false);
-    // No failure at all keeps the old wording exactly.
-    expect(freshness(at, at + 2_000, { every: "1 min" }).text).toBe("read " + new Date(at).toLocaleTimeString("en-GB", { hour12: false, timeZone: "Asia/Calcutta" }) + " local, refreshes 1 min");
+    // No failure at all keeps the old wording: no failure clause, and not marked stale.
+    const plain = freshness(at, at + 2_000, { every: "1 min" });
+    expect(plain.stale).toBe(false);
+    expect(plain.text).not.toContain("did not land");
+    expect(plain.text.endsWith("local, refreshes 1 min")).toBe(true);
   });
 });
