@@ -136,8 +136,8 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
           </table>
           <p className="small dim">
             Reported in this window: each venue's own last answer, with the span those records cover. The two windows are not
-            the same length, so the counts are not comparable and are not added together: OKX caps at {samples[0]?.limit ?? 100} records
-            in minutes, Gate's {samples[0]?.limit ?? 100} records can cover an hour. A venue marked * had its window cut by that cap
+            the same length, so the counts are not comparable and are not added together: OKX's {samples[0]?.limit ?? 100} records
+            cover minutes, Gate's {samples[0]?.limit ?? 100} can cover an hour. A venue marked * had its window cut by that cap
             rather than by a quiet market. OKX and Gate are the two venues readable from this browser; Binance and Bybit block this
             region, so this is not the whole market.
             {partials > 0 ? ` One order can appear as more than one row when it fills in pieces: ${partials} of the ${answered.reduce((n, s) => n + s.fills.length, 0)} rows here are partial fills of a larger order.` : ""}
@@ -159,7 +159,7 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
               // venue's own records cover.
               return (
                 <li key={b.venue}>
-                  {b.venue}: {r.fills} fills, {formatUsd(r.longUsd)} long / {formatUsd(r.shortUsd)} short, over {dur} of this tab's time
+                  {b.venue}: {r.fills} fills, {formatUsd(r.longUsd)} long / {formatUsd(r.shortUsd)} short, in {dur} of this tab's time
                   {r.gaps > 0 ? `, and polling stopped ${r.gaps === 1 ? "once" : `${r.gaps} times`} so that time is missing` : ""}.
                 </li>
               );
