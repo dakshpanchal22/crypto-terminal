@@ -65,7 +65,9 @@ export function FuturesView() {
         <div className="small">
           <b className={cas.verdict === "forced" ? "down" : undefined}>Cascade:</b> <span className={cas.verdict === "forced" ? "down" : "dim"}>{cascadeTone(cas, { unavailable: liqErrors })}</span>
           <div className="dim">
-            Measured from {liqs?.length ?? 0} liquidation events across {FUT_MAJORS.length} pairs (OKX + Gate, polled once a minute).
+            {liqs && liqs.length > 0
+              ? `Measured from ${liqs.length} liquidation events across ${FUT_MAJORS.length} pairs (OKX + Gate, polled once a minute).`
+              : "No liquidation events came back from the venues, so there is no measured count to report."}
             {cas.ratio === null ? "" : ` Trailing pace ${formatUsd(cas.baselinePerMin)}/min.`}
             {liqErrors.length ? ` Unavailable: ${liqErrors.join(", ")}.` : ""}
           </div>
