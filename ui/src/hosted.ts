@@ -81,11 +81,38 @@ export function candlesUrl(symbol: string, interval: string, limit: number): str
     : `${ENGINE_HTTP}/api/candles?symbol=${symbol}&interval=${interval}&limit=${lim}`;
 }
 
-export async function fetchCandles(symbol: string, interval: string, limit: number): Promise<Candle[]> {
-  const r = await fetch(candlesUrl(symbol, interval, limit));
-  if (!r.ok) throw new Error(`${HOSTED || !ENGINE_INTERVALS.has(interval) ? "Binance" : "engine"} answered ${r.status}`);
-  const j = await r.json();
-  return HOSTED || !ENGINE_INTERVALS.has(interval) ? parseKlines(j) : (j as Candle[]);
+/** How long a candle request may take before it is failed instead of left hanging. A request that never settles
+ *  used to leave a caller waiting for ever with its button already back to its idle label, which is the worst
+ *  combination: it looks like the press was ignored. Fifteen seconds is generous for one REST page. */
+export const CANDLES_TIMEOUT_MS = 15_000;
+
+export async function fetchCandles(symbol: string, interval: string, limit: number, timeoutMs = CANDLES_TIMEOUT_MS): Promise<Candle[]> {
+  const url = candlesUrl(symbol, interval, limit);
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const started = Date.now();
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
+  // Kept on console.debug so a normal visit stays quiet, and so the next time a press does nothing there is a
+  // record of whether the request started, how long it took, and whether it timed out.
+  console.debug(`[candles] start ${symbol} ${interval}`);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) throw new Error(`${HOSTED || !ENGINE_INTERVALS.has(interval) ? "Binance" : "engine"} answered ${r.status}`);
+    const j = await r.json();
+    const out = HOSTED || !ENGINE_INTERVALS.has(interval) ? parseKlines(j) : (j as Candle[]);
+    console.debug(`[candles] ok ${symbol} ${interval} in ${Date.now() - started}ms, ${out.length} rows`);
+    return out;
+  } catch (e) {
+    const ms = Date.now() - started;
+    if (timedOut) {
+      console.debug(`[candles] TIMEOUT ${symbol} ${interval} after ${ms}ms`);
+      throw new Error(`no candles came back within ${Math.round(timeoutMs / 1000)}s`);
+    }
+    console.debug(`[candles] failed ${symbol} ${interval} after ${ms}ms: ${(e as Error)?.message ?? e}`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** One older page of candles ending just before `beforeSec` (seconds). Always Binance public klines. */
