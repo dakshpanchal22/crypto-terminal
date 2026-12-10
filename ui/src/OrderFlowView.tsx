@@ -45,6 +45,9 @@ export function OrderFlowView() {
   const [seedNote, setSeedNote] = useState<string | null>(null);
   const [stored, setStored] = useState<{ prints: number; oldest: number } | null>(null);
   const [storeNote, setStoreNote] = useState<string | null>(null);
+  // If the tape never starts, the panels below stay empty. Silence there would read as
+  // "nothing traded", so a failed start names itself.
+  const [startNote, setStartNote] = useState<string | null>(null);
   // When the 20s candle refresh stops answering the ladder keeps drawing the last good read, so it has to say so.
   const [candleAt, setCandleAt] = useState<number | null>(null);
   const [candleErr, setCandleErr] = useState<string | null>(null);
@@ -75,12 +78,17 @@ export function OrderFlowView() {
       for (const t of merged) buffer.push(t);
       if (!dead) setTrades(merged);
     };
-    setTrades([]); setSeedNote(null); setStored(null); setStoreNote(null);
+    setTrades([]); setSeedNote(null); setStored(null); setStoreNote(null); setStartNote(null);
     setTapeStatus({ connected: false, venue: "OKX", reconnects: 0, gapFilled: 0, note: "connecting" });
     let handle: { close: () => void } | null = null;
     let flushTimer: number | null = null;
     let flushedMs = 0;
+    // A start that hangs looks identical to a start that failed, so both get a note.
+    const stall = window.setTimeout(() => {
+      if (!dead) setStartNote((prev) => prev ?? "The OKX perp tape has not connected after 15 seconds, so nothing on this page is live yet.");
+    }, 15_000);
     void (async () => {
+     try {
       // The saved tape comes first, so a reload continues the measured window instead of restarting it.
       const available = await tapeStoreAvailable();
       if (dead) return;
@@ -98,7 +106,7 @@ export function OrderFlowView() {
       if (dead) return;
       if (seed.trades.length) push(seed.trades);
       if (seed.errors.length) setSeedNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
-      handle = openPerpTape(coin, ctVal, push, (st) => { if (!dead) setTapeStatus(st); });
+      handle = openPerpTape(coin, ctVal, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) { setStartNote(null); window.clearTimeout(stall); } } });
       if (available) {
         flushTimer = window.setInterval(() => {
           const fresh = buffer.filter((t) => t.time > flushedMs);
@@ -107,8 +115,11 @@ export function OrderFlowView() {
           void appendTape(key, fresh);
         }, 3000);
       }
+     } catch (e) {
+       if (!dead) setStartNote(`The perp tape could not start: ${String((e as Error)?.message ?? e).slice(0, 80)}. Nothing on this page is live until it does.`);
+     }
     })();
-    return () => { dead = true; if (flushTimer) window.clearInterval(flushTimer); handle?.close(); };
+    return () => { dead = true; window.clearTimeout(stall); if (flushTimer) window.clearInterval(flushTimer); handle?.close(); };
   }, [coin]);
 
   const intervalSec = secs(interval);
@@ -197,6 +208,7 @@ export function OrderFlowView() {
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
         {candleErr && <div className="warn">The candle refresh stopped answering ({candleErr}), so the ladder below is the last good read rather than the current one.</div>}
         <Fresh at={candleAt} every="20 s" />
+        {startNote && <div className="warn">{startNote}</div>}
         {seedNote && <div className="warn">{seedNote}</div>}
         {storeNote && <div className="warn">{storeNote}</div>}
       </div>
