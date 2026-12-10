@@ -93,3 +93,26 @@ export function btcNetworkSummary(n: BtcNetwork, btcUsd: number | null): { label
   }
   return out;
 }
+
+/** Which on-chain sources did not answer on this read, named one by one. A partial read must not look complete:
+ *  a silent source leaves rows that read "-", and a dash with no explanation is the same silence this is here to fix. */
+export function missingSources(
+  n: BtcNetwork,
+  gas: { gwei: number | null; error: string | null },
+  prices: { btc: number | null; eth: number | null },
+): string[] {
+  const out: string[] = [];
+  const missing: string[] = [];
+  if (n.height === null) missing.push("block height");
+  if (n.mempoolTx === null) missing.push("mempool");
+  if (n.fees === null) missing.push("fee tiers");
+  if (n.hashrateEhs === null) missing.push("hashrate");
+  if (missing.length === 4) out.push("mempool.space did not answer, so every Bitcoin row below is blank rather than estimated.");
+  else if (missing.length) out.push(`mempool.space answered without ${missing.join(", ")}, so those rows are blank rather than estimated.`);
+  if (gas.gwei === null) out.push(`the Ethereum gas node did not answer${gas.error ? ` (${gas.error})` : ""}, so gas is blank rather than a guess.`);
+  const noBtc = prices.btc === null;
+  const noEth = prices.eth === null;
+  if (noBtc && noEth) out.push("OKX did not answer, so there is no USD price for BTC or ETH and no dollar cost for a transaction.");
+  else if (noBtc || noEth) out.push(`OKX answered without a ${noBtc ? "BTC" : "ETH"} price.`);
+  return out;
+}
