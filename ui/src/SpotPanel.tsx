@@ -1,6 +1,6 @@
 // Spot comparison panel: the same coin on five exchanges (public data).
 import { useEffect, useState } from "react";
-import { Fresh } from "./Fresh";
+import { Fresh, ReadFailed } from "./Fresh";
 import { compare, deviations, fetchSpot, Quote, verdict } from "./spot";
 import { price, pct } from "./format";
 
@@ -9,6 +9,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
   const [errors, setErrors] = useState<string[]>([]);
   const [at, setAt] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,15 +34,19 @@ export function SpotPanel({ symbol }: { symbol: string }) {
       cancelled = true;
       clearInterval(t);
     };
-  }, [symbol]);
+  }, [symbol, retry]);
 
   const c = quotes ? compare(quotes) : null;
   const dev = c ? Object.fromEntries(deviations(c).map((d) => [d.venue, d.pct])) : {};
   return (
     <div className="panel spot">
       <h3>Spot across exchanges <span className="dim">(OKX, Gate, Bitget, Kraken, Coinbase)</span></h3>
-      {!c && <p className="dim">reading the spot order book...</p>}
-      {c && (
+      {/* An empty table is not an answer: when no venue replied, say so and offer the retry. */}
+      {(!c || c.quotes.length === 0) && (errors.length > 0 || failAt) && (
+        <ReadFailed what="the spot order book" why={errors.join(", ")} onRetry={() => setRetry((n) => n + 1)} />
+      )}
+      {(!c || c.quotes.length === 0) && errors.length === 0 && !failAt && <p className="dim">reading the spot order book...</p>}
+      {c && c.quotes.length > 0 && (
         <>
           <table className="small">
             <thead><tr><th>Venue</th><th>Bid</th><th>Ask</th><th>Last</th><th>vs median</th></tr></thead>
