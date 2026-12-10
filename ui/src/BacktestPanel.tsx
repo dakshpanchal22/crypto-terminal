@@ -247,8 +247,11 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
             <option value="spread">auto: half the spread</option>
           </select>
         </label>
-        <label>order size ({baseOf(symbol)})
-          <input type="number" className="bt-size" value={sizeShown} min={0} step="any" placeholder="none"
+        <label>order size ({baseOf(symbol)}){sizeMode === "spread" && <span className="dim small"> off: half-spread model</span>}
+          {/* A disabled field holding a number reads as that number. In half-spread mode the field is off, so it is
+              empty and says "off" rather than showing a zero the panel is not using. */}
+          <input type="number" className="bt-size" value={sizeMode === "spread" ? "" : sizeShown} min={0} step="any"
+            placeholder={sizeMode === "spread" ? "off" : "none"}
             disabled={sizeMode === "spread"}
             onChange={(e) => { setWholeBookMode(false); setFrozen(null); setSize(e.target.value); setRefusal(null); }} />
         </label>
@@ -275,7 +278,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
         {slipOverride !== null && <> Slippage is overridden to {slipOverride} bps by you.</>}
         {sizeMode === "spread" && <> The half-spread model has no order size, so the size field is off while it is selected.</>}
         {ranAt
-          ? <> {runModelNote({ walkLine: ranAt.walk ? walkUsed?.line ?? null : null, spreadBasis: slip?.basis ?? null, size: ranAt.size, noBook: !ranAt.walk && sizeMode === "book" && ranAt.size !== null })}</>
+          ? <> {runModelNote({ walkLine: ranAt.walk ? walkUsed?.line ?? null : null, spreadBasis: slip?.basis ?? null, size: ranAt.size, noBook: !ranAt.walk && sizeMode === "book" && ranAt.size !== null, spreadChosen: sizeMode === "spread" })}</>
           : <span className="dim"> Nothing has been run yet: with no order size this uses half the tightest live spread, and with a size it walks the book.</span>}
       </p>
       {(refusal ?? (preview && !preview.ok ? preview.reason : null)) && (
