@@ -21,7 +21,7 @@ describe("qtyShort", () => {
 
   it("keeps a real size from printing as all zeros", () => {
     expect(qtyShort(0.00012)).toBe("0.00012");
-    expect(qtyShort(0)).toBe("0.00000");
+    expect(qtyShort(0)).toBe("0");
   });
 
   it("says nothing rather than zero when there is no number", () => {
