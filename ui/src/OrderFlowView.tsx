@@ -361,7 +361,7 @@ export function OrderFlowView() {
             size floors the ladder describes. It is a reading of this tape, not a signal: a thin bar flags easily, which is why the
             ratio and the count sit next to each other rather than a single verdict.
           </p>
-          <table className="small">
+          <table className="small of-barimb">
             <thead><tr><th>bar (UTC)</th><th>delta</th><th>buy-heavy bands</th><th>sell-heavy bands</th><th>strongest</th><th>stacked</th></tr></thead>
             <tbody>
               {barImb.slice(-12).reverse().map((x) => (
