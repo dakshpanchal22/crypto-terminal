@@ -168,11 +168,13 @@ export function NetworkView() {
   }, []);
 
   const summary = useMemo(() => (btc ? btcNetworkSummary(btc, btcUsd) : []), [btc, btcUsd]);
+  // The endpoint's own tier names are aspirations, not measurements, so each row says "tier" and the measured
+  // next-block median sits on its own line above the table.
   const tiers = btc?.fees ? [
-    { name: "next block", rate: btc.fees.fastest },
-    { name: "half hour", rate: btc.fees.halfHour },
-    { name: "an hour", rate: btc.fees.hour },
-    { name: "economy", rate: btc.fees.economy },
+    { name: "fastest tier", rate: btc.fees.fastest },
+    { name: "half-hour tier", rate: btc.fees.halfHour },
+    { name: "hour tier", rate: btc.fees.hour },
+    { name: "economy tier", rate: btc.fees.economy },
   ] : [];
 
   useEffect(() => {
@@ -219,7 +221,7 @@ export function NetworkView() {
         )}
         {tiers.length > 0 && (
           <>
-            <p className="small dim">Cost of a typical {VB_TYPICAL} vB transaction at each fee tier. The size is an assumption about a one-input, two-output payment; a wallet with many inputs costs more.</p>
+            <p className="small dim">Cost of a typical {VB_TYPICAL} vB transaction at each tier the recommended-fees endpoint returns. The size is an assumption about a one-input, two-output payment; a wallet with many inputs costs more.</p>
             {/* Four identical rows read as a table that failed to load. They are not: mempool.space's recommended-fees
                 endpoint stops at 1 sat/vB, so below that floor every tier comes back the same. Its projection for the
                 block being mined is measured from the mempool and does discriminate, so that is printed next to it. */}
