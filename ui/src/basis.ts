@@ -13,6 +13,7 @@ export interface SpotLeg {
   venue: string; // "OKX", "Bitget", "Gate", "Kraken", "Coinbase"
   last: number | null;
   at: number; // ms since 1970, when this quote was read
+  quoteCcy: "USDT" | "USD"; // USD and USDT are different assets, so they are not interchangeable
 }
 
 export interface PerpLeg {
@@ -28,6 +29,8 @@ export interface CarryRow {
   perpVenue: string;
   spotVenue: string;
   sameVenue: boolean; // true when both legs came from one exchange's own books
+  spotCcy: "USDT" | "USD" | null; // the spot leg's quote currency, against a USDT-quoted perp
+  ccyMismatch: boolean; // true when the only spot quote available is USD, not USDT
   perp: number | null;
   perpAt: number | null;
   spot: number | null;
@@ -73,9 +76,14 @@ export function feeDragApr(roundTripFee = ROUND_TRIP_FEE, holdDays = HOLD_DAYS):
 export function pickSpot(perpVenue: string, spot: SpotLeg[]): SpotLeg | null {
   const usable = spot.filter((s) => s.last !== null && Number.isFinite(s.last) && (s.last as number) > 0);
   if (usable.length === 0) return null;
-  const same = usable.find((s) => s.venue.toLowerCase() === perpVenue.toLowerCase());
+  // The perp is quoted in USDT, so a USDT spot leg is the only like-for-like
+  // comparison. USD is a different asset: it is used only when nothing else
+  // exists, and the row then says so rather than quietly mixing them.
+  const likeForLike = usable.filter((s) => s.quoteCcy === "USDT");
+  const pool = likeForLike.length > 0 ? likeForLike : usable;
+  const same = pool.find((s) => s.venue.toLowerCase() === perpVenue.toLowerCase());
   if (same) return same;
-  return [...usable].sort((a, b) => b.at - a.at)[0];
+  return [...pool].sort((a, b) => b.at - a.at)[0];
 }
 
 /** One row per perp venue: basis against the chosen spot leg, annualised funding, carry net of fees. */
@@ -84,6 +92,7 @@ export function carryRows(perp: PerpLeg[], spot: SpotLeg[], opts: { roundTripFee
   return perp.map((p) => {
     const s = pickSpot(p.venue, spot);
     const spotPx = s?.last ?? null;
+    const ccyMismatch = s !== null && s.quoteCcy !== "USDT";
     const bps = basisBps(p.mark, spotPx);
     const apr = p.fundingRate === null ? null : annualiseFunding(p.fundingRate, p.intervalHours);
     const fundingApr = apr === null || Number.isNaN(apr) ? null : apr;
@@ -99,10 +108,13 @@ export function carryRows(perp: PerpLeg[], spot: SpotLeg[], opts: { roundTripFee
         ? `this venue did not answer at all: ${p.error}`
         : "this venue answered but returned no mark price";
     } else if (spotPx === null) error = "no spot quote to compare against";
+    else if (ccyMismatch) error = "spot leg quotes USD, not USDT: this basis mixes two assets";
     return {
       perpVenue: p.venue,
       spotVenue: s?.venue ?? "-",
       sameVenue: s !== null && s.venue.toLowerCase() === p.venue.toLowerCase(),
+      spotCcy: s?.quoteCcy ?? null,
+      ccyMismatch,
       perp: p.mark,
       perpAt: p.at,
       spot: spotPx,
