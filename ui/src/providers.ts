@@ -2,6 +2,9 @@
 // CORS headers when tested are pinged live; the rest are listed with the reason they are not.
 // Health is measured by this browser, now. It says nothing about the provider's global status.
 
+// A note here must not say whether a venue answers. That is what the ping is for, and a hand-written claim about a
+// venue goes stale the moment the venue changes its mind: Bybit's note said it had not answered while its own row read
+// healthy. Notes describe what a provider is used for, or why it is listed without being used.
 export type Provider = { id: string; name: string; category: "aggregator" | "dex" | "defi" | "exchange"; pingUrl: string | null; note: string };
 
 export const PROVIDERS: Provider[] = [
@@ -19,9 +22,9 @@ export const PROVIDERS: Provider[] = [
   { id: "bitget", name: "Bitget", category: "exchange", pingUrl: "https://api.bitget.com/api/v2/public/time", note: "Public market data." },
   { id: "gate", name: "Gate.io", category: "exchange", pingUrl: "https://api.gateio.ws/api/v4/spot/time", note: "Public market data." },
   { id: "kraken", name: "Kraken", category: "exchange", pingUrl: "https://api.kraken.com/0/public/Ticker?pair=XBTUSDT", note: "Spot tickers read directly in this browser: the Spot venues page and the Basis page both use them. Health is checked on the same endpoint those pages call." },
-  { id: "kucoin", name: "KuCoin", category: "exchange", pingUrl: "https://api.kucoin.com/api/v1/prices", note: "Not used by any page: probed here so the gap is measured rather than remembered. When it has not answered, the health column below is this browser's result, which cannot distinguish a region block from a cross-origin refusal." },
-  { id: "bybit", name: "Bybit", category: "exchange", pingUrl: "https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT", note: "Probed on the same endpoint the Spot venues page calls. It has not answered from this browser, so its health below is the measurement rather than a claim about the venue." },
-  { id: "mexc", name: "MEXC", category: "exchange", pingUrl: "https://api.mexc.com/api/v3/ticker/24hr?symbol=BTCUSDT", note: "Probed on the same endpoint the Spot venues page calls. It has not answered from this browser, so its health below is the measurement rather than a claim about the venue." },
+  { id: "kucoin", name: "KuCoin", category: "exchange", pingUrl: "https://api.kucoin.com/api/v1/prices", note: "Not used by any page. Probed so the gap is measured rather than remembered." },
+  { id: "bybit", name: "Bybit", category: "exchange", pingUrl: "https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT", note: "" },
+  { id: "mexc", name: "MEXC", category: "exchange", pingUrl: "https://api.mexc.com/api/v3/ticker/24hr?symbol=BTCUSDT", note: "" },
 ];
 
 export type PingResult = { id: string; at: number; ok: boolean; status: number | null; ms: number | null; error?: string };
@@ -74,7 +77,7 @@ export async function ping(p: Provider, timeoutMs = 8000): Promise<PingResult> {
     const ms = Math.round(performance.now() - t0);
     return { id: p.id, at, ok: r.ok, status: r.status, ms, error: r.ok ? undefined : `HTTP ${r.status}` };
   } catch (e) {
-    return { id: p.id, at, ok: false, status: null, ms: null, error: ctl.signal.aborted ? "timeout" : "network or CORS error" };
+    return { id: p.id, at, ok: false, status: null, ms: null, error: ctl.signal.aborted ? "no answer before the timeout" : "no answer" };
   } finally {
     clearTimeout(timer);
   }
