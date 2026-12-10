@@ -373,8 +373,11 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
 
 /* Phone width: the chart and panel controls collapse behind one control, so the chart is near the top of the page
    instead of nine thousand pixels down past eleven chart types and twenty-two indicator checkboxes. */
+/* Below 1600px the control stack starts collapsed: about 450px of controls above a 460px chart leaves a laptop
+   showing a sliver of chart and a projector showing none. 1440 is a common laptop, so the break is above it, not
+   below. Above 1600 nothing changes: no toggle, everything open. */
 .ctl-toggle { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 1599px) {
   .ctl-toggle { display: block; width: 100%; margin-bottom: 6px; }
   .ctl-body:not(.open) { display: none; }
 }
