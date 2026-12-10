@@ -94,14 +94,20 @@ export function parseOkxTrades(rows: unknown, ctVal: number | null): Trade[] {
 /**
  * One Bitget v2 public trade frame, in coins. Bitget reports the base-coin size already, so no contract value is
  * applied here; applying OKX's contract value to it would inflate every Bitget size.
+ *
+ * A print whose aggressor side is missing is dropped, not assumed. Guessing the side from the tick direction or
+ * from price against the mid would corrupt every buy and sell bucket the print touches, and the cell would still
+ * look like a measurement. The page counts what Bitget actually delivered with a side.
  */
 export function parseBitgetTrades(rows: unknown): Trade[] {
   if (!Array.isArray(rows)) return [];
   const out: Trade[] = [];
   for (const r of rows as Record<string, unknown>[]) {
     const price = Number(r?.price), size = Number(r?.size), time = Number(r?.ts);
+    const side = r?.side;
+    if (side !== "buy" && side !== "sell") continue;
     if (!(price > 0) || !Number.isFinite(size) || !Number.isFinite(time)) continue;
-    out.push({ id: time * 1000 + out.length, price, qty: size, time, isSell: r?.side === "sell", venue: "BITGET" });
+    out.push({ id: time * 1000 + out.length, price, qty: size, time, isSell: side === "sell", venue: "BITGET" });
   }
   return out;
 }
