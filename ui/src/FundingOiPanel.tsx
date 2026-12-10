@@ -73,7 +73,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   return (
     <div className="panel deriv">
       <h3>Funding &amp; open interest <span className="dim">({base} perpetuals)</span></h3>
-      <table className="deriv-table fit-table funding-table">
+      <table className="deriv-table fit-table stack-table">
         <thead>
           <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next</th><th className="r">Open interest</th></tr>
         </thead>
@@ -81,10 +81,10 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
           {rows.map((r) => (
             <tr key={r.venue + r.source}>
               <td title={`${r.venue}: ${r.source === "direct" ? "fetched from the exchange just now" : "CoinGecko's public derivatives list, cached upstream"}${r.mark !== null ? `, last ${num(r.mark, 1)}` : ""}`}>{r.venue}<span className="dim small">{r.source === "direct" ? " ·live" : " ·agg"}</span></td>
-              <td className={"r " + dirClass(r.funding)}>{pct(r.funding)}</td>
-              <td className="r">{r.funding === null ? "-" : pct(annualizeFunding(r.funding, r.intervalHours), 1)}</td>
-              <td className="r">{countdown(r.nextFunding, when ?? Date.now())}</td>
-              <td className="r">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small oi-ccy">{num(r.oiCcy, 0)} {base}</span>}</td>
+              <td className={"r " + dirClass(r.funding)} data-label="funding">{pct(r.funding)}</td>
+              <td className="r" data-label="ann">{r.funding === null ? "-" : pct(annualizeFunding(r.funding, r.intervalHours), 1)}</td>
+              <td className="r" data-label="next">{countdown(r.nextFunding, when ?? Date.now())}</td>
+              <td className="r" data-label="OI">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small oi-ccy">{num(r.oiCcy, 0)} {base}</span>}</td>
             </tr>
           ))}
           {busy && rows.length === 0 && <tr><td colSpan={5} className="dim">Loading funding and open interest...</td></tr>}
@@ -106,7 +106,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
         <b>Stored history · change over 1h, 4h, 24h</b>
         {storedVenues.length > 0 ? (
           <>
-            <table className="deriv-table fit-table">
+            <table className="deriv-table fit-table stack-table">
               <thead>
                 <tr><th>Open interest</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
               </thead>
@@ -114,16 +114,16 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
                 {storedVenues.map((v) => (
                   <tr key={"oi-" + v.venue}>
                     <td>{v.venue}<span className="dim small"> ·{v.samples} sample{v.samples === 1 ? "" : "s"}</span></td>
-                    <td className="r">{usd(v.oiUsd)}</td>
+                    <td className="r" data-label="now">{usd(v.oiUsd)}</td>
                     {WINDOWS.map((w) => {
                       const c = v.oiUsdChange[w];
-                      return <td key={w} className={"r " + (c === null ? "dim" : c.pct >= 0 ? "up" : "down")}>{signedPct(c)}</td>;
+                      return <td key={w} className={"r " + (c === null ? "dim" : c.pct >= 0 ? "up" : "down")} data-label={WINDOW_LABEL[w]}>{signedPct(c)}</td>;
                     })}
                   </tr>
                 ))}
               </tbody>
             </table>
-            <table className="deriv-table fit-table">
+            <table className="deriv-table fit-table stack-table">
               <thead>
                 <tr><th>Funding</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
               </thead>
@@ -131,10 +131,10 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
                 {storedVenues.map((v) => (
                   <tr key={"f-" + v.venue}>
                     <td>{v.venue}</td>
-                    <td className="r">{pct(v.funding)}</td>
+                    <td className="r" data-label="now">{pct(v.funding)}</td>
                     {WINDOWS.map((w) => {
                       const c = v.fundingChange[w];
-                      return <td key={w} className={"r " + (c === null ? "dim" : c.to >= c.from ? "up" : "down")}>{signedBp(c)}</td>;
+                      return <td key={w} className={"r " + (c === null ? "dim" : c.to >= c.from ? "up" : "down")} data-label={WINDOW_LABEL[w]}>{signedBp(c)}</td>;
                     })}
                   </tr>
                 ))}
