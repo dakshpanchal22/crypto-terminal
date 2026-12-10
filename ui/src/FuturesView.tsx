@@ -25,6 +25,7 @@ export function FuturesView() {
   const [err, setErr] = useState<string | null>(null);
   const [coin, setCoin] = useState("BTC");
   const [seen, setSeen] = useState(0);
+  const [failAt, setFailAt] = useState<number | null>(null);
   const [proxied, setProxied] = useState<boolean | null>(null);
   // True while the table is showing the browser-only rows and the proxy's two extra columns have not arrived yet.
   const [partial, setPartial] = useState(false);
@@ -37,7 +38,7 @@ export function FuturesView() {
       if (first) {
         fetchFuturesDirect(FUT_MAJORS).then((r) => { if (!dead && first) { setRows(r.rows); setPartial(true); setSeen(Date.now()); } }).catch(() => {});
       }
-      fetchFutures(FUT_MAJORS).then((r) => { if (!dead) { first = false; setRows(r.rows); setPartial(false); setProxied(r.proxied); setSeen(Date.now()); setErr(null); } }).catch((e) => { if (!dead) setErr(String(e.message ?? e)); });
+      fetchFutures(FUT_MAJORS).then((r) => { if (!dead) { first = false; setRows(r.rows); setPartial(false); setProxied(r.proxied); setSeen(Date.now()); setErr(null); setFailAt(null); } }).catch((e) => { if (!dead) { setErr(String(e.message ?? e)); setFailAt(Date.now()); } });
       fetchLiquidationsMany(FUT_MAJORS.map((c) => c + "USDT")).then((r) => { if (!dead) { setLiqs(r.liqs); setLiqErrors(r.errors); } }).catch((e) => { if (!dead) setLiqErrors([String((e as Error)?.message ?? e).slice(0, 60)]); });
     };
     load();
@@ -113,7 +114,7 @@ export function FuturesView() {
         </div>
       )}
 
-      <Fresh at={seen || null} every="60 s" />
+      <Fresh at={seen || null} every="60 s" failedAt={failAt} />
       <div className="small dim">
         Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
         Basis is the venue mark price against OKX spot. Open interest is shown in the unit the venue reports and is not converted.
