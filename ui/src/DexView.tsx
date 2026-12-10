@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { cachedJson } from "./profile";
 import { dexNetworksUrl, dexUrl, parseDexPools, parseNetworks, poolFlags, type DexPool } from "./dex";
-import { pct, usdShort } from "./format";
+import { dirClass, pct, usdShort } from "./format";
 import { networkLabel } from "./registry";
 import { ago } from "./news";
 
@@ -39,7 +39,7 @@ export function DexView() {
         {pools && pools.length > 0 && <table><thead><tr><th>Pool</th><th>Network</th><th>DEX</th><th>Liquidity</th><th>24h volume</th><th>24h</th><th>Age</th><th>Flags</th></tr></thead><tbody>
           {pools.map((p) => { const fl = poolFlags(p); return (
             <tr key={p.network + p.address}><td>{p.name}</td><td>{networkLabel(p.network)}</td><td className="dim">{p.dex}</td><td>{usdShort(p.liquidityUsd)}</td><td>{usdShort(p.volume24hUsd)}</td>
-              <td className={(p.change24hPct ?? 0) >= 0 ? "up" : "down"}>{pct(p.change24hPct)}</td><td className="dim">{p.createdAt ? ago(p.createdAt) : "n/a"}</td><td className={fl.length ? "down small" : "dim small"}>{fl.length ? fl.join("; ") : "none"}</td></tr>); })}
+              <td className={dirClass(p.change24hPct)}>{pct(p.change24hPct)}</td><td className="dim">{p.createdAt ? ago(p.createdAt) : "n/a"}</td><td className={fl.length ? "down small" : "dim small"}>{fl.length ? fl.join("; ") : "none"}</td></tr>); })}
         </tbody></table>}
       </div>
     </div>
