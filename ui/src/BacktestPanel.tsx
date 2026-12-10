@@ -9,7 +9,7 @@ import { runBacktest, splitAndFit, walkForward, BacktestResult, FoldResult, Spli
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
 import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, fmtBps, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
-import { walkBook, walkProvenance, wholeBookSize } from "./bookWalk";
+import { runModelNote, sizeFieldText, walkBook, walkProvenance, wholeBookSize } from "./bookWalk";
 import type { Depth } from "./types";
 import { BookCompare } from "./BookCompare";
 import { ReadFailed } from "./Fresh";
@@ -53,7 +53,10 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   const [walkUsed, setWalkUsed] = useState<{ bps: number; line: string } | null>(null);
   // What the result on screen was actually computed with. The inputs can change after a run, and a percentage
   // sitting under different inputs reads as theirs unless it says otherwise.
-  const [ranAt, setRanAt] = useState<{ size: number | null; bps: number; feeBps: number } | null>(null);
+  const [ranAt, setRanAt] = useState<{ size: number | null; bps: number; feeBps: number; walk: boolean } | null>(null);
+  // The size the last run used. The field holds this until the visitor edits it or presses again, so the number
+  // on screen and the field under it can never be describing different orders.
+  const [frozen, setFrozen] = useState<number | null>(null);
   const depthAt = useRef<number | null>(null);
   useEffect(() => { if (depth) depthAt.current = Date.now(); }, [depth]);
   const [slip, setSlip] = useState<SlippageModel | null>(null);
@@ -85,8 +88,8 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   const lastHeld = useRef<number | null>(null);
   if (held !== null) lastHeld.current = held;
   const tracking = wholeBookMode ? held ?? lastHeld.current : null;
-  const sizeN = tracking ?? Number(size);
-  const sizeShown = tracking !== null ? String(tracking) : size;
+  const sizeN = frozen ?? tracking ?? Number(size);
+  const sizeShown = sizeFieldText(frozen, tracking, size);
   const wantWalk = slipOverride === null && sizeMode === "book" && Number.isFinite(sizeN) && sizeN > 0;
   // What the field says it will use, before the run: a refusal has to be visible before the press, not after it.
   const preview = wantWalk ? walkBook(depth, "buy", sizeN) : null;
@@ -110,6 +113,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       return;
     }
     setRefusal(null);
+    setFrozen(pressSize);
     busyRef.current = true;
     const started = Date.now();
     console.debug(`[backtest] run start ${symbol} ${interval} fee=${feeBps} slip=${slipOverride ?? "auto"} split=${splitPct}%`);
@@ -134,7 +138,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           : null;
         setWalkUsed(used);
         const costs = { feeBps, slippageBps: used ? used.bps : slipOverride ?? model.bps };
-        setRanAt({ size: used ? pressSize : null, bps: costs.slippageBps, feeBps });
+        setRanAt({ size: used ? pressSize : null, bps: costs.slippageBps, feeBps, walk: used !== null });
         const r = splitAndFit(candles, { ...costs, splitPct });
         setSplit(r);
         // The number this panel used to print: one pass over the whole window at two votes, nothing held back.
@@ -194,19 +198,27 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
             onChange={(e) => setSlipOverride(Number(e.target.value))} />
         </label>
         <label>slippage from
-          <select value={sizeMode} onChange={(e) => { setSizeMode(e.target.value as "book" | "spread"); setRefusal(null); }}>
+          <select value={sizeMode} onChange={(e) => {
+            const m = e.target.value as "book" | "spread";
+            setSizeMode(m);
+            if (m === "spread") { setWholeBookMode(false); setFrozen(null); }
+            setRefusal(null);
+          }}>
             <option value="book">auto: walk the book</option>
             <option value="spread">auto: half the spread</option>
           </select>
         </label>
         <label>order size ({baseOf(symbol)})
           <input type="number" value={sizeShown} min={0} step="any" placeholder="none"
-            onChange={(e) => { setWholeBookMode(false); setSize(e.target.value); setRefusal(null); }} />
+            disabled={sizeMode === "spread"}
+            onChange={(e) => { setWholeBookMode(false); setFrozen(null); setSize(e.target.value); setRefusal(null); }} />
         </label>
-        {(wholeBook !== null || wholeBookMode) && (
+        {sizeMode === "book" && (wholeBook !== null || wholeBookMode) && (
           <button type="button" className={wholeBookMode ? "bt-whole on" : "bt-whole"}
-            onClick={() => { setWholeBookMode(!wholeBookMode); setRefusal(null); }}>
-            {wholeBookMode ? `following the whole book (${wholeBook ?? lastHeld.current} ${baseOf(symbol)}) - click to stop` : `use the whole book (${wholeBook} ${baseOf(symbol)})`}
+            onClick={() => { setWholeBookMode(!wholeBookMode); setFrozen(null); setRefusal(null); }}>
+            {wholeBookMode
+              ? `stop following the book (it holds ${wholeBook ?? lastHeld.current} ${baseOf(symbol)} right now)`
+              : `use the whole book (it holds ${wholeBook} ${baseOf(symbol)} right now)`}
           </button>
         )}
         <label>fit on (%)
@@ -221,11 +233,11 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
             (usingOwnFee ? ` This run uses ${feeBps} bps instead, because you changed it.` : "")
           : "Custom fee: enter what your venue charges you, in basis points."}
         {" "}Coinbase has no preset here: its Advanced fee table is behind a sign-in, so there is no public number to quote.
-        {slip && <> {slip.basis}</>}
         {slipOverride !== null && <> Slippage is overridden to {slipOverride} bps by you.</>}
-        {sizeMode === "book" && !wantWalk && <> No order size entered, so this uses half the tightest live spread: the same figure this panel printed before the size field existed.</>}
-        {walkUsed && <> {walkUsed.line}</>}
-        {!depth && sizeMode === "book" && wantWalk && <> The browser is not holding a book for {symbol}, so this run used the spread model instead of a walk.</>}
+        {sizeMode === "spread" && <> The half-spread model has no order size, so the size field is off while it is selected.</>}
+        {ranAt
+          ? <> {runModelNote({ walkLine: ranAt.walk ? walkUsed?.line ?? null : null, spreadBasis: slip?.basis ?? null, size: ranAt.size, noBook: !ranAt.walk && sizeMode === "book" && ranAt.size !== null })}</>
+          : <span className="dim"> Nothing has been run yet: with no order size this uses half the tightest live spread, and with a size it walks the book.</span>}
       </p>
       {(refusal ?? (preview && !preview.ok ? preview.reason : null)) && (
         <div className="warn small">
@@ -234,7 +246,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       )}
       {preview && preview.ok && !refusal && (
         <p className="dim small">
-          {fmtBps(preview.walk.bps)} bps for {sizeN} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
+          {wholeBookMode ? "The book now: " : "Preview: "}{fmtBps(preview.walk.bps)} bps for {sizeN} {baseOf(symbol)}: {walkProvenance(preview.walk, venueName, depthAt.current)}
         </p>
       )}
       <p className="dim small">
