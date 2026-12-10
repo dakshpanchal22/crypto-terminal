@@ -12,15 +12,22 @@ const pct = (x: number | null, d = 4) => (x === null ? "-" : (x * 100).toFixed(d
 export function DerivativesPanel({ symbol }: { symbol: string }) {
   const [rows, setRows] = useState<VenueRow[]>([]);
   const [when, setWhen] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const load = () => {
-      fetchDerivatives(symbol).then((r) => {
-        if (cancelled) return;
-        setRows(r);
-        setWhen(Date.now());
-      });
+      fetchDerivatives(symbol)
+        .then((r) => {
+          if (cancelled) return;
+          setRows(r);
+          setWhen(Date.now());
+          setFailAt(null);
+        })
+        .catch(() => {
+          // The rows below are the last good read; say so instead of leaving the timestamp looking current.
+          if (!cancelled) setFailAt(Date.now());
+        });
     };
     load();
     const t = setInterval(load, 60000); // refresh once a minute
@@ -62,7 +69,7 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
       </table>
       {best && <p className="small dim">Funding {pct(best.fundingRate)} on {best.venue}: {fundingTone(best.fundingRate!)}.</p>}
       {spread !== null && <p className="small dim">Cross-venue funding spread: {pct(spread)} (wide spreads can mean arbitrage or stress).</p>}
-      <Fresh at={when} every="every minute" />
+      <Fresh at={when} every="every minute" failedAt={failAt} />
     </div>
   );
 }
