@@ -1,3 +1,4 @@
+import { localZoneLabel } from "./format";
 import { useState } from "react";
 import { ChartCanvas } from "./chart/ChartCanvas";
 import { useCandleHistory } from "./useCandleHistory";
@@ -30,6 +31,7 @@ function Cell(p: CellProps) {
         <label className="small"><input type="checkbox" checked={!!own} onChange={(e) => setOwnSaved(e.target.checked ? { ...p.ind } : null)} /> own set for this pane</label>
         {own && <span className="paramrow">{(Object.keys(IND_LABELS) as (keyof Indicators)[]).map((k) => <label key={k} className="chip"><input type="checkbox" checked={own[k]} onChange={(e) => setOwnSaved({ ...own, [k]: e.target.checked })} />{indLabel(k, IND_LABELS[k], prm)}</label>)}</span>}
       </details>
+      <div className="dim small" title="Every pane's time axis is in this zone.">times in {localZoneLabel()}</div>
       {error && <div className="warn">Could not load {p.symbol}: {error}</div>}
       {refreshFailedSince !== null && (
         <div className="warn small">
