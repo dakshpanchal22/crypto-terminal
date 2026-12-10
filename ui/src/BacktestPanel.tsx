@@ -7,7 +7,7 @@
 import { fmtDateTime, fmtDay } from "./format";
 import { useEffect, useRef, useState } from "react";
 import { runBacktest, splitAndFit, walkForward, costSensitivity, BacktestResult, FoldResult, SplitResult } from "./backtest";
-import { pinSample, sampleLine, loadRun, saveRun, sameInputs, type CostRow, type RunInputs, type SampleIdentity } from "./sample";
+import { pinSample, sampleLine, loadRun, saveRun, sameInputs, inputDrift, type CostRow, type RunInputs, type SampleIdentity } from "./sample";
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
 import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, fmtBps, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
@@ -71,6 +71,9 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   // The sample the result belongs to, and whether that result is a stored one rather than a fresh run.
   const [sample, setSample] = useState<SampleIdentity | null>(null);
   const [storedAt, setStoredAt] = useState<number | null>(null);
+  // The choices that run was taken with, and the slippage it actually used, so the banner can name both.
+  const [storedInputs, setStoredInputs] = useState<RunInputs | null>(null);
+  const [storedSlip, setStoredSlip] = useState<number | null>(null);
   const [costRows, setCostRows] = useState<CostRow[]>([]);
   const [keptNote, setKeptNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -136,6 +139,8 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
     setCostRows([]);
     setSample(null);
     setStoredAt(null);
+    setStoredInputs(null);
+    setStoredSlip(null);
     setKeptNote(null);
     const base = baseOf(symbol);
     Promise.all([
@@ -156,9 +161,12 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
         setWalkUsed(used);
         const costs = { feeBps, slippageBps: used ? used.bps : slipOverride ?? model.bps };
         setRanAt({ size: used ? pressSize : null, bps: costs.slippageBps, feeBps, walk: used !== null });
-        const inputs: RunInputs = { feeBps, slippageBps: costs.slippageBps, splitPct, size: used ? pressSize : null };
-        // A run already taken on this exact sample with these exact inputs is shown rather than re-run. Recomputing
-        // would print the same numbers with a fresher timestamp and imply the test had just been taken again.
+        // Only what the visitor chose is an input. The slippage the panel measured is pinned beside the result
+        // instead: with auto-slippage it moves between two presses with nothing touched, so matching on it would
+        // mean a stored run almost never restores, and a banner that never fires is worse than none.
+        const inputs: RunInputs = { feeBps, splitPct, size: used ? pressSize : null };
+        // A run already taken on this sample with these choices is shown rather than re-run. Recomputing would
+        // print the same numbers with a fresher timestamp and imply the test had just been taken again.
         const stored = loadRun(pinned);
         if (stored && sameInputs(stored.inputs, inputs)) {
           setSplit(stored.split);
@@ -166,6 +174,9 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           setFoldResults(stored.folds);
           setCostRows(stored.costRows);
           setStoredAt(stored.takenAtMs);
+          setStoredInputs(stored.inputs);
+          setStoredSlip(stored.resolvedSlippageBps);
+          setRanAt({ size: stored.inputs.size, bps: stored.resolvedSlippageBps, feeBps: stored.inputs.feeBps, walk: stored.inputs.size !== null });
           setStatus(null);
           console.debug(`[backtest] restored the run stored at ${new Date(stored.takenAtMs).toISOString()} for series ${pinned.seriesHash}`);
           return;
@@ -184,7 +195,9 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
           : [];
         setCostRows(rows);
         setStoredAt(null);
-        const kept = saveRun({ v: 1, sample: pinned, takenAtMs: Date.now(), inputs, split: r, legacy: legacyRun, folds, costRows: rows });
+        setStoredInputs(null);
+        setStoredSlip(null);
+        const kept = saveRun({ v: 2, sample: pinned, takenAtMs: Date.now(), inputs, resolvedSlippageBps: costs.slippageBps, split: r, legacy: legacyRun, folds, costRows: rows });
         setKeptNote(kept ? null : "This run could not be kept in this browser (storage is full or blocked), so it will not be here next time.");
         setStatus(r.ok ? null : r.reason);
         console.debug(`[backtest] run settled in ${Date.now() - started}ms`);
@@ -306,12 +319,21 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
             : " · every candle in it had closed before the run"}.
         </p>
       )}
-      {storedAt !== null && (
+      {storedAt !== null && storedInputs && storedSlip !== null && (
         <div className="bt-verdict stored">
           <b>Showing the run stored at {fmtDateTime(storedAt)}, not a new one.</b>
           <div className="small">
-            This sample and these inputs were run then, and the result was kept in this browser. The numbers below are
-            the ones taken at that time. Press Run to run it again now.
+            The same sample, run then and kept in this browser, so the numbers below are the ones taken at that time.
+            It was computed with fee {fmt(storedInputs.feeBps, 2)} bps, slippage {fmtBps(storedSlip)} bps
+            (measured then and pinned with the result), fit {storedInputs.splitPct}%
+            {storedInputs.size !== null ? `, size ${storedInputs.size} ${baseOf(symbol)}` : ", no order size"}.
+            {slipOverride !== null && Math.abs(slipOverride - storedSlip) > 1e-9
+              ? ` You have since typed ${fmtBps(slipOverride)} bps slippage; these figures use the ${fmtBps(storedSlip)} bps this run was taken with.`
+              : ""}
+            {inputDrift(storedInputs, { feeBps, splitPct, size: storedInputs.size }).length > 0
+              ? ` The controls now read ${inputDrift(storedInputs, { feeBps, splitPct, size: storedInputs.size }).join(", ")}; these figures belong to the stored run.`
+              : ""}
+            {" "}Press Run to run it again now.
           </div>
         </div>
       )}
@@ -489,4 +511,4 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
       )}
     </div>
   );
-}
+                                   }
