@@ -829,7 +829,7 @@ export function ChartCanvas(p: Props) {
         <details className="params"><summary title="Keyboard shortcuts and mouse controls">Keys</summary><span className="paramrow small" style={{ maxWidth: 560, lineHeight: 1.5 }}>
           Click the chart first so it has focus. Tools: T trend, H h-line, V v-line, Y ray, A arrow, C channel, P pitchfork, F fib, E fib ext, B box, O ellipse, R range, X text, M measure, W anchored VWAP, G long, S short, I volume profile range (alert line: use its toolbar button). Edit: Ctrl+Z undo, Ctrl+Shift+Z redo, Ctrl+D duplicate, Del delete, Esc cancel. View: + and - zoom, arrows pan, Home and End jump, L toggles log scale. Mouse: drag pans, wheel zooms, Shift+wheel scrolls, drag the price axis to scale. Touch: drag pans, pinch zooms. Drag a drawing to move it, drag its handles to reshape it.
         </span></details>
-        <span className="dim small" title="The time axis and every clock time in this chart are in this zone.">times in {localZoneLabel()}</span>
+        <span className="dim small" title="The time axis and every clock time in this chart are in this zone.">· times in {localZoneLabel()}</span>
         <span className="dim small">{model.series.length.toLocaleString()} {chartType === "renko" ? "bricks" : chartType === "linebreak" ? "lines" : chartType === "pnf" ? "columns" : chartType === "kagi" ? "lines" : chartType === "footprint" ? "footprint bars" : "candles"} loaded{reachedStart ? " (full history)" : loadingOlder ? " (loading older...)" : " (scroll left for more)"}</span>
       </div>
       {ind.events && (
@@ -871,4 +871,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                                                                                                                                                               }
+}
