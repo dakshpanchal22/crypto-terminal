@@ -57,6 +57,9 @@ export function OrderFlowView() {
   // we could not read it, and every size on the page then says "contracts".
   const [ctVal, setCtVal] = useState<number | null>(null);
   const [tapeEpoch, setTapeEpoch] = useState(0);
+  // Which step of the start chain we are on. Without this, a start that hangs half way looks exactly
+  // like one that never began, and the reader cannot tell which await never came back.
+  const [stage, setStage] = useState("not started");
   const unit = sizeUnit(ctVal);
   const byVenue = useMemo(() => {
     let okx = 0, bitget = 0;
@@ -100,8 +103,12 @@ export function OrderFlowView() {
   useEffect(() => {
     let dead = false;
     const buffer: Trade[] = [];
+    let stallRef = 0;
     const key = { venue: "OKX", pair: coin, market: "perp" as const };
     const push = (batch: Trade[]) => {
+      // The stall note clears on the first print, not on a socket opening: a socket that connects and
+      // then delivers nothing is still a page with no data, and it must not go quiet about that.
+      if (batch.length) { setStartNote(null); setStage("live"); window.clearTimeout(stallRef); }
       const merged = mergePrints(buffer.slice(), batch);
       buffer.length = 0;
       for (const t of merged) buffer.push(t);
@@ -114,15 +121,17 @@ export function OrderFlowView() {
     let flushTimer: number | null = null;
     let flushedMs = 0;
     // A start that hangs looks identical to a start that failed, so both get a note.
-    const stall = window.setTimeout(() => {
+    stallRef = window.setTimeout(() => {
       if (!dead) setStartNote((prev) => prev ?? "The OKX perp tape has not connected after 15 seconds, so nothing on this page is live yet.");
     }, 15_000);
     void (async () => {
      try {
       // The saved tape comes first, so a reload continues the measured window instead of restarting it.
+      setStage("checking storage");
       const available = await tapeStoreAvailable();
       if (dead) return;
       if (!available) setStoreNote("This browser will not keep a tape (storage blocked or cleared), so the measured window restarts on reload.");
+      setStage("reading the saved tape");
       const saved = available ? await hydrateTape(key) : [];
       if (dead) return;
       if (saved.length) {
@@ -130,14 +139,17 @@ export function OrderFlowView() {
         setStored({ prints: saved.length, oldest: saved[0].time });
         flushedMs = saved[saved.length - 1].time;
       }
+      setStage("reading the contract size");
       const cv = await fetchCtVal(coin);
       if (dead) return;
       setCtVal(cv);
+      setStage("seeding from the REST tape");
       const seed = await fetchPerpTrades(coin).catch(() => ({ trades: [], windowMs: 0, errors: [] as string[] }));
       if (dead) return;
       if (seed.trades.length) push(seed.trades);
       if (seed.errors.length) setSeedNote(`Seed prints unavailable: ${seed.errors.join(", ")}. The buffer fills from the stream.`);
-      handle = openTradeStream("OKX", coin, cv, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) { setStartNote(null); window.clearTimeout(stall); } } });
+      setStage("opening the streams");
+      handle = openTradeStream("OKX", coin, cv, push, (st) => { if (!dead) { setTapeStatus(st); if (st.connected) setStage("stream open, waiting for prints"); else if (st.reconnects > 0) setStage("stream dropped, reconnecting (" + st.reconnects + ")"); } });
       handle2 = openTradeStream("BITGET", coin, cv, push, (st) => { if (!dead) setBitgetStatus(st); });
       if (available) {
         flushTimer = window.setInterval(() => {
@@ -151,7 +163,7 @@ export function OrderFlowView() {
        if (!dead) setStartNote(`The perp tape could not start: ${String((e as Error)?.message ?? e).slice(0, 80)}. Nothing on this page is live until it does.`);
      }
     })();
-    return () => { dead = true; window.clearTimeout(stall); if (flushTimer) window.clearInterval(flushTimer); handle?.close(); handle2?.close(); };
+    return () => { dead = true; window.clearTimeout(stallRef); if (flushTimer) window.clearInterval(flushTimer); handle?.close(); handle2?.close(); };
   }, [coin, tapeEpoch]);
 
   // The contract size is retried while it is unknown, and a successful retry restarts
@@ -265,7 +277,7 @@ export function OrderFlowView() {
         <p className="dim small">
           Every panel here is built from prints this tab actually holds: <b>{num0(trades.length)}</b> prints
           {windowMs ? ` covering the last ${span(windowMs)}` : ""}
-          {fp.bars ? `, which reaches ${fp.bars} of the ${candles.length} loaded ${interval} bars` : ""}. Candles come from {venue || "the perp venue"} and trades from the OKX public trade stream (Bitget as the seed fallback). Bars the tape does not reach are left blank, never modelled.
+          {fp.bars ? `, which reaches ${fp.bars} of the ${candles.length} loaded ${interval} bars` : ""}. Candles come from {venue || "the perp venue"} and trades from the OKX and Bitget public trade streams. Bars the tape does not reach are left blank, never modelled.
           {stored ? ` ${num0(stored.prints)} of those prints were rehydrated from the tape this browser saved, reaching back to ${hm(stored.oldest)}.` : ""}
           {" "}By venue: <b>{num0(byVenue.okx)}</b> OKX, <b>{num0(byVenue.bitget)}</b> Bitget{byVenue.bitget === 0 ? " (Bitget has not delivered a print in this window, so every cell below is OKX alone)" : ""}.
         </p>
@@ -276,6 +288,7 @@ export function OrderFlowView() {
           <span className={"status " + (tapeStatus.connected ? "up" : "down")}>{tapeStatus.connected ? `live ${tapeStatus.venue} tape` : tapeStatus.note ?? "tape offline"}</span>
           <span className={"status " + (bitgetStatus.connected ? "up" : "down")}>{bitgetStatus.connected ? "live Bitget tape" : bitgetStatus.note ?? "Bitget offline"}</span>
           {tapeStatus.reconnects > 0 && <span className="dim small">{tapeStatus.reconnects} reconnect{tapeStatus.reconnects === 1 ? "" : "s"}{tapeStatus.gapFilled ? `, ${tapeStatus.gapFilled} prints backfilled` : ""}</span>}
+          {trades.length === 0 && <span className="dim small">start step: {stage}</span>}
         </div>
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
         {candleErr && <div className="warn">The candle refresh stopped answering ({candleErr}), so the ladder below is the last good read rather than the current one.</div>}
@@ -508,4 +521,4 @@ export function OrderFlowView() {
       </div>
     </div>
   );
-}
+    }
