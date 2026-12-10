@@ -481,4 +481,31 @@ html[data-theme="light"] .bt-verdict.cost { background: #fff8e8; }
 }
 @media (min-width: 1400px) {
   .mainnav a { padding: 5px 6px; }
-                }
+}
+
+/* Phone-width overflow cue. A table wider than its panel looks finished when it is not, and an 11px
+   scrollbar is invisible until the reader already knows to drag. The badge is added by useOverflowCue
+   only to boxes that really have more to the right, it sticks to the visible left edge while the table
+   scrolls under it, and it hides at the end. Type sizes are untouched: the panel scrolls, as it should. */
+.more-cue { display: none; }
+@media (max-width: 760px) {
+  .panel.has-overflow-right, .of-wrap.has-overflow-right { position: relative; }
+  .panel.has-overflow-right > .more-cue, .of-wrap.has-overflow-right > .more-cue {
+    display: block;
+    position: sticky;
+    left: 0;
+    bottom: 0;
+    z-index: 3;
+    width: max-content;
+    max-width: 100%;
+    margin: 6px 0 0;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .3px;
+    color: #0b0f14;
+    background: var(--amber);
+    border-radius: 10px;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, .6);
+  }
+}
