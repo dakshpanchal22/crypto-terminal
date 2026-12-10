@@ -173,7 +173,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
             onChange={(e) => { setFeeTouched(true); setFeeBps(Number(e.target.value)); }} />
         </label>
         <label>slippage (bps)
-          <input type="number" value={usedSlip ?? 5} min={0} step={0.1}
+          <input type="number" value={usedSlip ?? ""} placeholder="auto" min={0} step={0.1}
             onChange={(e) => setSlipOverride(Number(e.target.value))} />
         </label>
         <label>slippage from
