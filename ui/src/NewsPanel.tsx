@@ -12,6 +12,7 @@ import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
 import { HISTORY_API } from "./hosted";
 import { NewsBrief } from "./NewsBrief";
 import { failureTone, useProviderRetry } from "./retry";
+import { useOnScreen } from "./polling";
 
 const SNAP_KEY = "ks-news-snapshot-v1";
 const PREFETCH_KEY = "ks-brief-prefetch-at";
@@ -40,10 +41,12 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   const [mkt, setMkt] = useState<Record<string, { last: number; changePct: number }>>({});
   const [mktAt, setMktAt] = useState<number | null>(null);
   const [mktFail, setMktFail] = useState<number | null>(null);
+  const onScreen = useOnScreen();
   const feedRetry = useProviderRetry(!!failAt && !busy && items.length === 0, () => { setBusy(true); setTick((t) => t + 1); });
 
   useEffect(() => {
     let dead = false;
+    if (!onScreen) return;
     const load = () =>
       fetchNewsFeed(HISTORY_API)
         .then((p) => {
@@ -82,12 +85,13 @@ export function NewsPanel({ symbol }: { symbol: string }) {
     load();
     const t = setInterval(load, 60000);
     return () => { dead = true; clearInterval(t); };
-  }, [tick]);
+  }, [tick, onScreen]);
 
   // The reference coins for the header. Kept apart from the story list on purpose: this is what the market did
   // over 24 hours, with no story attached to it, so the reader gets context without a causal read.
   useEffect(() => {
     let dead = false;
+    if (!onScreen) return;
     const go = () =>
       fetch("https://data-api.binance.vision/api/v3/ticker/24hr?symbols=" + encodeURIComponent(JSON.stringify(["BTCUSDT", "ETHUSDT"])))
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
@@ -96,7 +100,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
     go();
     const t = setInterval(go, 60000);
     return () => { dead = true; clearInterval(t); };
-  }, []);
+  }, [onScreen]);
 
   // Stories, not headlines: one row per event, ranked by the impact score whose basis is printed on the row.
   const clusters = useMemo(() => clusterStories(items, now), [items, now]);
