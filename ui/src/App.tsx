@@ -5,7 +5,7 @@ import { RiskPanel } from "./RiskPanel";
 import { NewsPanel } from "./NewsPanel";
 import { ForwardRead } from "./ForwardRead";
 import { ScreenerPanel } from "./ScreenerPanel";
-import { AlertContext } from "./alerts";
+import { AlertContext, oiForSymbol } from "./alerts";
 import { AlertsPanel } from "./AlertsPanel";
 import { PaperPanel } from "./PaperPanel";
 import { fetchDerivatives } from "./derivatives";
@@ -77,10 +77,13 @@ export default function App() {
   const [tab, setTab] = useState<"chart" | "backtest" | "cloud" | "ai">(/ws=[A-Za-z0-9_-]{16,64}/.test(location.hash) ? "cloud" : "chart");
   const [funding, setFunding] = useState<number | null>(null);
   const prevFunding = useRef<number | null>(null);
-  const [oi, setOi] = useState<{ venue: string; usd: number } | null>(null);
+  const [oi, setOi] = useState<{ symbol: string; venue: string; usd: number } | null>(null);
   useEffect(() => {
     let c = false;
-    const loadOi = () => fetchOiUsd(symbol.replace(/(USDT|USDC|USD)$/i, "")).then((r) => { if (!c) setOi(r); }).catch(() => {});
+    // A read for the previous symbol must not survive the switch: open interest is per coin, and a stale number here
+    // feeds both the signal and any open-interest alert rule.
+    setOi(null);
+    const loadOi = () => fetchOiUsd(symbol.replace(/(USDT|USDC|USD)$/i, "")).then((r) => { if (!c && r) setOi({ symbol, venue: r.venue, usd: r.usd }); }).catch(() => {});
     loadOi();
     const to = setInterval(loadOi, 60000);
     return () => { c = true; clearInterval(to); };
@@ -139,8 +142,8 @@ export default function App() {
       change24hPct: chg,
       fundingRate: funding,
       fundingPrev: prevFunding.current,
-      openInterestUsd: oi?.usd ?? null,
-      oiVenue: oi?.venue ?? null,
+      openInterestUsd: oiForSymbol(oi, symbol)?.usd ?? null,
+      oiVenue: oiForSymbol(oi, symbol)?.venue ?? null,
       verdict: signal?.verdict ?? null,
     };
   }, [live.tickers, live.lastPrice, signal, symbol, funding, oi]);
