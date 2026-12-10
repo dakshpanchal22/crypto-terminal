@@ -102,93 +102,23 @@ button.active { background: #f5a623; color: #000; }
 .stack-table td:first-child { white-space: normal; overflow-wrap: break-word; }
 .oi-ccy { display: block; }
 @container (max-width: 380px) {
+  /* A fixed-layout table hands every cell a width from its own column algorithm, and those widths survive the row
+     becoming a grid, which is how the venue name ended up in a 33px box while the ann. figure got 110px. So at this
+     width the table stops being a table: the rows are flex lines, the cells size to their own content, and the only
+     rule that matters is that a number never wraps. Cells flow onto a second line when they run out of room. */
+  .stack-table, .stack-table tbody { display: block; }
   .stack-table thead { display: none; }
-  .stack-table tbody { display: block; }
-  .stack-table tr { display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "venue rate rate" "ann next oi"; column-gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
-  .stack-table td { display: block; padding: 0; border: 0; text-align: left; }
-  .stack-table td[colspan] { grid-area: 1 / 1 / 2 / -1; white-space: normal; }
-  /* .fit-table gives the first cell width: 30%. Inside a grid that resolves against the track (30% of 110px = 33px)
-     and squeezes the venue name to three letters a line, so the grid layout has to clear it. */
-  /* .fit-table is table-layout: fixed, and a fixed table hands each cell a width from its own column algorithm
-     (col1 30%, then 20% each) even after the row becomes a grid. That is what put the venue in a 33px box and the
-     ann. figure in a 110px one. The grid owns the widths here, so the table stops dictating them. */
-  .stack-table { table-layout: auto; }
-  .stack-table td { width: auto; }
-  .stack-table td:nth-child(1) { grid-area: venue; }
-  .stack-table td:nth-child(2) { grid-area: rate; text-align: right; }
-  .stack-table td:nth-child(3) { grid-area: ann; }
-  .stack-table td:nth-child(4) { grid-area: next; }
-  .stack-table td:nth-child(5) { grid-area: oi; text-align: right; }
-  .stack-table td:nth-child(3), .stack-table td:nth-child(4), .stack-table td:nth-child(5) { font-size: 11px; }
-  /* The colour carries direction on the change columns, so dim only the cells that have no direction to show. */
-  .stack-table td:nth-child(n+3):not(.up):not(.down) { color: var(--dim); }
-  .stack-table td[data-label]::before { content: attr(data-label) " "; }
+  .stack-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+  .stack-table td { display: block; width: auto; padding: 0; border: 0; white-space: nowrap; }
+  .stack-table td:first-child { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
+  .stack-table td:nth-child(2) { flex: 0 0 auto; text-align: right; }
+  .stack-table td:nth-child(3), .stack-table td:nth-child(4) { flex: 0 0 auto; font-size: 11px; }
   /* Open interest carries a second number (the coin amount). Letting it sit on its own line inside its cell keeps
      that number on screen without widening the column enough to squeeze the venue name to nothing. */
-  .stack-table td:nth-child(5) { white-space: normal; }
-}
-.deriv p { margin: 4px 0; }
-
-/* Alerts panel */
-.alert-form { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
-.alert-form select, .alert-form input { background: #14171c; border: 1px solid #2a2e35; color: #ddd; padding: 3px 6px; border-radius: 3px; font-size: 12px; }
-.alert-form input { width: 90px; }
-.alert-form button { background: #1f6feb; color: #fff; border: 0; padding: 3px 10px; border-radius: 3px; cursor: pointer; }
-.alerts .link { background: none; border: 0; color: #58a6ff; cursor: pointer; font-size: 11px; padding: 0; }
-.alert-rules { list-style: none; margin: 6px 0; padding: 0; font-size: 12px; }
-.alert-rules li { display: flex; gap: 8px; align-items: center; padding: 2px 0; border-bottom: 1px solid #22262d; }
-.rule-blocked { color: var(--amber-2); }
-html[data-theme="light"] .rule-blocked { color: #8a5a00; }
-.alert-log { margin-top: 6px; font-size: 12px; }
-/* Basis table: a cross-venue row prices two different order books, so it is marked rather than merely described */
-.basis tr.cross td { background: rgba(255, 162, 31, 0.07); }
-.basis tr.cross td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
-.tag-cross { margin-left: 6px; padding: 0 4px; border: 1px solid var(--amber); color: var(--amber); font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
-/* A row with no perp price is not a cross-venue comparison, so it gets no tint and no bar */
-.basis tr.unpriced td { background: transparent; }
-.basis tr.unpriced td:first-child { box-shadow: none; }
-html[data-theme="light"] .basis tr.cross td { background: #fff6e4; }
-html[data-theme="light"] .tag-cross { border-color: #8a5a00; color: #8a5a00; }
-.alert-row { padding: 2px 0; border-bottom: 1px solid #1b1f26; }
-
-/* Paper panel */
-.paper input { width: 70px; background: #14171c; border: 1px solid #2a2e35; color: #ddd; padding: 3px 6px; border-radius: 3px; }
-
-/* Polish */
-.tabs { display: flex; gap: 4px; }
-footer { padding: 4px 14px; border-top: 1px solid #27323d; }
-.grid { height: calc(100vh - 70px); }
-
-/* Brand */
-.logo { display: inline-flex; align-items: center; gap: 8px; }
-.tagline { color: #7a8794; font-size: 11px; border-left: 1px solid #27323d; padding-left: 10px; }
-
-/* Liquidations */
-.liq-bar { display: flex; height: 8px; margin: 8px 0; background: #14171c; }
-.liq-bar .down { background: #ef5350; } .liq-bar .up { background: #26a69a; }
-.risk-form { flex-wrap: wrap; margin: 6px 0; }
-.risk-form label { font-size: 12px; color: var(--dim); }
-.risk-form input { width: 76px; background: #14171c; border: 1px solid #2a2e35; color: #ddd; padding: 3px 6px; border-radius: 3px; }
-/* No inner scroller: it cut a card in half at its edge and the clipped row read as ghosted text. The panel
-   sits in a column that already scrolls. */
-.news-list { list-style: none; margin: 6px 0; padding: 0; }
-.news-list li { margin-bottom: 6px; }
-.news-list a { color: #9cc4ff; text-decoration: none; }
-.news-list a:hover { text-decoration: underline; }
-.screener-presets { flex-wrap: wrap; margin: 6px 0; }
-.heatmap { display: flex; flex-wrap: wrap; gap: 3px; margin: 8px 0; }
-.heat-tile { min-width: 48px; min-height: 44px; padding: 4px 6px; border-radius: 3px; color: #fff; display: flex; flex-direction: column; justify-content: center; font-size: 11px; }
-.heat-tile b { font-size: 12px; }
-
-/* ===== Krypto Shesha theme: "Shesha Terminal" =====
-   Classic pro-terminal DNA (pure black, amber, dense monospace) with our own signature:
-   hexagon bullets, HUD corner brackets on panels, function-key tab labels, and a teal
-   secondary accent paired with amber. Green and red only for up and down. */
-:root {
-  color-scheme: dark;
-  --bg: #000; --panel: #060606; --panel-2: #0d0d0d; --line: #231d10; --line-2: #3a2f17;
-  --text: #e9e2d0; --dim: #8c8472; --amber: #ffa21f; --amber-2: #ffc766; --teal: #19e3c8;
-  --up: #3ddc84; --down: #ff4b4b;
+  .stack-table td:nth-child(5) { flex: 0 0 auto; white-space: normal; text-align: right; font-size: 11px; }
+  .stack-table td[data-label]::before { content: attr(data-label) " "; }
+  /* The colour carries direction on the change columns, so dim only the cells that have no direction to show. */
+  .stack-table td:nth-child(n+3):not(.up):not(.down) { color: var(--dim); }
 }
 html, body { background: var(--bg); }
 body { color: var(--text); font: 12px/1.4 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
