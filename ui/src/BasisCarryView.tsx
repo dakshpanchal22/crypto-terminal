@@ -33,9 +33,9 @@ async function fetchSpotLeg(id: string, base: string, at: number): Promise<SpotL
     const r = await fetch(def.url(base), { signal: ctrl.signal });
     if (!r.ok) throw new Error(`http ${r.status}`);
     const q = PARSERS[id](await r.json(), base, at);
-    return { venue: def.name, last: q.last, at };
+    return { venue: def.name, last: q.last, at, quoteCcy: q.quoteCcy };
   } catch {
-    return { venue: def.name, last: null, at };
+    return { venue: def.name, last: null, at, quoteCcy: def.quoteCcy };
   } finally {
     clearTimeout(t);
   }
@@ -101,7 +101,8 @@ export function BasisCarryView() {
           the spot leg, and the fact that funding flips. Research only: this panel cannot place an order and nothing in it is a recommendation.
         </p>
         <p className="dim small">
-          Ranking: highest carry first, ties to the larger basis, and any row that could not be computed sorts last rather than as zero.
+          Spot legs are matched in USDT, because a USD quote is a different asset: a USD leg is used only when no USDT quote exists,
+          and that row says so instead of mixing the two. Ranking: highest carry first, ties to the larger basis, and any row that could not be computed sorts last rather than as zero.
           Rows marked <span className="tag-cross">cross-venue</span> price a perp against another exchange's spot quote, which carries an
           extra assumption a same-venue row does not: two venues can diverge without either being wrong.
         </p>
@@ -129,7 +130,7 @@ export function BasisCarryView() {
                   <td>
                     {r.perp === null ? <span className="dim">-</span> : (
                       <>
-                        {r.spotVenue}
+                        {r.spotVenue} <span className="dim small">{r.spotCcy}</span>
                         {!r.sameVenue && r.spotVenue !== "-" && <span className="tag-cross small">cross-venue</span>}
                       </>
                     )}
