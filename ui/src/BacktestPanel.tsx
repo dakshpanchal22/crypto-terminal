@@ -186,6 +186,11 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
             </div>
           </div>
 
+          <p className="dim small bt-fill">
+            A signal read from a candle close is filled at that same close here, which is not a fill anyone could have got:
+            real execution lands after the close, and at a worse price more often than a better one.
+          </p>
+
           <div className={"bt-verdict " + split.verdict.kind}>
             <b>{split.verdict.headline}</b>
             <div className="small">{split.verdict.detail}</div>
