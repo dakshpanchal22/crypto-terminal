@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
 import { parseTickers } from "./chartTools";
 import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
-import { assetFilters, clusterStories, corroboration, diffSnapshot, marketMoves, parseSnapshot, publicationOrder, sourceQuality, takeSnapshot, type NewsSnapshot, type StoryCluster } from "./newsDesk";
+import { assetFilters, clusterStories, corroboration, diffSnapshot, marketMoves, missingMoves, parseSnapshot, publicationOrder, sourceQuality, takeSnapshot, type NewsSnapshot, type StoryCluster } from "./newsDesk";
 import { downloadStoryPdf, downloadStoryXlsx } from "./exporters";
 import { HISTORY_API } from "./hosted";
 import { NewsBrief } from "./NewsBrief";
@@ -105,6 +105,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
   // reader should feel, not a number to go looking for.
   const failed = !!failAt && !busy;
   const moves = useMemo(() => marketMoves(mkt), [mkt]);
+  const missing = useMemo(() => missingMoves(mkt), [mkt]);
   const singleCount = useMemo(() => clusters.filter((c) => corroboration(c).single).length, [clusters]);
 
   const shown = useMemo(() => clusters.filter((c) => {
@@ -154,11 +155,22 @@ export function NewsPanel({ symbol }: { symbol: string }) {
             <span className="dim">
               over 24 hours, separate from the stories below. Context only: nothing here ties a story to a move,
               and this does not say which caused which.
-            </span>
+            </span>{" "}
+            {missing.length > 0 && (
+              <span className="warn">
+                Binance did not answer for {missing.join(" and ")} this minute, so {missing.length > 1 ? "they are" : "it is"} left
+                out rather than shown flat.
+              </span>
+            )}
           </p>
         ) : (
           <p className="small warn">
-            Market line: {mktFail ? "could not read Binance 24h tickers, so there are no numbers to show." : "reading Binance 24h tickers..."}
+            Market line:{" "}
+            {mktFail
+              ? "could not read Binance 24h tickers, so there are no numbers to show."
+              : mktAt
+                ? "Binance answered but returned no usable quote for BTC or ETH, so there is nothing to show."
+                : "reading Binance 24h tickers..."}
           </p>
         )}
         {mktAt && <Fresh at={mktAt} every="every minute" failedAt={mktFail} />}
