@@ -99,6 +99,39 @@ export function searchAddressMap(map: WireAddressMap, query: string, limit = 8):
   return out.slice(0, limit);
 }
 
+/** One shard of the address map: the addresses that begin with one character. A pasted address begins with a
+ *  character we can read before we fetch anything, so the box only ever downloads the sixth-of-an-address-space
+ *  shard that could contain it. The shard carries no snapshot date of its own beyond the one it was generated with. */
+export type AddressShard = { version: 1; generatedAt: string; a: string[]; o: number[] };
+export type AddressShardFile = AddressShard & { key: string };
+
+/** What the loader reads first: which shards exist and how many addresses each holds, so a shard that is missing is
+ *  a 404 on a file that should exist rather than a silent "no match" for the addresses it covered. */
+export type AddressManifest = { version: 1; generatedAt: string; total: number; shards: Record<string, number> };
+
+/** The shard an address belongs to: its first character, lowercased. Base58 keys are case-sensitive, so lowercasing
+ *  only decides which file holds them; the lookup inside the shard is still exact. */
+export const addressShardKey = (address: string): string => addressKey(address).slice(0, 1).toLowerCase();
+
+/** Splits the whole map into its shards. One generator run writes every one of them, so the set cannot half exist. */
+export function shardAddressMap(map: WireAddressMap): AddressShardFile[] {
+  const by = new Map<string, AddressShardFile>();
+  for (let i = 0; i < map.a.length; i++) {
+    const k = map.a[i].slice(0, 1).toLowerCase();
+    const s = by.get(k) ?? { key: k, version: 1 as const, generatedAt: map.generatedAt, a: [], o: [] };
+    s.a.push(map.a[i]);
+    s.o.push(map.o[i]);
+    by.set(k, s);
+  }
+  return [...by.values()].sort((x, y) => x.key.localeCompare(y.key));
+}
+
+export function addressManifest(map: WireAddressMap, shards: AddressShardFile[]): AddressManifest {
+  const counts: Record<string, number> = {};
+  for (const s of shards) counts[s.key] = s.a.length;
+  return { version: 1, generatedAt: map.generatedAt, total: map.a.length, shards: counts };
+}
+
 export function unpack(w: WireRegistry): Registry {
   const assets: RegAsset[] = [];
   for (const a of w.assets ?? []) {
@@ -263,4 +296,36 @@ export function loadAddressMap(): Promise<WireAddressMap> {
       .catch((e) => { addrCache = null; throw e; });
   }
   return addrCache;
+}
+
+let manifestCache: Promise<AddressManifest> | null = null;
+const shardCache = new Map<string, Promise<AddressShardFile>>();
+
+/** The shard list, fetched before any shard, so the box knows whether a shard exists at all. */
+export function loadAddressManifest(): Promise<AddressManifest> {
+  if (!manifestCache) {
+    const url = `${import.meta.env.BASE_URL}data/registry-address/index.json`;
+    manifestCache = fetch(url)
+      .then((r) => { if (!r.ok) throw new Error(`address shard list not found (HTTP ${r.status})`); return r.json() as Promise<AddressManifest>; })
+      .catch((e) => { manifestCache = null; throw e; });
+  }
+  return manifestCache;
+}
+
+/** One shard. A failure here is reported as a failure, never as "no match": a search that could not run is not a
+ *  search that found nothing. */
+export function loadAddressShard(key: string): Promise<AddressShardFile> {
+  const have = shardCache.get(key);
+  if (have) return have;
+  const url = `${import.meta.env.BASE_URL}data/registry-address/${key}.json`;
+  const p = fetch(url)
+    .then((r) => { if (!r.ok) throw new Error(`the address shard for "${key}" did not load (HTTP ${r.status})`); return r.json() as Promise<AddressShardFile>; })
+    .catch((e) => { shardCache.delete(key); throw e; });
+  shardCache.set(key, p);
+  return p;
+}
+
+/** The same lookup as searchAddressMap, over one shard. */
+export function searchAddressShard(shard: AddressShard, query: string, limit = 8): number[] {
+  return searchAddressMap({ version: 1, generatedAt: shard.generatedAt, assets: 0, a: shard.a, o: shard.o }, query, limit);
 }
