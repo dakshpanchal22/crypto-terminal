@@ -43,6 +43,7 @@ export function OptionsView() {
   const [opts, setOpts] = useState<Opt[] | null>(null);
   const [futs, setFuts] = useState<Fut[] | null>(null);
   const [futsErr, setFutsErr] = useState<string | null>(null);
+  const [futsStamp, setFutsStamp] = useState<number | null>(null);
   const [retry, setRetry] = useState(0);
   const [dvolYear, setDvolYear] = useState<{ t: number; v: number }[]>([]);
   const [optStamp, setOptStamp] = useState<number | null>(null);
@@ -60,7 +61,7 @@ export function OptionsView() {
     setOpts(null); setFuts(null); setDvolYear([]); setFund([]); setErr(null); setTag(null); setOptStamp(null); setDvolStamp(null); setDvolErr(null); setFundErr(null); setFutsErr(null);
     cachedJson<unknown>(optionsUrl(ccy), 60_000).then(({ data, fetchedAt }) => { if (!dead) { setOpts(parseOptions(data)); setOptStamp(fetchedAt); setFailAt(null); } }).catch((e) => { if (!dead) { setErr(String(e.message ?? e)); setFailAt(Date.now()); } });
     cachedJson<unknown>(futuresUrl(ccy), 60_000)
-      .then(({ data }) => { if (!dead) { setFuts(parseFutures(data, Date.now())); setFutsErr(null); } })
+      .then(({ data, fetchedAt }) => { if (!dead) { setFuts(parseFutures(data, Date.now())); setFutsStamp(fetchedAt); setFutsErr(null); } })
       .catch((e) => { if (!dead) setFutsErr(String((e as Error)?.message ?? e).slice(0, 60)); });
     cachedJson<unknown>(dvolYearUrl(ccy, now), 1_800_000).then(({ data, fetchedAt }) => { if (!dead) { setDvolYear(parseDvol(data)); setDvolStamp(fetchedAt); setDvolErr(null); } }).catch((e) => { if (!dead) setDvolErr(String(e?.message ?? e)); });
     cachedJson<unknown>(fundingHistUrl(ccy, now), 300_000).then(({ data }) => { if (!dead) { setFund(parseFundingHist(data)); setFundErr(null); } }).catch((e) => { if (!dead) setFundErr(String(e?.message ?? e)); });
@@ -104,17 +105,17 @@ export function OptionsView() {
         {opts && opts.length === 0 && <div className="warn">Deribit returned no options for {ccy}.</div>}
         {opts && opts.length > 0 && <>
           <div className="stats">
-            <span>Index <b>{usd0(spot)}</b></span>
+            <span>Index <b>{usd0(spot)}</b> <span className="dim small">Deribit, options book{optStamp !== null ? ` read ${hhmm(optStamp)}` : ""}</span></span>
             <span>All-expiry put/call OI <b>{f1(putCallRatio(opts), 2)}</b></span>
             <span>{cur} put/call OI <b>{f1(putCallRatio(sel), 2)}</b></span>
             <span>{cur} ATM IV <b>{f1(atmIv(chain, spot))}%</b></span>
-            <span>{cur} max pain <b>{usd0(mp)}</b></span>
+            <span>{cur} max pain <b>{mp === null ? (sel.length > 0 && sel.every((x) => x.oi === 0) ? "none: this expiry has no open interest" : "n/a") : usd0(mp)}</b></span>
             <span>{cur} 25-delta risk reversal (call IV minus put IV) <b>{rr.rr === null ? "n/a" : (rr.rr > 0 ? "+" : "") + f1(rr.rr)} pts</b></span>
             <span>{cur} 25-delta butterfly <b>{rr.butterfly === null ? "n/a" : (rr.butterfly > 0 ? "+" : "") + f1(rr.butterfly)} pts</b></span>
           </div>
           <h4>IV term structure</h4>
           <table><thead><tr><th>Expiry</th><th>Days</th><th>ATM IV %</th><th>Put/call OI</th><th>Max pain</th><th>OI ({ccy})</th></tr></thead><tbody>
-            {term.map((t) => <tr key={t.tag}><td>{t.tag}</td><td>{t.days.toFixed(1)}</td><td>{f1(t.atmIv)}</td><td>{f1(t.putCall, 2)}</td><td>{usd0(t.maxPain)}</td><td>{num0(t.oi)}</td></tr>)}
+            {term.map((t) => <tr key={t.tag}><td>{t.tag}</td><td>{t.days.toFixed(1)}</td><td>{f1(t.atmIv)}</td><td>{f1(t.putCall, 2)}</td><td>{t.maxPain === null ? (t.oi === 0 ? "none: no open interest" : "n/a") : usd0(t.maxPain)}</td><td>{num0(t.oi)}</td></tr>)}
           </tbody></table>
           <h4>IV smile {cur} <small>out-of-the-money options only (puts below the index, calls above), and only strikes with both a bid and an ask, so an ask-only quote cannot flatten the curve</small></h4>
           <Smile pts={smile} spot={spot} />
@@ -132,10 +133,11 @@ export function OptionsView() {
       </div>
       <div className="panel">
         <h3>Futures curve and basis <small>Deribit {ccy} futures. Basis is annualised from mark vs index.</small></h3>
+        <div className="dim small">The Index column here and the Index figure above the chain are both Deribit's index price, but they come from two different Deribit books read a moment apart{futsStamp !== null && optStamp !== null ? ` (futures book read ${hhmm(futsStamp)}, options book read ${hhmm(optStamp)})` : ""}, so they can differ by a few tens of dollars. Neither is stale; each belongs to the read it came with.</div>
         {!futs && futsErr && <ReadFailed what="the Deribit futures curve" why={futsErr} onRetry={() => setRetry((n) => n + 1)} />}
         {!futs && !futsErr && <div className="dim">reading the Deribit futures curve...</div>}
         {futs && futs.length === 0 && <div className="warn">Futures unavailable.</div>}
-        {futs && futs.length > 0 && <table><thead><tr><th>Contract</th><th>Days</th><th>Mark</th><th>Index</th><th>Basis</th><th>Basis annualised</th><th>OI</th><th>24h volume</th></tr></thead><tbody>
+        {futs && futs.length > 0 && <table><thead><tr><th>Contract</th><th>Days</th><th>Mark</th><th>Index (futures read)</th><th>Basis</th><th>Basis annualised</th><th>OI</th><th>24h volume</th></tr></thead><tbody>
           {futs.map((x) => <tr key={x.name}><td>{x.name}</td><td>{x.days === null ? "perp" : x.days.toFixed(1)}</td><td>{usd0(x.mark)}</td><td>{usd0(x.index)}</td><td>{f1(x.basisPct, 3)}%</td><td>{x.basisApr === null ? "n/a" : f1(x.basisApr, 1) + "%"}</td><td>{usdShort(x.oiUsd)}</td><td>{usdShort(x.volUsd)}</td></tr>)}
         </tbody></table>}
       </div>
@@ -160,4 +162,4 @@ export function OptionsView() {
       </div>
     </div>
   );
-}
+        }
