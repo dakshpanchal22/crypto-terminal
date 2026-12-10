@@ -4,6 +4,7 @@ import { Fresh, ReadFailed } from "./Fresh";
 import { useProviderRetry } from "./retry";
 import { breadth, fetchScreener, formatUsd, heatColor, heatmap, PRESETS, Preset, Row, screen } from "./screener";
 import { pct, pctOf } from "./format";
+import { useOnScreen } from "./polling";
 
 const FLOORS: [string, number][] = [["$100K", 1e5], ["$1M", 1e6], ["$10M", 1e7]];
 
@@ -17,9 +18,11 @@ export function ScreenerPanel() {
   const [view, setView] = useState<"table" | "map">("table");
   const [nonce, setNonce] = useState(0);
   const retry = useProviderRetry(!!err, () => setNonce((n) => n + 1));
+  const onScreen = useOnScreen();
 
   useEffect(() => {
     let cancelled = false;
+    if (!onScreen) return;
     const load = () =>
       fetchScreener()
         .then((r) => {
@@ -40,7 +43,7 @@ export function ScreenerPanel() {
       cancelled = true;
       clearInterval(t);
     };
-  }, [nonce]);
+  }, [nonce, onScreen]);
 
   const list = rows ? screen(rows, preset, FLOORS[floor][1]) : [];
   const tiles = rows ? heatmap(rows.filter((r) => r.volUsd >= FLOORS[floor][1]), 30) : [];
