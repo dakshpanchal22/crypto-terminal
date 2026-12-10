@@ -48,6 +48,20 @@ describe("hydrate then dedupe", () => {
   it("returns an empty tape when there is nothing stored and nothing live", () => {
     expect(hydrateThenMerge([], [], Date.now())).toEqual([]);
   });
+  it("keeps both venues when their trade ids collide", () => {
+    const now = 10_000;
+    const stored: Trade[] = [{ id: 7, time: now - 100, price: 100, qty: 1, isSell: false, venue: "BITGET" }];
+    const live: Trade[] = [{ id: 7, time: now - 50, price: 101, qty: 2, isSell: true, venue: "OKX" }];
+    const merged = hydrateThenMerge(stored, live, now);
+    expect(merged.length).toBe(2);
+    expect(merged.map((p) => p.venue).sort()).toEqual(["BITGET", "OKX"]);
+  });
+  it("keeps a stored print's venue, so a reloaded Bitget print is not relabelled OKX", () => {
+    const now = 10_000;
+    const stored: Trade[] = [{ id: 3, time: now - 100, price: 100, qty: 1, isSell: false, venue: "BITGET" }];
+    const merged = hydrateThenMerge(stored, [], now);
+    expect(merged[0].venue).toBe("BITGET");
+  });
   it("keeps the byte cap on the merged result", () => {
     const now = 10_000;
     const stored = Array.from({ length: 50 }, (_, i) => t(i, 100 + i));
