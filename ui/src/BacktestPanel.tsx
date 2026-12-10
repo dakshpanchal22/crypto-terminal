@@ -135,7 +135,7 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
       </p>
       {status && <p className="dim">{status}</p>}
 
-      {split && split.verdict.kind !== "unknown" && (
+      {!split?.ok && split && split.verdict.kind !== "unknown" && (
         <div className={"bt-verdict " + split.verdict.kind}>
           <b>{split.verdict.headline}</b>
           <div className="small">{split.verdict.detail}</div>
@@ -154,6 +154,11 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
               {" "}{split.chosen.longOnly ? "long only" : "long and short"}.
               {split.clamped && " The split was pulled in from your setting so both parts keep enough candles."}
             </div>
+          </div>
+
+          <div className={"bt-verdict " + split.verdict.kind}>
+            <b>{split.verdict.headline}</b>
+            <div className="small">{split.verdict.detail}</div>
           </div>
 
           {costGap && (
@@ -263,4 +268,4 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
       )}
     </div>
   );
-              }
+}
