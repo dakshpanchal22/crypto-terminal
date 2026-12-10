@@ -320,7 +320,7 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .of-cell.of-imb.of-bid { box-shadow: inset 0 0 0 1px rgba(255, 75, 75, 0.55); }
 .of-grid .of-foot td { border-top: 1px solid var(--line-2); font-weight: 700; }
 /* The per-bar summary is six short numbers: it should size to its content instead of stretching across the page. */
-.of-barimb { width: auto; }
+.page table.of-barimb { width: auto; }
 .of-barimb th, .of-barimb td { text-align: right; padding: 2px 12px; white-space: nowrap; }
 .of-barimb th:first-child, .of-barimb td:first-child { text-align: left; }
 .of-rowlink { cursor: pointer; }
