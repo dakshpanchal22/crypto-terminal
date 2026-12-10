@@ -276,6 +276,13 @@ export interface Cascade {
   verdict: "forced" | "elevated" | "quiet" | "unknown";
   /** Minutes of data behind the baseline, so a thin sample cannot pass for a quiet market. */
   minutes: number;
+  /** Every record the read was built from, across all the pairs it asked for. */
+  records: number;
+  /** How old the freshest record is. Null when there are none at all. */
+  newestAgeMs: number | null;
+  /** Whether the freshest record is inside the last minute. When it is not, the last minute has no coverage and a
+   *  zero inside it is an absence of data, not a quiet market. Every sentence built from this must check it. */
+  windowCovered: boolean;
 }
 
 /** Is this move being forced rather than chosen? Compares the last minute of liquidations with the
@@ -288,6 +295,9 @@ export function cascade(liqs: Liq[], nowMs: number): Cascade {
   const lastMinUsd = sum(inLast);
   const longUsd = sum(inLast.filter((l) => l.side === "long"));
   const shortUsd = lastMinUsd - longUsd;
+  const newest = liqs.length ? Math.max(...liqs.map((l) => l.time)) : null;
+  const newestAgeMs = newest === null ? null : Math.max(0, nowMs - newest);
+  const windowCovered = newestAgeMs !== null && newestAgeMs <= min;
   const oldest = liqs.length ? Math.min(...liqs.map((l) => l.time)) : nowMs;
   const minutes = Math.max(0, Math.min(60, (nowMs - oldest) / min));
   const baselinePerMin = minutes > 0 ? sum(base) / Math.min(59, minutes) : 0;
@@ -300,22 +310,41 @@ export function cascade(liqs: Liq[], nowMs: number): Cascade {
     else if (ratio >= 2 && lastMinUsd >= 50_000) verdict = "elevated";
     else verdict = "quiet";
   }
-  return { lastMinUsd, longUsd, shortUsd, count: inLast.length, baselinePerMin, ratio, side, verdict, minutes };
+  return { lastMinUsd, longUsd, shortUsd, count: inLast.length, baselinePerMin, ratio, side, verdict, minutes, records: liqs.length, newestAgeMs, windowCovered };
 }
 
-/** The cascade read in one plain sentence, with the number behind it. */
-export function cascadeTone(c: Cascade, opts: { unavailable?: string[] } = {}): string {
+/** The cascade read in one plain sentence, with the number behind it.
+ *
+ *  The rule this function exists to keep: when the freshest record is older than the window being described, the
+ *  window is EMPTY and the sentence must say so. A zero inside a window the feed does not cover is not a quiet
+ *  market, it is the absence of data wearing the costume of one, and "Nothing forced" reads to a stranger as "nothing
+ *  is happening right now". A comparison ("about the usual pace") is only ever printed with both of its halves: the
+ *  last minute's rate and the trailing hour's rate, from the same records. */
+export function cascadeTone(c: Cascade, opts: { unavailable?: string[]; pairs?: string } = {}): string {
   // A venue that did not answer is a missing market, not a quiet one: a zero here
   // would read as "nothing was forced" when nothing was heard.
   if (opts.unavailable && opts.unavailable.length > 0) {
     return `Cannot read the cascade: ${opts.unavailable.join(", ")} did not answer, so a zero here means no data, not a quiet market.`;
   }
-  if (c.verdict === "unknown") return "Not enough liquidation history from the venues yet to judge whether a move is being forced.";
-  if (c.verdict === "quiet") return `Nothing forced: ${formatUsd(c.lastMinUsd)} in the last minute, about the usual pace.`;
+  const across = opts.pairs ? `Across ${opts.pairs}` : "Across the pairs read";
+  if (c.records === 0) return `${across}: the venues returned no records at all, so there is nothing to read.`;
+  if (!c.windowCovered) {
+    const age = c.newestAgeMs === null ? 0 : c.newestAgeMs;
+    const ageText = age >= 60000 ? `${(age / 60000).toFixed(1)} minutes` : `${Math.round(age / 1000)} seconds`;
+    return `${across}: no records inside the last minute. The newest of the ${c.records} records is ${ageText} old, so this cannot say whether anything is being forced right now.`;
+  }
+  const pace = c.ratio === null ? "" : ` against ${formatUsd(c.baselinePerMin)}/min over the trailing ${Math.round(c.minutes)} min`;
+  if (c.verdict === "unknown") {
+    return `${across}: ${formatUsd(c.lastMinUsd)} in the last minute, but not enough history behind it to call it a pace.`;
+  }
+  if (c.verdict === "quiet") {
+    return c.count === 0
+      ? `${across}: no fills in the last minute${pace ? pace.replace(" against", ", against") : ""}.`
+      : `${across}: nothing forced, ${formatUsd(c.lastMinUsd)} in the last minute${pace}.`;
+  }
   const who = c.side === "long" ? "longs" : c.side === "short" ? "shorts" : "both sides";
   const dir = c.side === "long" ? "a flush down" : c.side === "short" ? "a squeeze up" : "a two-way purge";
-  const pace = c.ratio === null ? "" : `, ${c.ratio.toFixed(1)}x the trailing hour's pace`;
-  return `${c.verdict === "forced" ? "Forced" : "Heating up"}: ${formatUsd(c.lastMinUsd)} of ${who} liquidated in the last minute${pace}, ${dir}.`;
+  return `${across}: ${c.verdict === "forced" ? "forced" : "heating up"}, ${formatUsd(c.lastMinUsd)} of ${who} liquidated in the last minute${pace}, ${dir}.`;
 }
 
 /** Liquidations for several pairs at once, each event tagged with its pair. A failing venue is named once. */
