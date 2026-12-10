@@ -427,7 +427,7 @@ html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; col
 @media (max-width: 760px) {
   .tour-line { display: flex; gap: 6px; padding: 4px 8px; }
   .tour-line .tour-lead { display: none; }
-  .tour-short { display: inline; }
+  .tour-line .tour-short { display: inline; }
   .tour-list { padding: 4px 8px 8px; }
 }
 .tour-short { display: none; }
