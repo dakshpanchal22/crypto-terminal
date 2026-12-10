@@ -100,6 +100,21 @@ export function parseBitgetOi(j: any, row: VenueRow): VenueRow {
   return row;
 }
 
+export function parseOkxMark(j: any, row: VenueRow): VenueRow {
+  // /api/v5/public/mark-price: data[0].markPx. Separate call: the funding-rate
+  // endpoint carries the rate but no price.
+  const d = j?.data?.[0];
+  if (d && d.markPx !== undefined) row.markPrice = Number(d.markPx);
+  return row;
+}
+
+export function parseBitgetMark(j: any, row: VenueRow): VenueRow {
+  // /api/v2/mix/market/ticker: data.markPrice, alongside lastPr and indexPrice.
+  const d = j?.data?.[0] ?? j?.data;
+  if (d && d.markPrice !== undefined) row.markPrice = Number(d.markPrice);
+  return row;
+}
+
 export function parseBybit(j: any, row: VenueRow): VenueRow {
   // /v5/market/tickers?category=linear: result.list[0].fundingRate, nextFundingTime, openInterest, markPrice
   const d = j?.result?.list?.[0];
@@ -128,26 +143,30 @@ async function fillVenue(venue: string, symbol: string): Promise<VenueRow> {
       if (prem.status === "rejected" && oi.status === "rejected") throw prem.reason;
     } else if (venue === "OKX") {
       const inst = `${base}-USDT-SWAP`;
-      const [fund, oi] = await Promise.allSettled([
+      const [fund, oi, mark] = await Promise.allSettled([
         getJson(`https://www.okx.com/api/v5/public/funding-rate?instId=${inst}`),
         getJson(`https://www.okx.com/api/v5/public/open-interest?instType=SWAP&uly=${base}-USDT`),
+        getJson(`https://www.okx.com/api/v5/public/mark-price?instType=SWAP&instId=${inst}`),
       ]);
       if (fund.status === "fulfilled") parseOkxFunding(fund.value, row);
       if (oi.status === "fulfilled") parseOkxOi(oi.value, row);
-      if (fund.status === "rejected" && oi.status === "rejected") throw fund.reason;
+      if (mark.status === "fulfilled") parseOkxMark(mark.value, row);
+      if (fund.status === "rejected" && oi.status === "rejected" && mark.status === "rejected") throw fund.reason;
     } else if (venue === "Bitget") {
-      const [fund, oi] = await Promise.allSettled([
+      const [fund, oi, tick] = await Promise.allSettled([
         getJson(`https://api.bitget.com/api/v2/mix/market/current-fund-rate?symbol=${symbol}&productType=USDT-FUTURES`),
         getJson(`https://api.bitget.com/api/v2/mix/market/open-interest?symbol=${symbol}&productType=USDT-FUTURES`),
+        getJson(`https://api.bitget.com/api/v2/mix/market/ticker?symbol=${symbol}&productType=USDT-FUTURES`),
       ]);
       if (fund.status === "fulfilled") parseBitgetFunding(fund.value, row);
       if (oi.status === "fulfilled") parseBitgetOi(oi.value, row);
-      if (fund.status === "rejected" && oi.status === "rejected") throw fund.reason;
+      if (tick.status === "fulfilled") parseBitgetMark(tick.value, row);
+      if (fund.status === "rejected" && oi.status === "rejected" && tick.status === "rejected") throw fund.reason;
     } else if (venue === "Bybit") {
       const j = await getJson(`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${symbol}`);
       parseBybit(j, row);
     }
-    if (row.fundingRate === null && row.openInterestBase === null) row.error = "no data returned";
+    if (row.fundingRate === null && row.openInterestBase === null && row.markPrice === null) row.error = "no data returned";
   } catch (e: any) {
     row.error = String(e?.message ?? e).slice(0, 60);
   }
