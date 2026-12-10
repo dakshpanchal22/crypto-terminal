@@ -148,3 +148,9 @@ export function notify(event: AlertEvent): boolean {
 export function newId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
+
+/** Open interest belongs to the symbol it was read for. A quote carried over from the previous symbol is not this
+ *  symbol's open interest, so it is dropped rather than passed into a signal or an alert rule. */
+export function oiForSymbol<T extends { symbol: string }>(oi: T | null, symbol: string): T | null {
+  return oi && oi.symbol === symbol ? oi : null;
+}
