@@ -4,9 +4,10 @@
 // sit side by side so the cost gap is visible, and when a rule only worked where it was fitted the panel says so
 // in words instead of leaving the reader to compare two percentages.
 
-import { fmtDay } from "./format";
+import { fmtDateTime, fmtDay } from "./format";
 import { useEffect, useRef, useState } from "react";
-import { runBacktest, splitAndFit, walkForward, BacktestResult, FoldResult, SplitResult } from "./backtest";
+import { runBacktest, splitAndFit, walkForward, costSensitivity, BacktestResult, FoldResult, SplitResult } from "./backtest";
+import { pinSample, sampleLine, loadRun, saveRun, sameInputs, type CostRow, type RunInputs, type SampleIdentity } from "./sample";
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
 import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, fmtBps, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
@@ -67,6 +68,11 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   const [foldResults, setFoldResults] = useState<FoldResult[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The sample the result belongs to, and whether that result is a stored one rather than a fresh run.
+  const [sample, setSample] = useState<SampleIdentity | null>(null);
+  const [storedAt, setStoredAt] = useState<number | null>(null);
+  const [costRows, setCostRows] = useState<CostRow[]>([]);
+  const [keptNote, setKeptNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   // A ref as well as the state flag: a second press in the same tick, before React re-renders, must not start a
   // second fetch. The state drives the label; the ref is what actually refuses the press.
@@ -127,13 +133,20 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
     setSplit(null);
     setLegacy(null);
     setFoldResults([]);
+    setCostRows([]);
+    setSample(null);
+    setStoredAt(null);
+    setKeptNote(null);
     const base = baseOf(symbol);
     Promise.all([
       fetchCandles(symbol, interval, 1000),
       readLiveSpreads(base).catch(() => ({ readings: [], failed: ["every venue (the request failed)"] })),
     ])
       .then(([c, spreads]) => {
-        const candles = c as Candle[];
+        // Pin the sample before anything is computed: the last candle the exchange sends is still forming, and a
+        // result that included it would change under the reader while sitting on the screen.
+        const { candles, sample: pinned } = pinSample(symbol, interval, c as Candle[], Date.now());
+        setSample(pinned);
         const model = slippageFromSpread(spreads.readings, 5, spreads.failed);
         setSlip(model);
         // A walk wins over the spread when there is one; the spread is the stated fallback, never a silent one.
@@ -143,13 +156,36 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
         setWalkUsed(used);
         const costs = { feeBps, slippageBps: used ? used.bps : slipOverride ?? model.bps };
         setRanAt({ size: used ? pressSize : null, bps: costs.slippageBps, feeBps, walk: used !== null });
+        const inputs: RunInputs = { feeBps, slippageBps: costs.slippageBps, splitPct, size: used ? pressSize : null };
+        // A run already taken on this exact sample with these exact inputs is shown rather than re-run. Recomputing
+        // would print the same numbers with a fresher timestamp and imply the test had just been taken again.
+        const stored = loadRun(pinned);
+        if (stored && sameInputs(stored.inputs, inputs)) {
+          setSplit(stored.split);
+          setLegacy(stored.legacy);
+          setFoldResults(stored.folds);
+          setCostRows(stored.costRows);
+          setStoredAt(stored.takenAtMs);
+          setStatus(null);
+          console.debug(`[backtest] restored the run stored at ${new Date(stored.takenAtMs).toISOString()} for series ${pinned.seriesHash}`);
+          return;
+        }
         const r = splitAndFit(candles, { ...costs, splitPct });
         setSplit(r);
         // The number this panel used to print: one pass over the whole window at two votes, nothing held back.
-        setLegacy(runBacktest(candles, { ...costs, threshold: 2, longOnly: false }));
-        if (r.ok && r.chosen) {
-          setFoldResults(walkForward(candles, 4, { ...costs, threshold: r.chosen.threshold, longOnly: r.chosen.longOnly }));
-        }
+        const legacyRun = runBacktest(candles, { ...costs, threshold: 2, longOnly: false });
+        setLegacy(legacyRun);
+        const folds = r.ok && r.chosen
+          ? walkForward(candles, 4, { ...costs, threshold: r.chosen.threshold, longOnly: r.chosen.longOnly })
+          : [];
+        setFoldResults(folds);
+        const rows = r.ok && r.chosen
+          ? costSensitivity(candles, { ...costs, splitPct }, { threshold: r.chosen.threshold, longOnly: r.chosen.longOnly })
+          : [];
+        setCostRows(rows);
+        setStoredAt(null);
+        const kept = saveRun({ v: 1, sample: pinned, takenAtMs: Date.now(), inputs, split: r, legacy: legacyRun, folds, costRows: rows });
+        setKeptNote(kept ? null : "This run could not be kept in this browser (storage is full or blocked), so it will not be here next time.");
         setStatus(r.ok ? null : r.reason);
         console.debug(`[backtest] run settled in ${Date.now() - started}ms`);
       })
@@ -259,6 +295,24 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
         the ask side; a sell pays the bid side, which is its mirror. This also does nothing about the fill at the
         candle close, which is a separate assumption.
       </p>
+      {sample && (
+        <p className="dim small bt-sample">
+          Sample: {sampleLine(sample)}
+          {sample.droppedForming > 0
+            ? ` · ${sample.droppedForming} candle${sample.droppedForming === 1 ? " was" : "s were"} still forming and left out`
+            : " · every candle in it had closed before the run"}.
+        </p>
+      )}
+      {storedAt !== null && (
+        <div className="bt-verdict stored">
+          <b>Showing the run stored at {fmtDateTime(storedAt)}, not a new one.</b>
+          <div className="small">
+            This sample and these inputs were run then, and the result was kept in this browser. The numbers below are
+            the ones taken at that time. Press Run to run it again now.
+          </div>
+        </div>
+      )}
+      {keptNote && <p className="warn small">{keptNote}</p>}
       {status && <p className="dim">{status}</p>}
       {err && <ReadFailed what="the candles for this test" why={err} onRetry={retry.retryNow} retry={retry} />}
 
@@ -332,6 +386,32 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
               </tr>
             </tbody>
           </table>
+          {costRows.length > 0 && (
+            <>
+              <h4>What the result owes to the cost</h4>
+              <table className="bt-folds bt-cost">
+                <thead><tr><th>Cost multiplier</th><th className="r">Fee (bps)</th><th className="r">Slippage (bps)</th><th className="r">Held-back net</th><th className="r">Trades</th></tr></thead>
+                <tbody>
+                  {costRows.map((r) => (
+                    <tr key={r.mult} className={r.mult === 1 ? "sel" : ""}>
+                      <td>{r.mult}×</td>
+                      <td className="r">{fmt(r.feeBps, 2)}</td>
+                      <td className="r">{fmt(r.slippageBps, 2)}</td>
+                      <td className={"r " + cls(r.netPct ?? 0)}>{r.netPct === null ? "n/a" : `${fmt(r.netPct)}%`}</td>
+                      <td className="r">{r.trades ?? "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="dim small">
+                The base these multiply is {fmt(feeBps, 2)} bps fee and {fmtBps(ranAt?.bps ?? 0)} bps slippage per side,
+                the same inputs as the result above. The rule is held fixed across all three rows, so only the cost
+                changes and the difference is what the cost is worth. At 0.5× this rule would need to pay half what
+                this browser measured, which is the assumption to check before believing the top row.
+              </p>
+            </>
+          )}
+
           <p className="dim small">
             Max drawdown {fmt(split.outSample.maxDrawdownPct)}% on the held-back part, win rate {fmt(split.outSample.winRatePct, 0)}%,
             profit factor {fmt(split.outSample.profitFactor)}. The fitted part carries {fmt(split.inSample.maxDrawdownPct)}% and {split.inSample.trades} trades.
