@@ -117,6 +117,8 @@ export function formatUsd(n: number): string {
   return "$" + n.toFixed(0);
 }
 
+import { failureText } from "./format";
+
 async function getJson(url: string): Promise<any> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 8000);
@@ -160,9 +162,9 @@ export async function fetchLiquidationSamples(symbol: string): Promise<VenueSamp
   ]);
   const out: VenueSample[] = [];
   if (okx.status === "fulfilled") out.push(okx.value);
-  else out.push({ venue: "OKX", fills: [], limit: LIQ_LIMIT, capped: false, partials: 0, unvalued: 0, error: String((okx.reason as Error)?.message ?? okx.reason ?? "no answer") });
+  else out.push({ venue: "OKX", fills: [], limit: LIQ_LIMIT, capped: false, partials: 0, unvalued: 0, error: okx.reason ? failureText(okx.reason) : "no answer" });
   if (gate.status === "fulfilled") out.push(gate.value);
-  else out.push({ venue: "Gate", fills: [], limit: LIQ_LIMIT, capped: false, partials: 0, unvalued: 0, error: String((gate.reason as Error)?.message ?? gate.reason ?? "no answer") });
+  else out.push({ venue: "Gate", fills: [], limit: LIQ_LIMIT, capped: false, partials: 0, unvalued: 0, error: gate.reason ? failureText(gate.reason) : "no answer" });
   return out;
 }
 
