@@ -168,10 +168,15 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
               // venue's own capped window, which has nothing to do with how long this tab has been open, so it is
               // named as that and the added fills get the tab's own elapsed time and their own rate.
               const gaps = r.gaps > 0 ? `, and polling stopped ${r.gaps === 1 ? "once" : `${r.gaps} times`} so that time is missing` : "";
+              // Whether the seed was cut by the record cap is the venue's own fact, the same one the table marks with
+              // an asterisk. Saying "capped" for a venue that returned seven records tells the reader a number was cut
+              // when it was not, on the panel whose job is to say which numbers were cut.
+              const capped = samples?.find((x) => x.venue === b.venue)?.capped === true;
+              const from = capped ? "the venue's capped window" : "the venue's window";
               if (r.added === 0) {
                 return (
                   <li key={b.venue}>
-                    {b.venue}: {r.seeded} fills from the venue's capped window, nothing added yet since this tab opened{gaps}.
+                    {b.venue}: {r.seeded} fills from {from}, nothing added yet since this tab opened{gaps}.
                   </li>
                 );
               }
