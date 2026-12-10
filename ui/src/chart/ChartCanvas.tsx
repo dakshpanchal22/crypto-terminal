@@ -6,7 +6,7 @@ import { fmtDateTime, localZoneLabel } from "../format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Candle, Trade } from "../types";
 import { bollinger, ema, macd, rsi, sma } from "../indicators";
-import { wrapLegend } from "./legend";
+import { wrapIndicator, wrapLegend } from "./legend";
 import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
@@ -247,11 +247,17 @@ export function ChartCanvas(p: Props) {
     // rows cannot show the close, the change and the volume together. Three rows cost 16px of plot and keep every
     // figure on screen at every width we support. A wide pane still uses one row: the wrap only adds rows it needs.
     const priceRows = p.compact ? 3 : 2;
+    // The indicator line gets the same treatment as the price line: as many rows as it needs, up to the same limit,
+    // and when it still does not fit the Bollinger pair is dropped on purpose with a marker saying so rather than a
+    // figure being ellipsized. It used to be pinned at two rows, which is why the price line read complete on three
+    // rows at 1024 while the line below it was cut.
+    const indRows = p.compact ? 3 : 2;
     const head1 = wrapLegend(priceLine, LEGEND_W, textW, priceRows);
-    const head2 = indLine ? wrapLegend(indLine, LEGEND_W, textW, 2) : { rows: [] as string[], overflow: false };
+    const head2 = indLine ? wrapIndicator(indLine, LEGEND_W, textW, indRows) : { rows: [] as string[], overflow: false, dropped: [] as string[], hiddenFigures: 0 };
     const headRows = head1.rows.length + head2.rows.length;
     const headH = headRows ? HEAD_PAD * 2 + headRows * HEAD_ROW : 0;
-    canvas.title = head1.overflow || head2.overflow ? [priceLine, indLine].filter(Boolean).join("\n") : "";
+    // Anything the rows could not carry is in the hover text, including what the marker replaced.
+    canvas.title = head1.overflow || head2.overflow || head2.dropped.length ? [priceLine, indLine].filter(Boolean).join("\n") : "";
 
     // needs older data?
     if (lo < 40 && !reachedStart && !loadingOlder) onNeedOlder();
@@ -898,4 +904,4 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, bg
 }
 function dot(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number) {
   for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 4, 0, 6.3); g.fill(); }
-                                                                                                                                                                         }
+                        }
