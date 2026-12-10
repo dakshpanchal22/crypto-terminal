@@ -336,3 +336,14 @@ table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
 .news-timeline li { margin-bottom: 4px; }
 .news-timeline a { color: #9cc4ff; text-decoration: none; }
 .news-timeline a:hover { text-decoration: underline; }
+
+/* The deep-read overlay is deliberately dark in both themes, but its text was inheriting the page's theme colour,
+   which is near-black on the light theme: the whole story body rendered black on black. Its colours are set here
+   instead of inherited, so the panel reads the same whichever theme the page is in. */
+.news-detail { color: #ece7db; }
+.news-detail p, .news-detail li, .news-detail td, .news-detail th, .news-detail span { color: inherit; }
+.news-detail .dim, .news-detail .dim.small, .news-detail .small.dim { color: #a49c88; }
+.news-detail .warn { color: #ffb347; }
+.news-detail .up { color: var(--up, #26a69a); }
+.news-detail .down { color: var(--down, #ef5350); }
+.news-detail h5 { color: var(--amber, #f0a030); }
