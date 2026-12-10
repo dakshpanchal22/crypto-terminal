@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { Fresh } from "./Fresh";
+import { dirClass } from "./format";
 import { annualizeFunding, fetchDerivatives, formatOi, fundingSpread, fundingTone, VenueRow } from "./derivatives";
 
 const pct = (x: number | null, d = 4) => (x === null ? "-" : (x * 100).toFixed(d) + "%");
@@ -56,7 +57,7 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
                 <td colSpan={4} className="dim small">{r.error.includes("restricted") || r.error.includes("country") || r.error.includes("451") ? "blocked in this region" : r.error}</td>
               ) : (
                 <>
-                  <td className={"r " + ((r.fundingRate ?? 0) >= 0 ? "up" : "down")}>{pct(r.fundingRate)}</td>
+                  <td className={"r " + dirClass(r.fundingRate)}>{pct(r.fundingRate)}</td>
                   <td className="r">{r.fundingRate === null ? "-" : pct(annualizeFunding(r.fundingRate, r.intervalHours), 1)}</td>
                   <td className="r">{formatOi(r.openInterestBase)}</td>
                   <td className="r">{r.markPrice ? r.markPrice.toLocaleString("en-US", { maximumFractionDigits: 1 }) : "-"}</td>
