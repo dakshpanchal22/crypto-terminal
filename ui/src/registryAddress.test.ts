@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressMapFromWire, searchAddressMap, addressKey, type WireRegistry, type WireAsset } from "./registry";
+import { addressManifest, addressMapFromWire, addressShardKey, searchAddressMap, searchAddressShard, shardAddressMap, addressKey, type WireRegistry, type WireAsset } from "./registry";
 
 const WBTC = "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599";
 const SOL = "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh";
@@ -51,5 +51,30 @@ describe("the address map", () => {
 
   it("normalises an EVM address's case, because EVM addresses are case-insensitive", () => {
     expect(addressKey("0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599")).toBe(WBTC.slice(2));
+  });
+});
+
+describe("the address shards", () => {
+  const map = addressMapFromWire(wire);
+  const shards = shardAddressMap(map);
+  const manifest = addressManifest(map, shards);
+
+  it("puts every address in exactly one shard and loses none", () => {
+    expect(shards.reduce((n, s) => n + s.a.length, 0)).toBe(map.a.length);
+  });
+
+  it("lists every shard it wrote, with the count it holds, so a missing file is a 404 and not a silent miss", () => {
+    for (const s of shards) expect(manifest.shards[s.key]).toBe(s.a.length);
+    expect(manifest.total).toBe(map.a.length);
+  });
+
+  it("picks the shard from the first character of the address, ignoring the 0x prefix", () => {
+    expect(addressShardKey("0x2260fac5e5542a773aa44fbcfedf7c193bc2c599")).toBe("2");
+    expect(addressShardKey("3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh")).toBe("3");
+  });
+
+  it("finds the address inside its own shard", () => {
+    const two = shards.find((s) => s.key === "2")!;
+    expect(searchAddressShard(two, "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599")).toEqual([1]);
   });
 });
