@@ -5,6 +5,7 @@
 // in words instead of leaving the reader to compare two percentages.
 
 import { fmtDateTime, fmtDay } from "./format";
+import { numberOrNull } from "./invariants";
 import { useEffect, useRef, useState } from "react";
 import { runBacktest, splitAndFit, walkForward, costSensitivity, BacktestResult, FoldResult, SplitResult } from "./backtest";
 import { pinSample, sampleLine, loadRun, saveRun, sameInputs, inputDrift, type CostRow, type RunInputs, type SampleIdentity } from "./sample";
@@ -103,7 +104,7 @@ export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: 
   // the last run's: a refusal about the next press sitting above a result it did not refuse reads as a lie.
   // An empty field is empty, not zero. Number("") is 0, and a field labelled "order size" showing 0 reads as an
   // order of zero BTC rather than as nothing entered, which is the same fake-zero the disabled state had.
-  const typedSize = size.trim() === "" ? null : Number(size);
+  const typedSize = numberOrNull(size);
   const fieldSize = frozen ?? tracking ?? typedSize;
   const pressPreview = wholeBookMode ? held ?? lastHeld.current ?? fieldSize : fieldSize;
   const sizeShown = sizeFieldText(frozen, tracking, size);
