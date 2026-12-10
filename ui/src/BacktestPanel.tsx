@@ -36,7 +36,7 @@ function EquityCurve({ equity }: { equity: number[] }) {
   );
 }
 
-export function BacktestPanel({ symbol, interval, depth = null, venueName = "this browser" }: { symbol: string; interval: string; depth?: Depth | null; venueName?: string }) {
+export function BacktestPanel({ symbol, interval, depth, venueName }: { symbol: string; interval: string; depth: Depth | null; venueName: string }) {
   const [venue, setVenue] = useState(FEE_PRESETS[0].id);
   const [mode, setMode] = useState<FeeMode>("taker");
   const [feeBps, setFeeBps] = useState(() => feeBpsFor(FEE_PRESETS[0].id, "taker") ?? 10);
