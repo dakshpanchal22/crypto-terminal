@@ -1,13 +1,18 @@
-// The backtest panel: run the signal rules on past candles and see the truth,
-// including fees, slippage and a walk-forward consistency check.
+// The backtest panel: fit the rule on part of the past, then run that one rule once on the part it never saw.
+//
+// The order of what is shown matters as much as the numbers. The held-back result is the headline, gross and net
+// sit side by side so the cost gap is visible, and when a rule only worked where it was fitted the panel says so
+// in words instead of leaving the reader to compare two percentages.
 
 import { useState } from "react";
-import { runBacktest, walkForward, BacktestResult, FoldResult } from "./backtest";
+import { runBacktest, splitAndFit, walkForward, BacktestResult, FoldResult, SplitResult } from "./backtest";
 import { Candle } from "./types";
 import { fetchCandles } from "./hosted";
+import { FEE_PRESETS, FEES_CHECKED, baseOf, feeBpsFor, readLiveSpreads, slippageFromSpread, type FeeMode, type SlippageModel } from "./costs";
 import { BookCompare } from "./BookCompare";
 
 const fmt = (n: number, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : "-");
+const day = (sec: number) => new Date(sec * 1000).toLocaleDateString();
 
 function EquityCurve({ equity }: { equity: number[] }) {
   const w = 260;
@@ -28,61 +33,209 @@ function EquityCurve({ equity }: { equity: number[] }) {
 }
 
 export function BacktestPanel({ symbol, interval }: { symbol: string; interval: string }) {
-  const [feeBps, setFeeBps] = useState(10);
-  const [slippageBps, setSlippageBps] = useState(5);
-  const [folds, setFolds] = useState(4);
-  const [longOnly, setLongOnly] = useState(false);
-  const [result, setResult] = useState<BacktestResult | null>(null);
+  const [venue, setVenue] = useState(FEE_PRESETS[0].id);
+  const [mode, setMode] = useState<FeeMode>("taker");
+  const [feeBps, setFeeBps] = useState(() => feeBpsFor(FEE_PRESETS[0].id, "taker") ?? 10);
+  const [feeTouched, setFeeTouched] = useState(false);
+  const [slipOverride, setSlipOverride] = useState<number | null>(null);
+  const [slip, setSlip] = useState<SlippageModel | null>(null);
+  const [splitPct, setSplitPct] = useState(70);
+  const [split, setSplit] = useState<SplitResult | null>(null);
+  const [legacy, setLegacy] = useState<BacktestResult | null>(null);
   const [foldResults, setFoldResults] = useState<FoldResult[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const preset = FEE_PRESETS.find((p) => p.id === venue) ?? null;
+
+  const pickVenue = (id: string) => {
+    setVenue(id);
+    const bps = feeBpsFor(id, mode);
+    if (bps !== null && !feeTouched) setFeeBps(bps);
+  };
+  const pickMode = (m: FeeMode) => {
+    setMode(m);
+    const bps = feeBpsFor(venue, m);
+    if (bps !== null && !feeTouched) setFeeBps(bps);
+  };
+
   const run = () => {
     setBusy(true);
     setStatus("Loading candles...");
-    setResult(null);
-    fetchCandles(symbol, interval, 1000)
-      .then((c: Candle[]) => {
-        const opts = { feeBps, slippageBps, longOnly };
-        setResult(runBacktest(c, opts));
-        setFoldResults(walkForward(c, folds, opts));
-        setStatus(null);
+    setSplit(null);
+    setLegacy(null);
+    setFoldResults([]);
+    const base = baseOf(symbol);
+    Promise.all([
+      fetchCandles(symbol, interval, 1000),
+      readLiveSpreads(base).catch(() => ({ readings: [], failed: ["every venue (the request failed)"] })),
+    ])
+      .then(([c, spreads]) => {
+        const candles = c as Candle[];
+        const model = slippageFromSpread(spreads.readings, 5, spreads.failed);
+        setSlip(model);
+        const costs = { feeBps, slippageBps: slipOverride ?? model.bps };
+        const r = splitAndFit(candles, { ...costs, splitPct });
+        setSplit(r);
+        // The number this panel used to print: one pass over the whole window at two votes, nothing held back.
+        setLegacy(runBacktest(candles, { ...costs, threshold: 2, longOnly: false }));
+        if (r.ok && r.chosen) {
+          setFoldResults(walkForward(candles, 4, { ...costs, threshold: r.chosen.threshold, longOnly: r.chosen.longOnly }));
+        }
+        setStatus(r.ok ? null : r.reason);
       })
       .catch((e) => setStatus(`Could not run: ${e}`))
       .finally(() => setBusy(false));
   };
 
-  const m = result?.metrics;
   const cls = (n: number) => (n > 0 ? "up" : n < 0 ? "down" : "dim");
+  const presetBps = preset ? (mode === "maker" ? preset.makerPct : preset.takerPct) * 100 : null;
+  const usingOwnFee = presetBps === null || Math.abs(presetBps - feeBps) > 1e-9;
+  const usedSlip = slipOverride ?? slip?.bps ?? null;
+  const costGap = split?.ok && split.outGross && split.outSample && split.outGross.totalReturnPct > 0 && split.outSample.totalReturnPct <= 0;
 
   return (
     <div className="panel backtest">
-      <h3>Backtest <span className="dim">(replays the rules on the past, costs included)</span></h3>
+      <h3>Backtest <span className="dim">(fitted on part of the past, then tested on what it never saw)</span></h3>
       <div className="bt-controls">
-        <label>fee (bps)<input type="number" value={feeBps} min={0} onChange={(e) => setFeeBps(Number(e.target.value))} /></label>
-        <label>slippage (bps)<input type="number" value={slippageBps} min={0} onChange={(e) => setSlippageBps(Number(e.target.value))} /></label>
-        <label>folds<input type="number" value={folds} min={2} max={10} onChange={(e) => setFolds(Number(e.target.value))} /></label>
-        <label className="chk"><input type="checkbox" checked={longOnly} onChange={(e) => setLongOnly(e.target.checked)} /> long only</label>
+        <label>venue
+          <select value={venue} onChange={(e) => pickVenue(e.target.value)}>
+            {FEE_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.venue}</option>)}
+            <option value="custom">custom</option>
+          </select>
+        </label>
+        <label>fee side
+          <select value={mode} onChange={(e) => pickMode(e.target.value as FeeMode)}>
+            <option value="taker">taker (crosses the spread)</option>
+            <option value="maker">maker (rests in the book)</option>
+          </select>
+        </label>
+        <label>fee (bps)
+          <input type="number" value={feeBps} min={0} step={0.5}
+            onChange={(e) => { setFeeTouched(true); setFeeBps(Number(e.target.value)); }} />
+        </label>
+        <label>slippage (bps)
+          <input type="number" value={usedSlip ?? 5} min={0} step={0.1}
+            onChange={(e) => setSlipOverride(Number(e.target.value))} />
+        </label>
+        <label>fit on (%)
+          <input type="number" value={splitPct} min={50} max={90} step={5}
+            onChange={(e) => setSplitPct(Number(e.target.value))} />
+        </label>
         <button onClick={run} disabled={busy}>{busy ? "Running..." : "Run backtest"}</button>
       </div>
+      <p className="dim small">
+        {preset
+          ? `${preset.venue} ${mode} preset is ${presetBps} bps (${preset.source}, read ${FEES_CHECKED}).` +
+            (usingOwnFee ? ` This run uses ${feeBps} bps instead, because you changed it.` : "")
+          : "Custom fee: enter what your venue charges you, in basis points."}
+        {" "}Coinbase has no preset here: its Advanced fee table is behind a sign-in, so there is no public number to quote.
+        {slip && <> {slip.basis}</>}
+        {slipOverride !== null && <> Slippage is overridden to {slipOverride} bps by you.</>}
+      </p>
       {status && <p className="dim">{status}</p>}
-      {m && (
+
+      {split && split.verdict.kind !== "unknown" && (
+        <div className={"bt-verdict " + split.verdict.kind}>
+          <b>{split.verdict.headline}</b>
+          <div className="small">{split.verdict.detail}</div>
+        </div>
+      )}
+
+      {split?.ok && split.outSample && split.inSample && split.chosen && (
         <>
-          <table className="bt-metrics">
+          <div className="bt-headline">
+            <div className="dim small">Held-back result, net of fees and slippage</div>
+            <div className={"bt-headline-num " + cls(split.outSample.totalReturnPct)}>{fmt(split.outSample.totalReturnPct)}%</div>
+            <div className="dim small">
+              Chosen on the first {fmt(split.inPct, 0)}% of the window ({day(split.inFromTime)} to {day(split.inToTime)}, {split.inBars} candles),
+              then run once on the last {fmt(100 - split.inPct, 0)}% it never saw ({day(split.outFromTime)} to {day(split.outToTime)}, {split.outBars} candles).
+              The fit picked {split.chosen.threshold} net {split.chosen.threshold === 1 ? "vote" : "votes"} to open a position,
+              {" "}{split.chosen.longOnly ? "long only" : "long and short"}.
+              {split.clamped && " The split was pulled in from your setting so both parts keep enough candles."}
+            </div>
+          </div>
+
+          {costGap && (
+            <div className="bt-verdict cost">
+              <b>Costs are the whole story here.</b>
+              <div className="small">
+                On the held-back part this rule made {fmt(split.outGross!.totalReturnPct)}% before fees and slippage and{" "}
+                {fmt(split.outSample.totalReturnPct)}% after. Same trades, same candles; the costs were the difference.
+              </div>
+            </div>
+          )}
+
+          <table className="bt-metrics bt-split">
+            <thead>
+              <tr><th></th><th className="r">Gross</th><th className="r">Net</th><th className="r">Cost drag</th><th className="r">Buy &amp; hold</th><th className="r">Trades</th></tr>
+            </thead>
             <tbody>
-              <tr><td>Strategy return</td><td className={"r " + cls(m.totalReturnPct)}>{fmt(m.totalReturnPct)}%</td>
-                  <td>Buy &amp; hold</td><td className={"r " + cls(m.buyHoldPct)}>{fmt(m.buyHoldPct)}%</td></tr>
-              <tr><td>Max drawdown</td><td className="r down">{fmt(m.maxDrawdownPct)}%</td>
-                  <td>Win rate</td><td className="r">{fmt(m.winRatePct, 0)}%</td></tr>
-              <tr><td>Profit factor</td><td className="r">{fmt(m.profitFactor)}</td>
-                  <td>Sharpe (ann.)</td><td className="r">{fmt(m.sharpe)}</td></tr>
-              <tr><td>Trades</td><td className="r">{m.trades}</td>
-                  <td>Equity curve</td><td className="r"><EquityCurve equity={result!.equity} /></td></tr>
+              <tr>
+                <td>Fitted part <span className="dim">({fmt(split.inPct, 0)}%)</span></td>
+                <td className={"r " + cls(split.inGross!.totalReturnPct)}>{fmt(split.inGross!.totalReturnPct)}%</td>
+                <td className={"r " + cls(split.inSample.totalReturnPct)}>{fmt(split.inSample.totalReturnPct)}%</td>
+                <td className="r dim">{fmt(split.inGross!.totalReturnPct - split.inSample.totalReturnPct)} pp</td>
+                <td className={"r " + cls(split.inSample.buyHoldPct)}>{fmt(split.inSample.buyHoldPct)}%</td>
+                <td className="r">{split.inSample.trades}</td>
+              </tr>
+              <tr>
+                <td>Held back <span className="dim">({fmt(100 - split.inPct, 0)}%)</span></td>
+                <td className={"r " + cls(split.outGross!.totalReturnPct)}>{fmt(split.outGross!.totalReturnPct)}%</td>
+                <td className={"r " + cls(split.outSample.totalReturnPct)}>{fmt(split.outSample.totalReturnPct)}%</td>
+                <td className="r dim">{fmt(split.outGross!.totalReturnPct - split.outSample.totalReturnPct)} pp</td>
+                <td className={"r " + cls(split.outSample.buyHoldPct)}>{fmt(split.outSample.buyHoldPct)}%</td>
+                <td className="r">{split.outSample.trades}</td>
+              </tr>
             </tbody>
           </table>
+          <p className="dim small">
+            Max drawdown {fmt(split.outSample.maxDrawdownPct)}% on the held-back part, win rate {fmt(split.outSample.winRatePct, 0)}%,
+            profit factor {fmt(split.outSample.profitFactor)}. The fitted part carries {fmt(split.inSample.maxDrawdownPct)}% and {split.inSample.trades} trades.
+          </p>
+
+          <details className="bt-cands">
+            <summary className="dim small">What the fit searched ({split.candidates.length} combinations, on the fitted part only)</summary>
+            <table className="bt-folds">
+              <thead><tr><th>Votes to open</th><th>Sides</th><th className="r">Net on the fitted part</th><th className="r">Trades</th></tr></thead>
+              <tbody>
+                {split.candidates.slice().sort((a, b) => b.netPct - a.netPct).map((c) => (
+                  <tr key={`${c.threshold}-${c.longOnly}`} className={c === split.chosen || (c.threshold === split.chosen!.threshold && c.longOnly === split.chosen!.longOnly) ? "sel" : ""}>
+                    <td>{c.threshold}</td>
+                    <td className="dim">{c.longOnly ? "long only" : "long and short"}</td>
+                    <td className={"r " + cls(c.netPct)}>{fmt(c.netPct)}%</td>
+                    <td className="r">{c.trades}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </>
+      )}
+
+      {legacy && (
+        <>
+          <h4>The number this panel printed before <span className="dim">(whole window, one pass, 2 votes, nothing held back)</span></h4>
+          <table className="bt-metrics">
+            <tbody>
+              <tr><td>Strategy return</td><td className={"r " + cls(legacy.metrics.totalReturnPct)}>{fmt(legacy.metrics.totalReturnPct)}%</td>
+                  <td>Buy &amp; hold</td><td className={"r " + cls(legacy.metrics.buyHoldPct)}>{fmt(legacy.metrics.buyHoldPct)}%</td></tr>
+              <tr><td>Max drawdown</td><td className="r down">{fmt(legacy.metrics.maxDrawdownPct)}%</td>
+                  <td>Win rate</td><td className="r">{fmt(legacy.metrics.winRatePct, 0)}%</td></tr>
+              <tr><td>Profit factor</td><td className="r">{fmt(legacy.metrics.profitFactor)}</td>
+                  <td>Sharpe (ann.)</td><td className="r">{fmt(legacy.metrics.sharpe)}</td></tr>
+              <tr><td>Trades</td><td className="r">{legacy.metrics.trades}</td>
+                  <td>Equity curve</td><td className="r"><EquityCurve equity={legacy.equity} /></td></tr>
+            </tbody>
+          </table>
+          <p className="dim small">
+            That figure covers every candle, including the stretch the split test now holds back, and it is the one a
+            rule looks best on. The held-back number above is the one to believe.
+          </p>
+
           {foldResults.length > 0 && (
             <>
-              <h4>Walk-forward <span className="dim">(same test on {foldResults.length} sequential slices)</span></h4>
+              <h4>Walk-forward <span className="dim">(the chosen rule on {foldResults.length} sequential slices)</span></h4>
               <table className="bt-folds">
                 <thead><tr><th>Slice</th><th>From</th><th>To</th><th className="r">Return</th><th className="r">Max DD</th><th className="r">Trades</th></tr></thead>
                 <tbody>
@@ -102,11 +255,12 @@ export function BacktestPanel({ symbol, interval }: { symbol: string; interval: 
           )}
           <BookCompare symbol={symbol} interval={interval} />
           <div className="warn">
-            Past results do not promise future results. This assumes we always got filled at close minus
-            slippage, ignores funding and news, and the rules are unproven textbook ideas. Research only.
+            Past results do not promise future results. This assumes every fill happened at the close with the
+            slippage shown, ignores funding, order size and news, and the four rules are unproven textbook ideas.
+            Fees and slippage are the only costs modelled. Research only, not advice.
           </div>
         </>
       )}
     </div>
   );
-}
+              }
