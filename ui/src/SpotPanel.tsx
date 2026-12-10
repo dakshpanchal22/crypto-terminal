@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
 import { compare, deviations, fetchSpot, Quote, verdict } from "./spot";
 import { price, pct } from "./format";
+import { useOnScreen } from "./polling";
 
 export function SpotPanel({ symbol }: { symbol: string }) {
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
@@ -10,10 +11,12 @@ export function SpotPanel({ symbol }: { symbol: string }) {
   const [at, setAt] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
   const [retry, setRetry] = useState(0);
+  const onScreen = useOnScreen();
 
   useEffect(() => {
     let cancelled = false;
     setQuotes(null);
+    if (!onScreen) return;
     const load = () =>
       fetchSpot(symbol).then((r) => {
         if (cancelled) return;
@@ -34,7 +37,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
       cancelled = true;
       clearInterval(t);
     };
-  }, [symbol, retry]);
+  }, [symbol, retry, onScreen]);
 
   const c = quotes ? compare(quotes) : null;
   const dev = c ? Object.fromEntries(deviations(c).map((d) => [d.venue, d.pct])) : {};
