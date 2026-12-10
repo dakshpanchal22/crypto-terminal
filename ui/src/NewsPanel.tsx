@@ -182,7 +182,7 @@ export function NewsPanel({ symbol }: { symbol: string }) {
                 : "reading Binance 24h tickers..."}
           </p>
         )}
-        {mktAt && <Fresh at={mktAt} every="every minute" failedAt={mktFail} />}
+        {mktAt && <Fresh at={mktAt} every="every minute" showAge failedAt={mktFail} />}
       </div>
       <div className="toolbar">
         <button className={onlyCoin ? "active" : ""} onClick={() => setOnlyCoin((v) => !v)}>{baseOf(symbol)} only</button>
