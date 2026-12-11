@@ -48,8 +48,17 @@
       // Failsafe: never trap the user behind the splash, even if the app fails to start.
       setTimeout(function () {
         var b = document.getElementById("boot");
-        if (b) { b.classList.add("done"); setTimeout(function () { b.remove(); }, 600); }
-      }, 3000);
+        if (!b) return;
+        var root = document.getElementById("root");
+        if (root && root.childElementCount === 0) {
+          // The app never mounted. Keep the brand screen and say so: a blank page would be worse, and a click
+          // or any key still leaves it.
+          var step = document.getElementById("boot-step");
+          if (step) step.textContent = "Still loading. Check your connection, or click to skip.";
+          return;
+        }
+        b.classList.add("done"); setTimeout(function () { b.remove(); }, 600);
+      }, 12000);
     </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
