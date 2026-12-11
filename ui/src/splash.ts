@@ -2,10 +2,12 @@
 // instantly; this module moves its progress bar with real readiness and fades it out.
 // Rule: show it long enough to feel intentional (MIN_MS), never longer than MAX_MS.
 
-// The brand moment is short on purpose: the intro is the first paint, not a gate. A visitor can click or press a
-// key to leave it at once, and it never outlasts MAX_MS even if the markets never answer.
+// The brand moment is short on purpose: the intro is the first paint, not a gate. It leaves as soon as the chart is
+// ready and never blocks a visitor, who can click or press a key to leave at once. MAX_MS is a trap-preventer, not a
+// target: on a slow connection the app cannot be ready before its own bundle arrives, so dropping the intro early
+// would only show a blank page. The inline failsafe in index.html says "still loading" instead of going blank.
 export const MIN_MS = 900; // measured from page navigation start, so a slow load does not wait extra
-export const MAX_MS = 2200;
+export const MAX_MS = 12000; // a trap-preventer, not a target: see the note above
 
 export interface BootStage {
   progress: number; // 0..1
