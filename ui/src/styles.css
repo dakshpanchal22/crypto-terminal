@@ -514,3 +514,496 @@ html[data-theme="light"] .bt-verdict.cost { background: #fff8e8; }
 .more-cue { display: none; position: fixed; right: 10px; bottom: 10px; z-index: 70; padding: 4px 11px;
   font-size: 11px; font-weight: 700; letter-spacing: .3px; color: #0b0f14; background: var(--amber);
   border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .7); pointer-events: none; opacity: .92; }
+
+/* Phone layout. The terminal is read on a phone, so what it puts on screen has to be tappable: an 11px button with
+   3px of padding is about 24px tall, which is a button you miss with a thumb. The controls grow to 40px at phone
+   widths and the dense desktop type comes back above 760px, where a mouse is doing the pointing. */
+@media (max-width: 760px) {
+  button { min-height: 40px; padding: 0 12px; font-size: 12px; }
+  button.x { min-height: 32px; padding: 0 10px; }
+  input, select { min-height: 40px; font-size: 13px; }
+  .toolbar { gap: 8px; }
+  .toolbar input { min-height: 40px; }
+  .mainnav a, header .mainnav a { padding: 10px 8px; }
+  .chartnote { display: none; }
+}
+.warn { background: #2a1d0a; border: 1px solid #6b4a14; color: #f0c36b; padding: 6px 8px; font-size: 11px; }
+.grid.wide { grid-template-columns: 1fr; }
+.grid.wide .col-left, .grid.wide .col-right { display: none; }
+@media (max-width: 1000px) { .grid { grid-template-columns: 1fr; height: auto; } }
+/* Between a wide monitor and a laptop the side columns give width back to the middle,
+   and panels scroll their own tables instead of clipping the last column. */
+@media (max-width: 1279px) {
+  .grid { grid-template-columns: 240px minmax(0, 1fr) 240px; }
+  /* Panels may scroll their own tables rather than clip the last column, but the gutter is reserved so a vertical
+     scrollbar cannot shrink the content box after layout and leave a horizontal one behind it: at 1200 and 1240 the
+     order book and the spot panel each measured 15-18px wider than their box with nothing actually overflowing. */
+  .panel { overflow-x: auto; scrollbar-gutter: stable; }
+}
+@media (max-width: 1120px) {
+  .grid { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .col-left, .col-right { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; }
+}
+
+/* Backtest panel */
+.backtest h4 { margin: 8px 0 4px; font-size: 12px; color: var(--text); font-weight: 600; }
+.bt-controls { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 6px 0 10px; }
+.bt-controls label { display: flex; flex-direction: column; font-size: 11px; color: var(--dim); gap: 2px; }
+.bt-controls label.chk { flex-direction: row; align-items: center; gap: 4px; }
+.bt-controls input[type="number"] { width: 76px; background: #14171c; border: 1px solid #2a2e35; color: #ddd; padding: 3px 6px; border-radius: 3px; }
+/* A whole-book size runs to four decimals, and 64px cut it mid-character. */
+.bt-controls input.bt-size { width: 104px; }
+.bt-controls button { background: #1f6feb; color: #fff; border: 0; padding: 5px 14px; border-radius: 3px; cursor: pointer; }
+.bt-controls button:disabled { background: #333; cursor: default; }
+.bt-metrics, .bt-folds { width: 100%; border-collapse: collapse; font-size: 12px; }
+.bt-metrics td, .bt-folds td, .bt-folds th { padding: 3px 8px; border-bottom: 1px solid #22262d; }
+.bt-folds th { text-align: left; color: var(--dim); font-weight: 500; }
+.backtest .equity { display: block; }
+
+/* Derivatives panel */
+.deriv-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.deriv-table td, .deriv-table th { padding: 3px 6px; border-bottom: 1px solid #22262d; }
+.deriv-table th { text-align: left; color: var(--dim); font-weight: 500; }
+
+/* Liquidations: two lines per venue. The venue line carries the count and the window it covers; the long and short
+   figures sit on the line beneath, right-aligned, so both are readable inside a 240px column. The six-column version
+   was 351px wide inside a 291px panel at 1440, and its short figure rendered as "$96". Fixed layout and no sideways
+   scroll: if these two numbers do not fit, the panel has failed at the one comparison it exists for. */
+.liq-table { table-layout: fixed; }
+.liq-table th, .liq-table td { white-space: normal; overflow-wrap: anywhere; }
+.liq-table th:nth-child(2), .liq-table th:nth-child(3), .liq-table td:nth-child(2), .liq-table td:nth-child(3) { width: 72px; padding-right: 0; }
+.liq-table th:first-child { width: auto; }
+.liq-table .liq-venue td { border-bottom: none; padding-bottom: 0; }
+.liq-table .liq-venue + tr td { border-bottom: 1px solid var(--line); }
+
+/* Funding and open interest: the same defect the fills table had, one panel down. Three tables of five columns in a
+   265px column measured 297px wide at 1360, so the right column scrolled sideways and the open-interest figures were
+   the ones off the edge. Fixed layout and wrapping instead: nothing in this column may scroll sideways, at any width. */
+.fit-table { table-layout: fixed; width: 100%; }
+.fit-table th, .fit-table td { white-space: normal; overflow-wrap: anywhere; }
+.fit-table th:first-child, .fit-table td:first-child { width: 30%; }
+
+/* Any five-column number table in the right rail (the live funding table and both stored-history tables): a rate or a
+   volume broken across two lines is a wrong number, not a tight layout. "-0.0" over "030%" reads as two values, and
+   so does "$5.3" over "7B". Numeric cells never wrap. Five unwrapping columns need about 360px, which the rail does
+   not have (289px panel at 1440, 277px at 1200, 317px at 1024), so the layout follows the panel's own width and not
+   the window's: below 380px a row becomes two lines, venue and the first number first, then the rest with the label
+   each cell carries in its data-label. Nothing is dropped and nothing scrolls sideways. A container query is the
+   only thing that measures the panel itself; a media query would be right at one width and wrong at the next. */
+.panel.deriv { container-type: inline-size; }
+.stack-table th, .stack-table td { white-space: nowrap; }
+.stack-table td:first-child { white-space: normal; overflow-wrap: break-word; }
+.oi-ccy { display: block; }
+@container (max-width: 380px) {
+  /* A fixed-layout table hands every cell a width from its own column algorithm, and those widths survive the row
+     becoming a grid, which is how the venue name ended up in a 33px box while the ann. figure got 110px. So at this
+     width the table stops being a table: the rows are flex lines, the cells size to their own content, and the only
+     rule that matters is that a number never wraps. Cells flow onto a second line when they run out of room. */
+  .stack-table, .stack-table tbody { display: block; }
+  .stack-table thead { display: none; }
+  /* Each row starts with its own full-width line carrying the venue and the sample count, so a wrapped row can never
+     put a bare continuation under someone else's numbers, and every line of numbers begins with a label. The
+     separator is the panel's own line colour rather than the fainter one, because a row of dashes sitting directly
+     above the next row's figures reads as if the dashes were that row's. */
+  .stack-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .stack-table td:first-child .dim { white-space: nowrap; }
+  .stack-table td { display: block; width: auto; padding: 0; border: 0; white-space: nowrap; }
+  .stack-table td:first-child { flex: 1 1 100%; min-width: 0; white-space: normal; overflow-wrap: break-word; }
+  .stack-table td:nth-child(2) { flex: 0 0 auto; text-align: right; }
+  .stack-table td:nth-child(3), .stack-table td:nth-child(4) { flex: 0 0 auto; font-size: 11px; }
+  /* Open interest carries a second number (the coin amount). Letting it sit on its own line inside its cell keeps
+     that number on screen without widening the column enough to squeeze the venue name to nothing. */
+  .stack-table td:nth-child(5) { flex: 0 0 auto; white-space: nowrap; text-align: right; font-size: 11px; }
+  .stack-table td:nth-child(5) .oi-ccy { display: inline; }
+  .stack-table td[data-label]::before { content: attr(data-label) " "; }
+  /* The colour carries direction on the change columns, so dim only the cells that have no direction to show. */
+  .stack-table td:nth-child(n+3):not(.up):not(.down) { color: var(--dim); }
+}
+html, body { background: var(--bg); }
+body { color: var(--text); font: 12px/1.4 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+td, input, .verdict, .status { font-variant-numeric: tabular-nums; }
+header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; background: #000; border-bottom: 2px solid var(--amber); position: relative; }
+header::after { content: ""; position: absolute; left: 0; bottom: -6px; height: 2px; width: 34%; background: linear-gradient(90deg, var(--teal), transparent); }
+.logo { display: inline-flex; align-items: center; gap: 12px; }
+.logo-mark { width: 42px; height: 42px; }
+header b, .logo b { font-size: 28px; font-weight: 800; letter-spacing: 6px; color: var(--amber); text-transform: uppercase; }
+.tagline { color: var(--dim); font-size: 11px; border-left: 1px solid var(--line-2); padding-left: 14px; letter-spacing: .5px; }
+.status { margin-left: auto; color: var(--teal); }
+.grid { display: grid; gap: 8px; padding: 8px; height: calc(100vh - 150px); }
+.col-left, .col-right, .col-main { gap: 8px; }
+.panel { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 0; padding: 10px 12px; }
+.panel::before, .panel::after { content: ""; position: absolute; width: 10px; height: 10px; pointer-events: none; }
+.panel::before { top: 0; left: 0; border-top: 2px solid var(--amber); border-left: 2px solid var(--amber); }
+/* The corner brackets sit inside the box, not 1px outside it. A panel is a scroll container below 1280px, and a
+   pseudo-element pinned to right: -1px counts towards its scrollWidth: the order book measured 15px and the spot
+   panel 18px of scrollable overflow at 1200 with nothing in the DOM wider than the panel, because a descendant walk
+   cannot see pseudo-elements. The bracket moves 1px inward and the overflow disappears. */
+.panel::after { bottom: 0; right: 0; border-bottom: 2px solid var(--teal); border-right: 2px solid var(--teal); }
+.panel h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line-2); color: var(--amber); font-size: 11.5px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; }
+.panel h3::before { content: ""; width: 9px; height: 10px; flex: none; background: var(--amber); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.panel h3 span, .panel h3 small { color: var(--dim); font-weight: 400; letter-spacing: .4px; }
+th { color: var(--dim); font-size: 10.5px; letter-spacing: .8px; text-transform: uppercase; font-weight: 600; border-bottom: 1px solid var(--line); }
+tbody tr:hover, tr.sel { background: #1a1409; }
+tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+.up { color: var(--up); } .down { color: var(--down); } .dim { color: var(--dim); }
+button { background: #0b0b0b; color: var(--amber-2); border: 1px solid var(--line-2); border-radius: 0; padding: 3px 10px; text-transform: uppercase; font-size: 11px; letter-spacing: .6px; }
+button:hover { background: #1a1409; border-color: var(--amber); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+button.active { background: var(--amber); color: #000; border-color: var(--amber); font-weight: 800; }
+/* function-key labels on the main tab buttons (visual only) */
+.tabs button:nth-of-type(1)::before { content: "F1 "; opacity: .55; }
+.tabs button:nth-of-type(2)::before { content: "F2 "; opacity: .55; }
+.tabs button:nth-of-type(3)::before { content: "F3 "; opacity: .55; }
+.chart { border: 1px solid var(--line); border-radius: 0; background: #000; }
+.bar.bid { background: var(--up); } .bar.ask { background: var(--down); }
+.spread { color: var(--amber); border-color: var(--line-2); }
+.warn { background: #0d0a04; border: 1px solid var(--line-2); border-left: 3px solid var(--amber); color: #d9cfb5; border-radius: 0; }
+input, select, .bt-controls input[type="number"], .alert-form select, .alert-form input, .paper input, .risk-form input { background: #000; border: 1px solid var(--line-2); color: var(--amber-2); border-radius: 0; padding: 3px 6px; }
+.bt-controls button, .alert-form button { background: #0b0b0b; color: var(--amber-2); border: 1px solid var(--amber); border-radius: 0; }
+.bt-controls button:hover, .alert-form button:hover { background: var(--amber); color: #000; }
+.bt-controls button:disabled { color: var(--dim); border-color: var(--line-2); }
+.alerts .link, .news-list a { color: var(--teal); }
+.bt-metrics td, .bt-folds td, .bt-folds th, .deriv-table td, .deriv-table th, .alert-rules li, .alert-row { border-color: var(--line); }
+.backtest h4 { color: var(--amber); } .bt-controls label, .risk-form label { color: var(--dim); }
+.liq-bar { background: #0d0d0d; border-radius: 0; } .liq-bar .down { background: var(--down); } .liq-bar .up { background: var(--up); }
+.heat-tile { border-radius: 0; }
+footer { background: #000; border-top: 1px solid var(--line-2); color: var(--dim); }
+::-webkit-scrollbar { width: 9px; height: 9px; } ::-webkit-scrollbar-thumb { background: #2a2214; border-radius: 0; } ::-webkit-scrollbar-track { background: transparent; }
+@media (max-width: 1000px) { header b, .logo b { font-size: 19px; letter-spacing: 3px; } .logo-mark { width: 30px; height: 30px; } .grid { height: auto; } }
+
+/* shell: header search, main nav, pages */
+.logo-link { text-decoration: none; }
+.search { position: relative; margin-left: auto; width: 360px; max-width: 40vw; }
+.search input { width: 100%; box-sizing: border-box; background: #050505; color: var(--text); border: 1px solid var(--line-2); padding: 6px 10px; font: inherit; }
+.dropdown { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; background: #070707; border: 1px solid var(--amber); max-height: 340px; overflow: auto; }
+.dropdown .row { display: block; padding: 6px 10px; color: var(--text); text-decoration: none; border-bottom: 1px solid var(--line); }
+.dropdown a.hit:hover { background: #1a1409; }
+.mainnav { display: flex; gap: 4px; align-items: center; padding: 6px 12px 0; border-bottom: 1px solid var(--line-2); margin-top: 8px; }
+.mainnav a { color: var(--dim); text-decoration: none; padding: 5px 14px; border: 1px solid transparent; border-bottom: none; text-transform: uppercase; letter-spacing: .8px; font-size: 11px; white-space: nowrap; }
+.mainnav a:hover { color: var(--amber-2); }
+.mainnav a.active { color: #000; background: var(--amber); font-weight: 800; }
+.mainnav .fk { opacity: .6; }
+.mainnav { flex-wrap: wrap; }
+/* Above 1366 the nav tightens its padding and hides the "research only" note, because the footer already carries
+   the same warning word for word. It does NOT stop wrapping. The row was pinned to one line for two rounds, and
+   each time a control added later (the Where to go button, then a longer status) pushed the last item off the edge
+   in a band around 1366-1460 where most laptops sit. A breakpoint keyed to a measured width is defeated by the next
+   content change; a row that is allowed to wrap has no width at which it can overflow, and no number to re-measure
+   when a label grows. The status keeps its own line when it needs one. */
+@media (min-width: 1366px) {
+  .mainnav { gap: 2px; }
+  .mainnav a { padding: 5px 6px; letter-spacing: .3px; font-size: 10px; }
+  .mainnav .navnote { display: none; }
+}
+/* The status is the widest thing in the row and the last to be read, so it may fall to its own line and never
+   ellipsizes: "live: Bin" would be worse than a second line. */
+.mainnav .navstatus { margin-left: auto; white-space: normal; text-align: right; }
+.navnote { margin-left: 14px; }
+.navstatus { margin-left: auto; }
+.page { padding: 8px; display: grid; gap: 8px; }
+.page a { color: var(--teal); }
+.kv { display: flex; flex-wrap: wrap; gap: 24px; margin: 6px 0; }
+.kv div { display: grid; gap: 2px; }
+.kv b { font-size: 16px; }
+.desc { max-width: 110ch; color: #cfc7b3; }
+.mono { font-family: inherit; word-break: break-all; }
+.page table { width: 100%; border-collapse: collapse; }
+.page td, .page th { text-align: left; padding: 3px 8px; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.toolbar input { background: #050505; color: var(--text); border: 1px solid var(--line-2); padding: 5px 8px; font: inherit; }
+@media (max-width: 1000px) { .search { width: 100%; max-width: none; } header { flex-wrap: wrap; } }
+
+/* Phase 2: chart controls, watchlist, panels menu */
+.controls { display: grid; gap: 2px; }
+.controls .toolbar { margin: 2px 0; }
+.chip { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-size: 11px; margin-right: 6px; white-space: nowrap; }
+.chip input { accent-color: var(--amber); }
+.chartwrap { display: flex; flex-direction: column; gap: 2px; }
+.chartnote, .panelabel { padding: 2px 4px; }
+select { background: var(--panel-2); color: var(--amber-2); border: 1px solid var(--line-2); padding: 3px 6px; font: inherit; }
+button.x { padding: 0 6px; text-transform: none; }
+.menu { position: relative; display: inline-block; }
+.menu summary { cursor: pointer; color: var(--amber-2); text-transform: uppercase; font-size: 11px; letter-spacing: .6px; border: 1px solid var(--line-2); padding: 3px 10px; list-style: none; }
+.menubody { position: absolute; right: 0; z-index: 30; background: var(--panel); border: 1px solid var(--amber); padding: 8px; display: grid; gap: 4px; min-width: 190px; }
+.themebtn { margin-left: 12px; }
+
+/* Light theme */
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="light"] {
+  --bg: #f6f2e7; --panel: #ffffff; --panel-2: #faf7ee; --line: #e3dcc7; --line-2: #cfc5aa;
+  --text: #1d1a12; --dim: #6f6753; --amber: #b86500; --amber-2: #8f4f00; --teal: #00796b; --up: #0f9d58; --down: #d93025;
+}
+html[data-theme="light"] header, html[data-theme="light"] footer, html[data-theme="light"] .chart, html[data-theme="light"] input,
+html[data-theme="light"] select, html[data-theme="light"] .search input, html[data-theme="light"] .toolbar input { background: #fff; }
+/* The panel forms carry their own dark fill and their own #ddd text further up this file, and a class or attribute
+   selector outranks the plain `input` rule above, so in light theme the backtest's four number fields kept a hard
+   black fill while every other control went white, and the paper, risk and alert fields kept grey text on white.
+   Named here at the same specificity, so the theme reaches every field a reader types in. */
+html[data-theme="light"] .bt-controls input[type="number"], html[data-theme="light"] .bt-controls input.bt-size,
+html[data-theme="light"] .alert-form input, html[data-theme="light"] .alert-form select,
+html[data-theme="light"] .paper input, html[data-theme="light"] .risk-form input { background: #fff; color: var(--text); }
+html[data-theme="light"] .dropdown, html[data-theme="light"] .menubody { background: #fff; }
+html[data-theme="light"] button, html[data-theme="light"] .bt-controls button, html[data-theme="light"] .alert-form button { background: #faf7ee; color: var(--amber-2); border-color: var(--line-2); }
+html[data-theme="light"] button:hover { background: #f0e8d0; }
+html[data-theme="light"] button.active, html[data-theme="light"] .mainnav a.active { background: var(--amber); color: #fff; }
+html[data-theme="light"] tbody tr:hover, html[data-theme="light"] tr.sel, html[data-theme="light"] .dropdown a.hit:hover { background: #f3ecd6; }
+html[data-theme="light"] .warn { background: #fff7e0; color: #5a4300; border-color: var(--line-2); }
+html[data-theme="light"] .desc { color: #3a3527; }
+html[data-theme="light"] header b, html[data-theme="light"] .logo b { color: var(--amber); }
+html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #cfc5aa; }
+html[data-theme="light"] .panel h3 { color: var(--amber); }
+
+.stats { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 8px 0 12px; font-size: 13px; }
+.stats b { color: var(--amber, #ffb000); }
+table.chain td, table.chain th { text-align: right; }
+table.chain td:nth-child(4), table.chain th:nth-child(4) { text-align: center; }
+
+/* Phones and narrow windows: chart first, panels below, nothing scrolls sideways. */
+@media (max-width: 1000px) {
+  .col-main { order: -1; overflow: visible; }
+  .col-left, .col-right { overflow: visible; }
+  .chartwrap, .col-main { min-width: 0; max-width: 100%; }
+  .toolbar, .tabs { flex-wrap: wrap; }
+  .toolbar button, .toolbar select, .toolbar input { min-height: 34px; }
+  .drawstyle { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  .paramrow { display: flex; flex-wrap: wrap; gap: 6px; }
+}
+@media (max-width: 1000px) { .chartgrid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+@media (max-width: 700px) { .chartgrid { grid-template-columns: minmax(0, 1fr) !important; } }
+
+/* Order-flow: depth chart and big prints */
+.depth-chart { display: block; margin: 4px 0 2px; }
+.big-print { color: var(--amber); font-weight: 600; }
+
+/* News: rows that open a detail view */
+.news-row { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #1b2026; padding: 5px 2px; cursor: pointer; color: inherit; font: inherit; }
+.news-row:hover { background: #12161b; }
+/* The meta chips wrap as whole chips, not as individual words: without the nowrap each chip broke onto two
+   lines inside a one-line row and the card read as smeared text at a glance. */
+.news-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 10.5px; color: var(--dim); margin-bottom: 1px; }
+.news-meta > * { white-space: nowrap; }
+.news-src { color: var(--amber); font-size: 10.5px; letter-spacing: .3px; text-transform: uppercase; }
+/* Theme variables, not fixed greys: a chip hardcoded to #d8d8d8 was invisible on the light theme's white panel. */
+.asset-chip { border: 1px solid var(--line-2); border-radius: 2px; padding: 0 3px; font-size: 9.5px; color: var(--text, #d8d8d8); }
+/* Theme-aware: a hardcoded near-white left the headline washed out on the light theme, which read as a
+   faint ghost of the description sitting above the real one. */
+.news-head { display: block; font-size: 12px; color: var(--text); line-height: 1.25; font-weight: 600; }
+.news-sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 1.3; margin-top: 1px; }
+.news-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.62); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
+.news-detail { background: #0c0e11; border: 1px solid var(--amber); max-width: 640px; width: 100%; max-height: 82vh; overflow-y: auto; padding: 14px 16px; }
+.news-detail h4 { margin: 6px 0 4px; font-size: 15px; color: #fff; line-height: 1.3; }
+.news-detail a { color: var(--teal); }
+.news-detail-top { display: flex; gap: 10px; align-items: center; }
+.news-close { margin-left: auto; background: none; border: 1px solid #333; color: #aaa; font-size: 10px; padding: 1px 6px; cursor: pointer; }
+
+/* AI brief overlay */
+.news-detail.brief { max-width: 720px; }
+.news-detail h4 { color: var(--amber); font-size: 12px; margin: 12px 0 4px; letter-spacing: .3px; text-transform: uppercase; }
+.brief-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
+.brief-list li { border-left: 2px solid #2a2e35; padding-left: 8px; }
+.brief-raw { white-space: pre-wrap; font-size: 11px; color: #d0d0d0; background: #0a0c0f; border: 1px solid #222; padding: 8px; max-height: 300px; overflow: auto; }
+.news-export { background: none; border: 1px solid var(--amber); color: var(--amber); font-size: 10px; padding: 1px 7px; cursor: pointer; }
+.news-export:disabled { opacity: .5; cursor: default; }
+
+/* News: new-story badge and the per-story deep read */
+.news-new { margin-left: 8px; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--amber, #f0a030); color: #111; border: none; cursor: pointer; }
+.story-read { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.story-read h5 { margin: 12px 0 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber, #f0a030); }
+.story-read ul { margin: 4px 0 4px 16px; padding: 0; }
+.story-read li { margin: 2px 0; }
+/* Order Flow desk: footprint ladder, delta chart, tape tables. */
+.of-wrap { overflow-x: auto; overflow-y: auto; max-height: 520px; border: 1px solid var(--line); border-radius: 4px; }
+/* Full-screen footprint: the ladder fills the viewport and the wrapper stops capping its height, so the extra rows
+   the full-screen grid computes are actually reachable. */
+.panel.of-full { position: fixed; inset: 0; z-index: 60; margin: 0; border-radius: 0; overflow: auto; background: var(--bg); }
+.panel.of-full .of-wrap { max-height: none; }
+.of-grid { border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; width: 100%; }
+.of-grid th, .of-grid td { padding: 1px 6px; white-space: nowrap; text-align: right; border-bottom: 1px solid var(--line); }
+.of-grid thead th { position: sticky; top: 0; background: var(--panel-2); color: var(--dim); font-weight: 600; z-index: 1; }
+.of-grid .of-px { position: sticky; left: 0; background: var(--panel-2); color: var(--dim); text-align: left; }
+.of-cell .of-sell { color: var(--down); }
+.of-cell .of-buy { color: var(--up); }
+.of-cell .of-x { color: var(--dim); margin: 0 2px; font-size: 9px; }
+.of-cell.of-imb { background: rgba(255, 162, 31, 0.14); font-weight: 700; }
+.of-cell.of-imb.of-ask { box-shadow: inset 0 0 0 1px rgba(61, 220, 132, 0.55); }
+.of-cell.of-imb.of-bid { box-shadow: inset 0 0 0 1px rgba(255, 75, 75, 0.55); }
+.of-grid .of-foot td { border-top: 1px solid var(--line-2); font-weight: 700; }
+/* The per-bar summary is six short numbers: it should size to its content instead of stretching across the page. */
+.page table.of-barimb { width: auto; }
+.of-barimb th, .of-barimb td { text-align: right; padding: 2px 12px; white-space: nowrap; }
+.of-barimb th:first-child, .of-barimb td:first-child { text-align: left; }
+.of-rowlink { cursor: pointer; }
+.of-rowlink:hover td { background: var(--panel-2); }
+.of-detail td { background: var(--panel-2); text-align: left; padding: 6px 8px; }
+.of-svg { width: 100%; height: 180px; display: block; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px;  max-width: calc(100vw - 32px); }
+/* News desk: clustered stories, impact basis, coin filter chips. */
+.news-tier { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.9; }
+/* How many outlets carried a story. A single-outlet story is marked, because one carrier is not confirmation. */
+.news-corr { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.85; padding: 0 4px; border: 1px solid var(--line-2); border-radius: 3px; }
+.news-corr.single { color: var(--amber); border-color: var(--amber); opacity: 1; }
+.impact { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 10px; font-weight: 700; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line-2); color: var(--amber, #ffa21f); }
+.news-also { display: block; margin-top: 3px; opacity: 0.9; }
+.news-basis { display: block; margin-top: 2px; opacity: 0.85; }
+.news-chips { flex-wrap: wrap; gap: 4px; }
+.asset-chip.active { background: var(--amber, #ffa21f); color: #111; border-color: var(--amber, #ffa21f); }
+.news-changed { margin: 6px 0 2px; }
+
+/* Publication order in the story view. The heading was inheriting the browser default and reading as dim grey on the
+   dark modal, so it gets the same amber h5 treatment as the other story sections. */
+.news-timeline { margin: 12px 0 0; }
+.news-timeline h5 { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber, #f0a030); }
+.news-timeline ol { margin: 6px 0 0; padding-left: 18px; }
+.news-timeline li { margin-bottom: 4px; }
+.news-timeline a { color: #9cc4ff; text-decoration: none; }
+.news-timeline a:hover { text-decoration: underline; }
+
+/* The deep-read overlay is deliberately dark in both themes, but its text was inheriting the page's theme colour,
+   which is near-black on the light theme: the whole story body rendered black on black. Its colours are set here
+   instead of inherited, so the panel reads the same whichever theme the page is in. */
+.news-detail { color: #ece7db; }
+.news-detail p, .news-detail li, .news-detail td, .news-detail th, .news-detail span { color: inherit; }
+.news-detail .dim, .news-detail .dim.small, .news-detail .small.dim { color: #a49c88; }
+.news-detail .warn { color: #ffb347; }
+.news-detail .up { color: var(--up, #26a69a); }
+.news-detail .down { color: var(--down, #ef5350); }
+.news-detail h5 { color: var(--amber, #f0a030); }
+
+/* An active tab or chip fills with amber, but the price and change spans inside it kept their own dim, up and down
+   colours, which are unreadable on that fill. Inside an active control they inherit its own text colour instead;
+   the sign in front of the number still carries the direction. */
+button.active .dim, button.active .up, button.active .down, button.active .small,
+.mainnav a.active .dim, .mainnav a.active .up, .mainnav a.active .down,
+.asset-chip.active .dim, .asset-chip.active .up, .asset-chip.active .down { color: inherit; }
+
+/* Two hover and disabled states were painted with hardcoded dark fills, which on the light theme left dark text on a
+   dark fill. They follow the theme now, like every other surface. */
+html[data-theme="light"] .news-row:hover { background: #f3ecd6; }
+html[data-theme="light"] .bt-controls button:disabled { background: #e9e2cd; color: var(--dim); }
+
+/* Phone width: the chart and panel controls collapse behind one control, so the chart is near the top of the page
+   instead of nine thousand pixels down past eleven chart types and twenty-two indicator checkboxes. */
+/* Below 1600px the control stack starts collapsed: about 450px of controls above a 460px chart leaves a laptop
+   showing a sliver of chart and a projector showing none. 1440 is a common laptop, so the break is above it, not
+   below. Above 1600 nothing changes: no toggle, everything open. */
+.ctl-toggle { display: none; }
+@media (max-width: 1599px) {
+  .ctl-toggle { display: block; width: 100%; margin-bottom: 6px; }
+  .ctl-body:not(.open) { display: none; }
+}
+
+/* The mark a scrollable panel carries while there is more to see in that direction. Inset shadows sit inside the
+   panel's own box, so they never change its size or push a table's columns around. */
+.more-right { box-shadow: inset -16px 0 14px -14px rgba(245, 166, 35, .85); }
+.more-left { box-shadow: inset 16px 0 14px -14px rgba(245, 166, 35, .85); }
+.more-left.more-right { box-shadow: inset 16px 0 14px -14px rgba(245, 166, 35, .85), inset -16px 0 14px -14px rgba(245, 166, 35, .85); }
+
+/* Narrow windows: the twelve-section nav collapses to the active tab plus one control, so a visitor sees a price
+   before four rows of labels. It used to collapse only at phone width, which left a band from about 1100 to 1355
+   where the full nav was wider than the window and the whole page scrolled sideways. It now collapses at the same
+   1360 breakpoint as the layout, so the page changes once as the window narrows instead of twice. */
+.navtoggle { display: none; }
+@media (max-width: 1365.98px) {
+  .navtoggle { display: inline-block; }
+  /* Between a laptop and a wide monitor the thirteen tabs need about 1420px on one line. Rather than squeeze the
+     labels to nothing or invent a second layout, the row wraps from here down, which is the same behaviour it
+     already had below 1100. The status text goes to its own line instead of pushing the document wider. */
+  .mainnav { flex-wrap: wrap; gap: 4px; }
+  .mainnav .navstatus { margin-left: 0; flex-basis: 100%; padding: 2px 0 4px; }
+  .mainnav:not(.open) a:not(.active) { display: none; }
+  .mainnav:not(.open) .navnote { display: none; }
+}
+
+/* The one-line "where to go" strip. It sits under the search bar, costs a single line, never covers the chart,
+   and the list only opens when the reader asks for it. */
+.tour { border-bottom: 1px solid var(--line-2); }
+.tour-line { display: flex; gap: 8px; align-items: center; padding: 3px 12px; }
+.tour-line .tourbtn { font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; background: transparent; color: var(--amber); border: 1px solid var(--line-2); padding: 2px 8px; cursor: pointer; }
+.tour-line .tourx { margin-left: auto; background: transparent; border: none; color: var(--dim); font: inherit; cursor: pointer; padding: 0 4px; }
+.tour-list { list-style: none; margin: 0; padding: 4px 12px 8px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.tour-list li { display: flex; gap: 6px; align-items: baseline; }
+.tour-list button { font: inherit; background: transparent; border: 1px solid var(--line-2); color: var(--text); padding: 2px 8px; cursor: pointer; }
+.tour-list button:hover { border-color: var(--amber); color: var(--amber-2); }
+@media (max-width: 760px) { .tour-line { flex-wrap: wrap; } .tour-list { flex-direction: column; } }
+
+/* The nav-row control that reopens the list mid-demo, and the phone rule: at phone width the strip itself takes
+   no height at all, so the chart is not pushed further down; the nav button is the way in. */
+.nav-tour { font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; background: transparent; color: var(--amber); border: 1px solid var(--line-2); padding: 4px 10px; cursor: pointer; }
+.nav-tour:hover { border-color: var(--amber); }
+@media (max-width: 760px) {
+  .tour-line { display: flex; gap: 6px; padding: 4px 8px; }
+  .tour-line .tour-lead { display: none; }
+  .tour-line .tour-short { display: inline; }
+  .tour-list { padding: 4px 8px 8px; }
+}
+.tour-short { display: none; }
+/* The brief outline that marks a panel the tour just jumped to, so the eye lands where the jump went. */
+.jump-hit { outline: 1px solid var(--amber); outline-offset: 2px; }
+
+/* Below 1360px the chart takes the top of the page. On a laptop or a projector the chart is the product and a
+   watchlist is not, so the watchlist, signal and alerts panels move under it instead of above it, laid out as cards
+   rather than one long column. The coin row and the timeframe row live inside the main column, so they stay
+   directly above the chart where they drive it. This is the same 1360 breakpoint as the nav, so the page changes
+   once as the window narrows. A flex column rather than a grid order, because the grid carries a fixed height
+   further up this file and squeezing three rows into it made the panels overlap the chart. */
+@media (max-width: 1359.98px) {
+  .grid { display: flex; flex-direction: column; height: auto; }
+  .col-main { order: -1; overflow: visible; min-width: 0; max-width: 100%; }
+  .col-left, .col-right { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; overflow: visible; }
+}
+
+/* Backtest honesty: the held-back number is the headline, and the sentence about it is meant to be impossible to miss. */
+.bt-headline { margin: 10px 0 6px; padding: 8px 10px; border: 1px solid var(--line-2); background: #080a0d; }
+.bt-headline-num { font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -.5px; }
+.bt-verdict { margin: 6px 0 10px; padding: 7px 10px; border: 1px solid var(--line-2); border-left: 3px solid var(--dim); background: #0a0c10; }
+.bt-verdict b { display: block; font-size: 13px; margin-bottom: 2px; }
+.bt-verdict .small { color: var(--dim); }
+.bt-verdict.edge-dies { border-left-color: var(--down); background: #150a0a; }
+.bt-verdict.edge-dies b { color: var(--down); }
+.bt-verdict.edge-weakens, .bt-verdict.no-edge-in-sample { border-left-color: var(--amber); }
+.bt-verdict.edge-weakens b, .bt-verdict.no-edge-in-sample b { color: var(--amber); }
+.bt-verdict.edge-holds { border-left-color: var(--up); }
+.bt-verdict.edge-holds b { color: var(--up); }
+.bt-verdict.cost { border-left-color: var(--amber); background: #120e06; }
+.bt-verdict.cost b { color: var(--amber); }
+.bt-split th { color: var(--dim); font-weight: 500; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.bt-cands { margin: 6px 0 2px; }
+.bt-cands summary { cursor: pointer; }
+.bt-cands table { margin-top: 4px; }
+html[data-theme="light"] .bt-headline { background: #fff; }
+html[data-theme="light"] .bt-verdict { background: #fffdf7; }
+html[data-theme="light"] .bt-verdict.edge-dies { background: #fdf1f0; }
+html[data-theme="light"] .bt-verdict.cost { background: #fff8e8; }
+
+/* The legacy comparison table is four columns and an inline equity curve, which is about 480px of content in a
+   phone-width panel. Below 480 it stacks into one column per row instead of clipping: every number stays, and only
+   the curve goes, because every figure on the curve is also printed as text in the same table. */
+@media (max-width: 480px) {
+  .bt-legacy td { display: block; width: auto; }
+  .bt-legacy td.r { padding-left: 16px; text-align: left; }
+  .bt-legacy td.bt-eq { display: none; }
+  /* The walk-forward table is six columns of short numbers. Tighter type fits it whole, which is better than
+     making the reader scroll the panel sideways for the last two columns. Nothing is dropped. */
+  .bt-folds { font-size: 10px; }
+  .bt-folds td, .bt-folds th { padding: 2px 3px; }
+}
+
+/* At exactly 1360 the full nav is one pixel from full and the tour button was the element that gave, wrapping
+   "where to go" onto two lines right on the breakpoint edge. Two pixels of padding per tab buys back the 26px it
+   needs; the button is told not to wrap so the label cannot break again, and the padding comes back above 1400
+   where there is room for it. */
+@media (min-width: 1100px) {
+  .mainnav a { padding: 5px 5px; }
+  .mainnav .tourbtn { white-space: nowrap; }
+}
+@media (min-width: 1400px) {
+  .mainnav a { padding: 5px 6px; }
+}
+
+/* Phone-width overflow cue. A table wider than its panel looks finished when it is not, and the inset shadow
+   already on a scrolling box is too quiet to notice on a phone. This badge is fixed to the corner of the
+   viewport, so it adds nothing to any scroller's width and can honestly disappear when the reader reaches the
+   end. scrollHint.ts shows it only while a box on screen really has more to the right, and only at 760px and
+   under. Type sizes are untouched: the panel scrolls, as it should. */
+.more-cue { display: none; position: fixed; right: 10px; bottom: 10px; z-index: 70; padding: 4px 11px;
+  font-size: 11px; font-weight: 700; letter-spacing: .3px; color: #0b0f14; background: var(--amber);
+  border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .7); pointer-events: none; opacity: .92; }
