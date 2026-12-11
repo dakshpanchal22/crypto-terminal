@@ -304,7 +304,7 @@ export function OrderFlowView() {
         </div>
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
         {candleErr && <div className="warn">The candle refresh stopped answering ({candleErr}), so the ladder below is the last good read rather than the current one.</div>}
-        <Fresh at={candleAt} every="20 s" failedAt={failAt} />
+        <Fresh at={candleAt} every="20 s" failedAt={failAt} waiting="order flow from the venues" />
         {ctVal === null && (
           <div className="warn">
             Contract size could not be read from OKX, so every size on this page is in contracts, not coins. The read is retried
