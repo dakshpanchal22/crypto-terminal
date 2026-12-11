@@ -15,6 +15,7 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
   const [input, setInput] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [at, setAt] = useState<number | null>(null);
+  const [nonce, setNonce] = useState(0);
   const [failAt, setFailAt] = useState<number | null>(null);
   const syms = lists[active] ?? [];
   const key = syms.join(",");
@@ -34,7 +35,7 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
     go();
     const t = setInterval(go, 15000);
     return () => { dead = true; clearInterval(t); };
-  }, [key, onScreen]);
+  }, [key, onScreen, nonce]);
 
   async function add() {
     const s = cleanPair(input);
@@ -83,7 +84,7 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
       {syms.length === 0 && <p className="dim small">Empty list. Add a pair below.</p>}
       <div className="toolbar"><input aria-label="Add pair" placeholder="Add pair, e.g. LINKUSDT" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} style={{ width: 150 }} /><button onClick={() => void add()}>add</button></div>
       {msg && <p className="small down">{msg}</p>}
-      <Fresh at={at} every="15 s" failedAt={failAt} waiting="the watchlist prices" />
+      <Fresh at={at} every="15 s" failedAt={failAt} waiting="the watchlist prices" onRetry={() => setNonce((n) => n + 1)} />
             <p className="small dim">Saved in this browser only. Order book and trades stream for the six default pairs only.</p>
     </div>
   );
