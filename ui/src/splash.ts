@@ -2,8 +2,10 @@
 // instantly; this module moves its progress bar with real readiness and fades it out.
 // Rule: show it long enough to feel intentional (MIN_MS), never longer than MAX_MS.
 
-export const MIN_MS = 1500; // measured from page navigation start, so slow loads do not wait extra
-export const MAX_MS = 6000;
+// The brand moment is short on purpose: the intro is the first paint, not a gate. A visitor can click or press a
+// key to leave it at once, and it never outlasts MAX_MS even if the markets never answer.
+export const MIN_MS = 900; // measured from page navigation start, so a slow load does not wait extra
+export const MAX_MS = 2200;
 
 export interface BootStage {
   progress: number; // 0..1
@@ -36,6 +38,30 @@ export function dismissBoot(): void {
   if (typeof document === "undefined") return;
   const el = document.getElementById("boot");
   if (!el || el.classList.contains("done")) return;
+  if (typeof performance !== "undefined" && !performance.getEntriesByName("ks-intro-dismissed").length) {
+    performance.mark("ks-intro-dismissed");
+  }
   el.classList.add("done");
   setTimeout(() => el.remove(), 600);
+}
+
+/** The intro never traps a visitor: a click, a tap or any key press leaves it at once. */
+export function dismissOnFirstInput(): () => void {
+  if (typeof window === "undefined") return () => {};
+  const done = () => dismissBoot();
+  window.addEventListener("pointerdown", done, { once: true, capture: true });
+  window.addEventListener("keydown", done, { once: true, capture: true });
+  window.addEventListener("touchstart", done, { once: true, capture: true, passive: true });
+  return () => {
+    window.removeEventListener("pointerdown", done, { capture: true } as EventListenerOptions);
+    window.removeEventListener("keydown", done, { capture: true } as EventListenerOptions);
+    window.removeEventListener("touchstart", done, { capture: true } as EventListenerOptions);
+  };
+}
+
+/** Marks the first paint of a chart, once, so the cost of the intro is measurable from the page itself. */
+export function markChartVisible(): void {
+  if (typeof performance === "undefined") return;
+  if (performance.getEntriesByName("ks-chart-visible").length) return;
+  performance.mark("ks-chart-visible");
 }
