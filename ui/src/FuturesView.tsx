@@ -137,7 +137,7 @@ export function FuturesView() {
       )}
 
       {partial && <p className="dim small">Open-interest change and the long/short account split are fetched through the Krypto Shesha proxy and take a few seconds, where the venues' own numbers above arrive in well under one. A cell reading "via proxy, a few seconds", or a column headed with that note and cells reading "…", is waiting on that fetch, not stuck.</p>}
-      <Fresh at={seen || null} every="60 s" failedAt={failAt} />
+      <Fresh at={seen || null} every="60 s" failedAt={failAt} waiting="futures data from the venues" />
       <div className="small dim">
         Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
         Basis is the venue's mark price against its own spot where this browser can read it, and against OKX spot otherwise.
