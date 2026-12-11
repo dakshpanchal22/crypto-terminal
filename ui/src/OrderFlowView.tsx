@@ -73,6 +73,7 @@ export function OrderFlowView() {
   const [candleAt, setCandleAt] = useState<number | null>(null);
   const [candleErr, setCandleErr] = useState<string | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [nonce, setNonce] = useState(0);
   const bars = useRef(24);
   // The ladder is the one thing here that wants the whole screen: a footprint read across more bars than a panel
   // can hold. Full screen only changes how many rows and bars are drawn from the same measured cells, never the data.
@@ -101,7 +102,7 @@ export function OrderFlowView() {
         .catch((e) => { if (!dead) { setCandleErr(String(e?.message ?? e)); setFailAt(Date.now()); } });
     }, 20_000);
     return () => { dead = true; window.clearInterval(t); };
-  }, [coin, interval]);
+  }, [coin, interval, nonce]);
 
   useEffect(() => {
     let dead = false;
@@ -304,7 +305,7 @@ export function OrderFlowView() {
         </div>
         {errors.length > 0 && <div className="warn">Candles: {errors.join(", ")}</div>}
         {candleErr && <div className="warn">The candle refresh stopped answering ({candleErr}), so the ladder below is the last good read rather than the current one.</div>}
-        <Fresh at={candleAt} every="20 s" failedAt={failAt} waiting="order flow from the venues" />
+        <Fresh at={candleAt} every="20 s" failedAt={failAt} waiting="order flow from the venues" onRetry={() => setNonce((n) => n + 1)} />
         {ctVal === null && (
           <div className="warn">
             Contract size could not be read from OKX, so every size on this page is in contracts, not coins. The read is retried
