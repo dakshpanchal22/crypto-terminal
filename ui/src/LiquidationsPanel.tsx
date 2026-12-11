@@ -8,6 +8,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
 import { Reading } from "./states";
+import { liqVerdict } from "./liquidations";
 import {
   absorb, cascade, cascadeTone, fetchLiquidationSamples, fetchLiquidationsMany, fillsPerMinute, formatUsd,
   readBuffer, sampleSpan, spanText, type VenueBuffer, type VenueSample,
@@ -109,13 +110,13 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
       {!samples && !failAt && <Reading what="liquidations from the venues" onRetry={() => setRetry((n) => n + 1)} />}
       {!samples && failAt && <ReadFailed what="liquidations from the venues" why="both venues did not answer" onRetry={() => setRetry((n) => n + 1)} />}
 
-      {samples && samples.length > 0 && samples.every((x) => x.error) && (
+      {samples && !failAt && liqVerdict(samples) === "all-failed" && (
         <p className="small warn">
           No venue answered, so nothing here is current and nothing is a zero.{" "}
           <button onClick={() => setRetry((n) => n + 1)}>Try again</button>
         </p>
       )}
-      {samples && samples.length === 0 && (
+      {samples && !failAt && liqVerdict(samples) === "empty" && (
         <p className="small dim">
           The venues answered and reported no liquidations in this window. That is an empty result, not a failure.
         </p>
