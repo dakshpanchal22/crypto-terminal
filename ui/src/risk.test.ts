@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendSample, bookRisk, exposure, liquidationPrice, maxDrawdown, positionSize, riskReward, SizeResult } from "./risk";
+import { appendSample, bookRisk, exposure, liquidationPrice, maxDrawdown, mmrFromInput, positionSize, riskReward, SizeResult } from "./risk";
 import { newAccount, placeOrder, type PaperAccount } from "./paper";
 
 const ok = (r: any): SizeResult => {
@@ -227,5 +227,27 @@ describe("riskReward", () => {
     expect(r.rewardToRisk).toBeCloseTo(2, 9);
     expect(r.riskUsd).toBeCloseTo(10, 9);
     expect(r.rewardUsd).toBeCloseTo(20, 9);
+  });
+});
+
+describe("a blank maintenance margin", () => {
+  it("falls back to the documented default rather than 0%", () => {
+    expect(mmrFromInput("")).toBe(0.5);
+    expect(mmrFromInput("   ")).toBe(0.5);
+    expect(mmrFromInput("2")).toBe(2);
+    const blank = liquidationPrice({ entry: 100, leverage: 10, side: "long", mmrPct: mmrFromInput("") });
+    const zero = liquidationPrice({ entry: 100, leverage: 10, side: "long", mmrPct: 0 });
+    expect("liqPrice" in blank && "liqPrice" in zero).toBe(true);
+    if ("liqPrice" in blank && "liqPrice" in zero) expect(blank.liqPrice).toBeGreaterThan(zero.liqPrice);
+  });
+});
+
+describe("fees against the move", () => {
+  it("reports fees above the stop distance", () => {
+    const r = positionSize({ equity: 1000, riskPct: 1, entry: 46700, stop: 46690, feeBps: 200 });
+    expect("feesOverMove" in r).toBe(true);
+    if ("feesOverMove" in r) expect(r.feesOverMove).toBeGreaterThan(1);
+    const ok = positionSize({ equity: 1000, riskPct: 1, entry: 46700, stop: 45000, feeBps: 5 });
+    if ("feesOverMove" in ok) expect(ok.feesOverMove).toBeLessThan(1);
   });
 });
