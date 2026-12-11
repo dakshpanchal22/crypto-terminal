@@ -1,4 +1,5 @@
 import { ReadFailed } from "./Fresh";
+import { Reading } from "./states";
 import { useEffect, useMemo, useState } from "react";
 import { cachedJson } from "./profile";
 import { OPT_CCYS, atmIv, chainFor, dvolStats, dvolYearUrl, itmSide, expiries, fundingHistUrl, futuresUrl, maxPain, optionsUrl, parseDvol, parseFundingHist, parseFutures, parseOptions, putCallRatio, skew25, bsGreeks, smilePoints, spotOf, termStructure, type OptCcy, type Opt, type Fut } from "./options";
@@ -100,8 +101,9 @@ export function OptionsView() {
           {failAt && optStamp && failAt > optStamp ? ` · the read at ${hhmm(failAt)} local did not land, so this is the last good read` : ""}
           {rr.putStrike !== null && rr.callStrike !== null ? ` · 25-delta legs: put ${num0(rr.putStrike)}, call ${num0(rr.callStrike)}` : ""}
         </div>
-        {err && <div className="warn">Options unavailable: {err}</div>}
-        {!opts && !err && <div className="dim">reading Deribit option quotes...</div>}
+        {/* The failure is said once: ReadFailed above when there is nothing held, and the stamp line's own note when a
+            later read misses. Printing the request's error text here as well was a second voice and a raw string. */}
+        {!opts && !err && <Reading what="Deribit option quotes" onRetry={() => setRetry((n) => n + 1)} />}
         {opts && opts.length === 0 && <div className="warn">Deribit returned no options for {ccy}.</div>}
         {opts && opts.length > 0 && <>
           <div className="stats">
@@ -135,7 +137,7 @@ export function OptionsView() {
         <h3>Futures curve and basis <small>Deribit {ccy} futures. Basis is annualised from mark vs index.</small></h3>
         <div className="dim small">The Index column here and the Index figure above the chain are both Deribit's index price, but they come from two different Deribit books read a moment apart{futsStamp !== null && optStamp !== null ? ` (futures book read ${hhmm(futsStamp)}, options book read ${hhmm(optStamp)})` : ""}, so they can differ by a few tens of dollars. Neither is stale; each belongs to the read it came with.</div>
         {!futs && futsErr && <ReadFailed what="the Deribit futures curve" why={futsErr} onRetry={() => setRetry((n) => n + 1)} />}
-        {!futs && !futsErr && <div className="dim">reading the Deribit futures curve...</div>}
+        {!futs && !futsErr && <Reading what="the Deribit futures curve" onRetry={() => setRetry((n) => n + 1)} />}
         {futs && futs.length === 0 && <div className="warn">Futures unavailable.</div>}
         {futs && futs.length > 0 && <table><thead><tr><th>Contract</th><th>Days</th><th>Mark</th><th>Index (futures read)</th><th>Basis</th><th>Basis annualised</th><th>OI</th><th>24h volume</th></tr></thead><tbody>
           {futs.map((x) => <tr key={x.name}><td>{x.name}</td><td>{x.days === null ? "perp" : x.days.toFixed(1)}</td><td>{usd0(x.mark)}</td><td>{usd0(x.index)}</td><td>{f1(x.basisPct, 3)}%</td><td>{x.basisApr === null ? "n/a" : f1(x.basisApr, 1) + "%"}</td><td>{usdShort(x.oiUsd)}</td><td>{usdShort(x.volUsd)}</td></tr>)}
@@ -154,10 +156,18 @@ export function OptionsView() {
           {fund.length > 0 && <Spark pts={fund.map((d) => d.rate8h * 100)} label={`${ccy}-PERPETUAL funding, % per 8h (Deribit)`} />}
         </div>
         {dvolYear.length === 0 && (
-          <p className="small dim">{dvolErr ? `Deribit's volatility index did not answer (${dvolErr}), so there is no DVOL line rather than a filled-in one.` : "Reading Deribit's volatility index..."}</p>
+          <p className={dvolErr ? "small warn" : "small dim"}>
+            {dvolErr
+              ? <>Deribit&rsquo;s volatility index did not answer, so there is no DVOL line rather than a filled-in one.{" "}<button onClick={() => setRetry((n) => n + 1)}>Try again</button></>
+              : <Reading what="Deribit's volatility index" onRetry={() => setRetry((n) => n + 1)} />}
+          </p>
         )}
         {fund.length === 0 && (
-          <p className="small dim">{fundErr ? `Deribit's funding history did not answer (${fundErr}), so there is no funding line rather than a guessed one.` : "Reading Deribit's funding history..."}</p>
+          <p className={fundErr ? "small warn" : "small dim"}>
+            {fundErr
+              ? <>Deribit&rsquo;s funding history did not answer, so there is no funding line rather than a guessed one.{" "}<button onClick={() => setRetry((n) => n + 1)}>Try again</button></>
+              : <Reading what="Deribit's funding history" onRetry={() => setRetry((n) => n + 1)} />}
+          </p>
         )}
       </div>
     </div>
