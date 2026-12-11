@@ -137,17 +137,16 @@ export function NewsPanel({ symbol }: { symbol: string }) {
     <div className="panel news">
       <h3>
         News{" "}
-        {/* Zero is a claim. With a failed read and nothing held there is nothing to count, so the header says so
-            instead of printing "0 stories from 0 headlines" next to a brief that just read 24 headlines. */}
-        <span className="dim">
-          {failed && !items.length
-            ? "(feed read failed, nothing to count)"
-            : items.length
-              // The count of feeds that answered is printed against the number that were tried, so a panel showing
-              // fewer headlines than usual reads as a feed problem rather than a quiet news day.
-              ? `(${clusters.length} stories from ${items.length} headlines${sources.length ? `, ${up.length} of ${sources.length} sources answering` : ""}${singleCount ? `, ${singleCount} with only one outlet` : ""})`
-              : busy ? "(reading the feeds...)" : "(the feeds answered and carried no stories)"}
-        </span>
+        {/* Zero is a claim, and the header only counts what it has. With no stories held there is nothing to count,
+            so the header stays empty and the state line below says the one thing there is to say: reading, failed,
+            or empty. Two lines describing the same state is how a panel ends up saying it twice. */}
+        {items.length > 0 && (
+          <span className="dim">
+            {/* The count of feeds that answered is printed against the number that were tried, so a panel showing
+                fewer headlines than usual reads as a feed problem rather than a quiet news day. */}
+            {`(${clusters.length} stories from ${items.length} headlines${sources.length ? `, ${up.length} of ${sources.length} sources answering` : ""}${singleCount ? `, ${singleCount} with only one outlet` : ""})`}
+          </span>
+        )}
         {diff.added.length > 0 && <button className="news-new" onClick={() => setNewOnly((v) => !v)} title="Headlines that were not in the feed at your last check. Click to show only those.">{diff.added.length} new</button>}
       </h3>
       <div className="news-market">
