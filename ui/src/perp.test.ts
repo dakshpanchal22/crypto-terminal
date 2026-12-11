@@ -34,3 +34,19 @@ describe("Bitget perp candles", () => {
     expect(c[0].volume).toBe(11);
   });
 });
+
+describe("perp failure text", () => {
+  it("says a venue did not answer instead of repeating the fetch error", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as any;
+    try {
+      const { fetchPerpCandles, fetchPerpTrades } = await import("./perp");
+      const c = await fetchPerpCandles("BTC", "1m");
+      expect(c.candles).toEqual([]);
+      expect(c.errors).toEqual(["OKX did not answer", "Bitget did not answer"]);
+      expect(c.errors.join(" ")).not.toContain("Failed to fetch");
+      const t = await fetchPerpTrades("BTC");
+      expect(t.errors.join(" ")).not.toContain("Failed to fetch");
+    } finally { globalThis.fetch = realFetch; }
+  });
+});
