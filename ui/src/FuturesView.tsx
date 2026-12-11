@@ -6,6 +6,7 @@ import { cascade, cascadeTone, fetchLiquidationsMany, formatUsd, type Liq } from
 import { PerpChart } from "./PerpChart";
 import { pctOf } from "./format";
 import { Fresh } from "./Fresh";
+import { Reading } from "./states";
 
 const REFRESH_MS = 60_000;
 
@@ -40,7 +41,7 @@ export function FuturesView() {
         fetchFuturesDirect(FUT_MAJORS).then((r) => { if (!dead && first) { setRows(r.rows); setPartial(true); setSeen(Date.now()); } }).catch(() => {});
       }
       fetchFutures(FUT_MAJORS).then((r) => { if (!dead) { first = false; setRows(r.rows); setPartial(false); setProxied(r.proxied); setSeen(Date.now()); setErr(null); setFailAt(null); } }).catch((e) => { if (!dead) { setErr(String(e.message ?? e)); setFailAt(Date.now()); } });
-      fetchLiquidationsMany(FUT_MAJORS.map((c) => c + "USDT")).then((r) => { if (!dead) { setLiqs(r.liqs); setLiqErrors(r.errors); } }).catch((e) => { if (!dead) setLiqErrors([String((e as Error)?.message ?? e).slice(0, 60)]); });
+      fetchLiquidationsMany(FUT_MAJORS.map((c) => c + "USDT")).then((r) => { if (!dead) { setLiqs(r.liqs); setLiqErrors(r.errors); } }).catch(() => { if (!dead) setLiqErrors(["no answer"]); });
     };
     load();
     const t = setInterval(load, REFRESH_MS);
@@ -84,7 +85,7 @@ export function FuturesView() {
       )}
 
       {err && <div className="warn">Futures data failed: {err}</div>}
-      {!rows && !err && <p className="dim">Loading funding and open interest from the venues...</p>}
+      {!rows && !err && <Reading what="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />}
 
       {rows && (
         <div style={{ overflowX: "auto" }}>
