@@ -73,7 +73,7 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
       </table>
       {best && <p className="small dim">Funding {pct(best.fundingRate)} on {best.venue}: {fundingTone(best.fundingRate!)}.</p>}
       {spread !== null && <p className="small dim">Cross-venue funding spread: {pct(spread)} (wide spreads can mean arbitrage or stress).</p>}
-      <Fresh at={when} every="every minute" failedAt={failAt} />
+      <Fresh at={when} every="every minute" failedAt={failAt} waiting="funding and open interest from the venues" />
     </div>
   );
 }
