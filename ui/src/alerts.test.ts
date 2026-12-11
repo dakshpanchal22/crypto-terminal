@@ -3,7 +3,8 @@
 // true, and can fire again only after the condition clears.
 
 import { describe, expect, it } from "vitest";
-import { AlertContext, AlertRule, conditionMet, describeRule, evaluateRules, feedProblem, oiForSymbol } from "./alerts";
+import { newAccount, placeOrder } from "./paper";
+import { AlertContext, AlertRule, conditionMet, describeRule, evaluateRules, feedProblem, oiForSymbol, chartMarks, MAX_USEFUL_LIQ_PCT } from "./alerts";
 
 const ctx: AlertContext = { symbol: "BTCUSDT", price: 48000, change24hPct: 3.2, fundingRate: 0.0001, fundingPrev: -0.0002, openInterestUsd: 1.5e9, oiVenue: "OKX", verdict: "LEAN LONG" };
 
@@ -146,5 +147,42 @@ describe("oiForSymbol", () => {
 
   it("stays null when nothing was read", () => {
     expect(oiForSymbol(null, "BTCUSDT")).toBeNull();
+  });
+});
+
+describe("chart marks", () => {
+  const fillBook = () => {
+    const r = placeOrder(newAccount(10_000), "BTCUSDT", "buy", 0.01, 46_000, { feeBps: 10, slippageBps: 5 }, 1_700_000_000_000);
+    if ("error" in r) throw new Error(r.error);
+    return r.account;
+  };
+  const rule = (over: Partial<AlertRule> = {}): AlertRule => ({ id: "r1", type: "price_above", threshold: 50000, verdict: "", armed: true, enabled: true, ...over });
+
+  it("marks the fill and the open position from the paper book", () => {
+    const m = chartMarks(fillBook(), [], "BTCUSDT");
+    expect(m.fills).toHaveLength(1);
+    expect(m.fills[0].time).toBe(1_700_000_000_000);
+    const entry = m.levels.find((l) => l.tone === "entry");
+    expect(entry).toBeDefined();
+    expect(entry!.price).toBeCloseTo(46_000 * 1.0005, 0);
+  });
+
+  it("names the 1x liquidation instead of drawing a line nobody reaches", () => {
+    const m = chartMarks(fillBook(), [], "BTCUSDT");
+    expect(m.levels.some((l) => l.tone === "liq")).toBe(false);
+    expect(m.notes.join(" ")).toContain("no leverage");
+    expect(MAX_USEFUL_LIQ_PCT).toBe(50);
+  });
+
+  it("draws a live alert level and drops it once the rule fires", () => {
+    expect(chartMarks(null, [rule()], "BTCUSDT").levels).toEqual([{ price: 50000, label: "ALERT above 50,000", tone: "alert" }]);
+    expect(chartMarks(null, [rule({ armed: false })], "BTCUSDT").levels).toHaveLength(0);
+    expect(chartMarks(null, [rule({ enabled: false })], "BTCUSDT").levels).toHaveLength(0);
+  });
+
+  it("ignores other pairs and non-price rules", () => {
+    const m = chartMarks(fillBook(), [rule({ type: "funding_above" })], "ETHUSDT");
+    expect(m.fills).toHaveLength(0);
+    expect(m.levels).toHaveLength(0);
   });
 });
