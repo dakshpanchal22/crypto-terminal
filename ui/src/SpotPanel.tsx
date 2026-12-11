@@ -9,6 +9,7 @@ import { useOnScreen } from "./polling";
 export function SpotPanel({ symbol }: { symbol: string }) {
   const [quotes, setQuotes] = useState<Quote[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [silent, setSilent] = useState<string[]>([]);
   const [at, setAt] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
   const [retry, setRetry] = useState(0);
@@ -24,6 +25,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
         setQuotes(r.quotes);
         setAt(Date.now());
         setErrors(r.errors);
+        setSilent(r.silent);
         setFailAt(null);
       })
       .catch((e) => {
@@ -31,6 +33,7 @@ export function SpotPanel({ symbol }: { symbol: string }) {
         if (cancelled) return;
         setFailAt(Date.now());
         setErrors([String((e as Error)?.message ?? e).slice(0, 60)]);
+        setSilent([]);
       });
     load();
     const t = setInterval(load, 10000);
@@ -51,10 +54,10 @@ export function SpotPanel({ symbol }: { symbol: string }) {
           ? <ReadFailed what="any of the five spot venues" onRetry={() => setRetry((n) => n + 1)} />
           : <p className="small warn">Some venues did not answer this time ({errors.join(", ")}). The rest of the table is read from the venues that did. <button onClick={() => setRetry((n) => n + 1)}>Try again</button></p>
       )}
-      {(!c || c.quotes.length === 0) && errors.length === 0 && !failAt && (
+      {(!c || c.quotes.length === 0) && errors.length === 0 && silent.length === 0 && !failAt && (
         <Reading what="the spot order book from five venues" onRetry={() => setRetry((n) => n + 1)} />
       )}
-      {c && c.quotes.length === 0 && errors.length === 0 && !failAt && <EmptyNote what="All five spot venues" />}
+      {c && c.quotes.length === 0 && errors.length === 0 && silent.length > 0 && !failAt && <EmptyNote what={`All five spot venues (${silent.join(", ")})`} />}
       {c && c.quotes.length > 0 && (
         <>
           <table className="small fit-table">
