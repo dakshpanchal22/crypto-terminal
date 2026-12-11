@@ -7,6 +7,7 @@
 // that implies, because a rate is the only figure that survives being put next to another venue's rate.
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
+import { Reading } from "./states";
 import {
   absorb, cascade, cascadeTone, fetchLiquidationSamples, fetchLiquidationsMany, fillsPerMinute, formatUsd,
   readBuffer, sampleSpan, spanText, type VenueBuffer, type VenueSample,
@@ -105,8 +106,20 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
         );
       })()}
 
-      {!samples && !failAt && <p className="dim">reading liquidations from the venues...</p>}
+      {!samples && !failAt && <Reading what="liquidations from the venues" onRetry={() => setRetry((n) => n + 1)} />}
       {!samples && failAt && <ReadFailed what="liquidations from the venues" why="both venues did not answer" onRetry={() => setRetry((n) => n + 1)} />}
+
+      {samples && samples.length > 0 && samples.every((x) => x.error) && (
+        <p className="small warn">
+          No venue answered, so nothing here is current and nothing is a zero.{" "}
+          <button onClick={() => setRetry((n) => n + 1)}>Try again</button>
+        </p>
+      )}
+      {samples && samples.length === 0 && (
+        <p className="small dim">
+          The venues answered and reported no liquidations in this window. That is an empty result, not a failure.
+        </p>
+      )}
 
       {samples && (
         <>
@@ -120,7 +133,9 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
             </thead>
             <tbody>
               {samples.map((s) => {
-                if (s.error) return <tr key={s.venue}><td colSpan={3} className="dim small">{s.venue}: no answer, {s.error.slice(0, 60)}</td></tr>;
+                // No raw error string: what the browser said is not a fact about the venue, and the useful part is that its fills
+                // are missing from the count above.
+                if (s.error) return <tr key={s.venue}><td colSpan={3} className="dim small">{s.venue}: no answer, so its fills are missing from this count.</td></tr>;
                 const span = sampleSpan(s.fills);
                 const perMin = fillsPerMinute(s.fills.length, span.ms);
                 let longUsd = 0, shortUsd = 0;
@@ -196,7 +211,8 @@ export function LiquidationsPanel({ symbol }: { symbol: string }) {
         </div>
       )}
 
-      <Fresh at={seenAt || null} every="1 min" failedAt={failAt} />
+      {/* Age of the last good read only: the failure is said once, above, so the footer does not repeat it. */}
+      <Fresh at={seenAt || null} every="1 min" onRetry={() => setRetry((n) => n + 1)} />
       <p className="small dim">Venues return only their latest records, so a busy minute can be cut by the record cap. A row is a fill: one order filled in pieces counts once per piece.</p>
     </div>
   );
