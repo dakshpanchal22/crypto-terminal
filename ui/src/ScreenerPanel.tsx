@@ -1,6 +1,7 @@
 // Screener + heatmap panel: all OKX spot USDT pairs (public data).
 import { useEffect, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
+import { EmptyNote, Reading } from "./states";
 import { useProviderRetry } from "./retry";
 import { breadth, fetchScreener, formatUsd, heatColor, heatmap, PRESETS, Preset, Row, screen } from "./screener";
 import { pct, pctOf } from "./format";
@@ -58,7 +59,8 @@ export function ScreenerPanel() {
         {FLOORS.map(([n], i) => <button key={n} className={i === floor ? "active" : ""} onClick={() => setFloor(i)}>{n}</button>)}
       </div>
       {err && <ReadFailed what="OKX tickers" why={err} onRetry={retry.retryNow} retry={retry} />}
-      {!rows && !err && <p className="dim">reading venue tickers...</p>}
+      {!rows && !err && <Reading what="OKX tickers" onRetry={retry.retryNow} />}
+      {rows && rows.length === 0 && !err && <EmptyNote what="OKX" />}
       {rows && view === "table" && (
         <>
           <div className="toolbar screener-presets">
