@@ -1,3 +1,5 @@
+import { DEFAULT_MMR_PCT, liquidationPrice } from "./risk";
+import type { PaperAccount } from "./paper";
 // Alert rules: "tell me when X happens" without staring at the screen.
 //
 // The engine is edge-triggered: a rule fires ONCE when its condition becomes
@@ -153,4 +155,57 @@ export function newId(): string {
  *  symbol's open interest, so it is dropped rather than passed into a signal or an alert rule. */
 export function oiForSymbol<T extends { symbol: string }>(oi: T | null, symbol: string): T | null {
   return oi && oi.symbol === symbol ? oi : null;
+}
+
+
+// ---- Chart marks -------------------------------------------------------------------------------------------
+// The chart draws the paper fills, the open position and the live price rules from the same browser storage the
+// Paper and Alerts panels write. Nothing here keeps its own copy: the panels fire BOOK_CHANGED after every save,
+// and App re-reads that storage and hands the result to the chart.
+
+export const PAPER_KEY = "ct-paper-v1";
+export const RULES_KEY = "ct-alert-rules-v1";
+/** Fired by the panels after they persist, so the chart reads the same book rather than a copy of it. */
+export const BOOK_CHANGED = "ct-book-changed";
+/** A level further than this from entry is not one a trader can use, so the chart says so instead of drawing it. */
+export const MAX_USEFUL_LIQ_PCT = 50;
+
+export interface FillMark { time: number; price: number; side: "buy" | "sell"; qty: number }
+export interface LevelMark { price: number; label: string; tone: "entry" | "liq" | "alert" }
+export interface ChartMarks { fills: FillMark[]; levels: LevelMark[]; notes: string[] }
+
+const markPrice = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/** Everything the chart draws for one pair, from the paper book and the live rules. */
+export function chartMarks(acc: PaperAccount | null, rules: AlertRule[], symbol: string): ChartMarks {
+  const fills: FillMark[] = [];
+  const levels: LevelMark[] = [];
+  const notes: string[] = [];
+
+  if (acc) {
+    for (const fill of acc.history ?? []) {
+      if (fill.symbol === symbol) fills.push({ time: fill.time, price: fill.price, side: fill.side, qty: fill.qty });
+    }
+    const pos = (acc.positions ?? []).find((p) => p.symbol === symbol);
+    if (pos && Math.abs(pos.qty) > 0) {
+      const side = pos.qty > 0 ? "long" : "short";
+      levels.push({ price: pos.avgPrice, label: `${side.toUpperCase()} ${Math.abs(pos.qty)} @ ${markPrice(pos.avgPrice)}`, tone: "entry" });
+      // The paper book carries no leverage: a position is paid for in full. Its 1x liquidation level is a real
+      // number but one no price reaches, so the chart names it instead of drawing a line nobody will touch.
+      const liq = liquidationPrice({ entry: pos.avgPrice, leverage: 1, side, mmrPct: DEFAULT_MMR_PCT });
+      if ("liqPrice" in liq) {
+        const awayPct = (Math.abs(liq.liqPrice - pos.avgPrice) / pos.avgPrice) * 100;
+        if (awayPct <= MAX_USEFUL_LIQ_PCT) levels.push({ price: liq.liqPrice, label: `LIQ ${markPrice(liq.liqPrice)}`, tone: "liq" });
+        else notes.push(`No liquidation line: the paper book has no leverage, so this ${side} liquidates at ${markPrice(liq.liqPrice)}, ${awayPct.toFixed(0)}% away.`);
+      }
+    }
+  }
+
+  for (const r of rules) {
+    if (r.enabled === false || !r.armed) continue; // a rule that fired stops drawing: the line goes when it fires
+    if (r.type === "price_above") levels.push({ price: r.threshold, label: `ALERT above ${markPrice(r.threshold)}`, tone: "alert" });
+    else if (r.type === "price_below") levels.push({ price: r.threshold, label: `ALERT below ${markPrice(r.threshold)}`, tone: "alert" });
+  }
+
+  return { fills: fills.slice(0, 40), levels, notes };
 }
