@@ -29,6 +29,21 @@ That path keeps the D1 binding, the AI binding and the cron trigger, so nothing 
    `CREATE TABLE workspaces(code TEXT PRIMARY KEY, data TEXT, updated INTEGER);`
    `CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT);`
    `CREATE TABLE deriv(ts INTEGER, coin TEXT, venue TEXT, funding REAL, oi_ccy REAL, oi_usd REAL, mark REAL, src TEXT, PRIMARY KEY(coin, venue, ts));`
+   `CREATE INDEX IF NOT EXISTS idx_snapshots_ts ON snapshots(ts);`
+   `CREATE INDEX IF NOT EXISTS idx_deriv_ts ON deriv(ts);`
+   `CREATE INDEX IF NOT EXISTS idx_deriv_coin_ts ON deriv(coin, ts);`
+   The two `ts` indexes are not optional: they are what keep the daily retention delete from scanning the whole table (see Row reads below).
 3. Create a Worker, paste `index.js`, bind the D1 database as `DB`, add a Cron Trigger "every 5 minutes", deploy. After that first paste, deploy from the committed file as the Deploying section describes.
 
-Free limits used: about 6k D1 row writes a day of 100k, and a few Worker requests of 100k.
+Free limits used: about 6k D1 row writes a day of 100k, a few Worker requests of 100k, and about 4k rows read a day of 5,000,000.
+
+## Row reads: the limit that actually bites
+
+The free plan allows 5,000,000 rows read a day, and D1 counts every row a statement looks at, not only the rows it returns. Two statements used to spend that allowance on their own:
+
+- The retention delete (`DELETE FROM snapshots WHERE ts < now - 30 days`) ran every 5 minutes. With no index on `ts` SQLite scanned the whole table to find nothing to delete: 8,952 rows read for snapshots plus 4,245 for deriv per run, 13,197 a run, 288 runs a day, about 3.8 million rows a day with the tables only two days old. It grows with the tables, so at the 30-day retention ceiling it would have been roughly 75 million a day. The `idx_snapshots_ts` and `idx_deriv_ts` indexes turn it into a range seek that reads nothing when nothing has expired.
+- `/api/health` answered with `COUNT(*)` and `MIN/MAX(ts)` over both tables. Every call read 13,197 rows, and the browser polls this route every five minutes. It now reads a row count kept in `meta` (carried forward by the collector, re-counted exactly once a day) and two one-row index seeks for the window.
+
+`/api/health`, `/api/history` and `/api/deriv` are also held at the edge for 60 seconds, so a poll from a browser that is already up to date costs no database reads at all.
+
+Measured on 11 Dec 2026, before and after: one `/api/health` call 13,197 rows read, now about 10; one cron run 13,197, now about 4; `/api/history` for a day of one symbol 182 (unchanged, it is an index range); `/api/deriv` for a coin 1,151, now 576.
