@@ -110,6 +110,16 @@ export function tone(s: LiqSummary): string {
   return "Longs and shorts were hit about equally.";
 }
 
+/** Which line the venue table earns, as a pure decision so it can be tested without a browser:
+ *  - "all-failed": every venue on screen errored, so nothing here is current;
+ *  - "empty": the venues answered and there were no fills to report, which is not a failure;
+ *  - null: at least one venue answered with data, so the table speaks for itself.
+ *  A rejected read is neither: the caller passes failAt and renders the failure line instead. */
+export function liqVerdict(samples: { error?: string }[]): "all-failed" | "empty" | null {
+  if (samples.length === 0) return "empty";
+  return samples.every((s) => s.error) ? "all-failed" : null;
+}
+
 export function formatUsd(n: number): string {
   if (n >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
   if (n >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
