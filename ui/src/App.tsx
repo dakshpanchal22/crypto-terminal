@@ -7,7 +7,8 @@ import { RiskPanel } from "./RiskPanel";
 import { NewsPanel } from "./NewsPanel";
 import { ForwardRead } from "./ForwardRead";
 import { ScreenerPanel } from "./ScreenerPanel";
-import { AlertContext, oiForSymbol } from "./alerts";
+import { AlertContext, BOOK_CHANGED, chartMarks as deriveMarks, oiForSymbol, PAPER_KEY, RULES_KEY, type AlertRule, type ChartMarks } from "./alerts";
+import type { PaperAccount } from "./paper";
 import { AlertsPanel } from "./AlertsPanel";
 import { PaperPanel } from "./PaperPanel";
 import { fetchDerivatives } from "./derivatives";
@@ -119,6 +120,24 @@ export default function App() {
     return [...history.slice(0, -1), { ...last, close: p, high: Math.max(last.high, p), low: Math.min(last.low, p) }];
   }, [history, live.lastPrice]);
 
+  // Fills, the open position and live alert levels, read from the same storage the Paper and Alerts panels write.
+  // The panels fire BOOK_CHANGED after every save, so this is one book seen twice, not two copies of it.
+  const [marks, setMarks] = useState<ChartMarks>({ fills: [], levels: [], notes: [] });
+  useEffect(() => {
+    const read = () => {
+      let acc: PaperAccount | null = null;
+      let rules: AlertRule[] = [];
+      try { const raw = localStorage.getItem(PAPER_KEY); if (raw) acc = JSON.parse(raw) as PaperAccount; } catch { acc = null; }
+      try { const raw = localStorage.getItem(RULES_KEY); const parsed = raw ? JSON.parse(raw) : []; if (Array.isArray(parsed)) rules = parsed as AlertRule[]; } catch { rules = []; }
+      setMarks(deriveMarks(acc, rules, symbol));
+    };
+    read();
+    window.addEventListener(BOOK_CHANGED, read);
+    window.addEventListener("storage", read);
+    return () => { window.removeEventListener(BOOK_CHANGED, read); window.removeEventListener("storage", read); };
+  }, [symbol]);
+  const chartMarks = marks;
+
   // Splash screen: follow real readiness, then fade out.
   const ready = live.connected && history.length > 0;
   // A click, a tap or a key press leaves the intro at once, so nobody waits on an animation.
@@ -224,7 +243,7 @@ export default function App() {
             {([1, 2, 3, 4, 6] as const).map((n) => <button key={n} className={layout === n ? "active" : ""} onClick={() => { setLayout(n); setTab("chart"); }} title={n === 1 ? "Single chart" : `${n} synced charts`}>{n === 1 ? "1 chart" : `${n} charts`}</button>)}
           </div>
           {tab === "chart" && layout !== 1 && <ChartGrid count={layout} intervals={INTERVALS} chartType={chartType} ind={ind} theme={theme} />}
-          {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas trades={live.trades} candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpList[0]?.candles ?? null} symbol={symbol} compareSymbol={cmpList[0]?.symbol ?? null} extraCompare={cmpList.slice(1)} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} sourceNote={`Candles: Binance public spot klines for ${symbol} at ${interval}, fetched by this browser from the exchange's own API. The newest candle refreshes every 20 seconds and scrolling left loads older pages. Footprint, cumulative delta and big prints are built from the live Binance spot trade stream this page holds: ${num0(spotTape.n)} prints${spotTape.windowMs ? ` covering the last ${span(spotTape.windowMs)}` : ""}. Bars outside that window are drawn from candle volume and say so. Volume profile is measured where the tape reaches and modelled from candle volume elsewhere.`} />)}
+          {tab === "chart" && layout === 1 && (candles.length === 0 && !error ? <div className="panel dim">Loading candles from the engine...</div> : <ChartCanvas marks={chartMarks} trades={live.trades} candles={candles} chartType={chartType} ind={ind} theme={theme} interval={interval} compare={cmpList[0]?.candles ?? null} symbol={symbol} compareSymbol={cmpList[0]?.symbol ?? null} extraCompare={cmpList.slice(1)} reachedStart={reachedStart} loadingOlder={loadingOlder} onNeedOlder={loadOlder} sourceNote={`Candles: Binance public spot klines for ${symbol} at ${interval}, fetched by this browser from the exchange's own API. The newest candle refreshes every 20 seconds and scrolling left loads older pages. Footprint, cumulative delta and big prints are built from the live Binance spot trade stream this page holds: ${num0(spotTape.n)} prints${spotTape.windowMs ? ` covering the last ${span(spotTape.windowMs)}` : ""}. Bars outside that window are drawn from candle volume and say so. Volume profile is measured where the tape reaches and modelled from candle volume elsewhere.`} />)}
           {tab === "cloud" && <CloudPanel />}
           {tab === "ai" && <AssistantPanel symbol={symbol} context={buildContext({ symbol, interval, candles, signal, lastPrice: live.lastPrice ?? null })} />}
           {tab === "backtest" && <BacktestPanel symbol={symbol} interval={interval} depth={live.depth} venueName={HOSTED ? "Binance spot" : "the local engine"} />}
