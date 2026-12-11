@@ -108,14 +108,20 @@ button.active { background: #f5a623; color: #000; }
      rule that matters is that a number never wraps. Cells flow onto a second line when they run out of room. */
   .stack-table, .stack-table tbody { display: block; }
   .stack-table thead { display: none; }
-  .stack-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+  /* Each row starts with its own full-width line carrying the venue and the sample count, so a wrapped row can never
+     put a bare continuation under someone else's numbers, and every line of numbers begins with a label. The
+     separator is the panel's own line colour rather than the fainter one, because a row of dashes sitting directly
+     above the next row's figures reads as if the dashes were that row's. */
+  .stack-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .stack-table td:first-child .dim { white-space: nowrap; }
   .stack-table td { display: block; width: auto; padding: 0; border: 0; white-space: nowrap; }
-  .stack-table td:first-child { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
+  .stack-table td:first-child { flex: 1 1 100%; min-width: 0; white-space: normal; overflow-wrap: break-word; }
   .stack-table td:nth-child(2) { flex: 0 0 auto; text-align: right; }
   .stack-table td:nth-child(3), .stack-table td:nth-child(4) { flex: 0 0 auto; font-size: 11px; }
   /* Open interest carries a second number (the coin amount). Letting it sit on its own line inside its cell keeps
      that number on screen without widening the column enough to squeeze the venue name to nothing. */
-  .stack-table td:nth-child(5) { flex: 0 0 auto; white-space: normal; text-align: right; font-size: 11px; }
+  .stack-table td:nth-child(5) { flex: 0 0 auto; white-space: nowrap; text-align: right; font-size: 11px; }
+  .stack-table td:nth-child(5) .oi-ccy { display: inline; }
   .stack-table td[data-label]::before { content: attr(data-label) " "; }
   /* The colour carries direction on the change columns, so dim only the cells that have no direction to show. */
   .stack-table td:nth-child(n+3):not(.up):not(.down) { color: var(--dim); }
