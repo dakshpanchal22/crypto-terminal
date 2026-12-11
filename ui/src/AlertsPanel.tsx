@@ -3,7 +3,7 @@
 // With your permission, fired alerts also appear as browser notifications.
 
 import { useEffect, useRef, useState } from "react";
-import { AlertContext, AlertEvent, AlertRule, describeRule, evaluateRules, feedProblem, newId, notify, RuleType } from "./alerts";
+import { AlertContext, AlertEvent, AlertRule, BOOK_CHANGED, describeRule, evaluateRules, feedProblem, newId, notify, RuleType } from "./alerts";
 
 const STORE_KEY = "ct-alert-rules-v1";
 const LOG_KEY = "ct-alert-log-v1";
@@ -56,7 +56,11 @@ export function AlertsPanel({ ctx }: { ctx: AlertContext }) {
     }
   }, [ctx]);
 
-  useEffect(() => localStorage.setItem(STORE_KEY, JSON.stringify(rules)), [rules]);
+  // The chart draws a rule level from this same storage, so it hears about every save and every firing.
+  useEffect(() => {
+    localStorage.setItem(STORE_KEY, JSON.stringify(rules));
+    window.dispatchEvent(new Event(BOOK_CHANGED));
+  }, [rules]);
   useEffect(() => { try { localStorage.setItem(LOG_KEY, JSON.stringify(log.slice(0, 50))); } catch { /* storage blocked */ } }, [log]);
 
   const add = () => {
