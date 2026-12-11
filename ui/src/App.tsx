@@ -33,7 +33,7 @@ import { loadPanels, savePanels, loadWorkspaces, saveWorkspaces, DEFAULT_IND, ty
 import type { ChartType } from "./chartTools";
 import { useTheme } from "./theme";
 import { createPortal } from "react-dom";
-import { bootStage, canDismiss, dismissBoot, updateBoot } from "./splash";
+import { bootStage, canDismiss, dismissBoot, dismissOnFirstInput, markChartVisible, updateBoot } from "./splash";
 import { useEngine } from "./useEngine";
 import { num0 } from "./format";
 
@@ -121,9 +121,12 @@ export default function App() {
 
   // Splash screen: follow real readiness, then fade out.
   const ready = live.connected && history.length > 0;
+  // A click, a tap or a key press leaves the intro at once, so nobody waits on an animation.
+  useEffect(() => dismissOnFirstInput(), []);
   useEffect(() => {
     updateBoot(bootStage(live.connected, history.length > 0));
-  }, [live.connected, history.length]);
+    if (ready) markChartVisible();
+  }, [live.connected, history.length, ready]);
   useEffect(() => {
     const tick = () => {
       if (canDismiss(performance.now(), ready)) {
