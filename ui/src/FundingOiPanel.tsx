@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { Fresh } from "./Fresh";
+import { Reading } from "./states";
 import { annualizeFunding, countdown, fetchFundingOi, fetchStoredDeriv, fundingSpread, STORED_UNAVAILABLE, storedHistoryNote, type Change, type FundingVenue, type StoredDeriv } from "./derivdata";
 import { HISTORY_API } from "./hosted";
 import { dirClass } from "./format";
@@ -40,6 +41,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   const [busy, setBusy] = useState(true);
   const [stored, setStored] = useState<StoredDeriv | null>(null);
   const [storedErr, setStoredErr] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
   const onScreen = useOnScreen();
 
   useEffect(() => {
@@ -60,7 +62,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
     load();
     const t = setInterval(load, 60000);
     return () => { dead = true; clearInterval(t); };
-  }, [base, onScreen]);
+  }, [base, onScreen, nonce]);
 
   const spread = fundingSpread(rows);
   const totalOi = rows.reduce((a, r) => a + (r.oiUsd ?? 0), 0);
@@ -73,6 +75,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   return (
     <div className="panel deriv">
       <h3>Funding &amp; open interest <span className="dim">({base} perpetuals)</span></h3>
+      {busy && rows.length === 0 && <Reading what="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />}
       <table className="deriv-table fit-table stack-table">
         <thead>
           <tr><th>Venue</th><th className="r">Funding</th><th className="r">Ann.</th><th className="r">Next</th><th className="r">Open interest</th></tr>
@@ -87,7 +90,6 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
               <td className="r" data-label="OI">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small oi-ccy">{num(r.oiCcy, 0)} {base}</span>}</td>
             </tr>
           ))}
-          {busy && rows.length === 0 && <tr><td colSpan={5} className="dim">Reading funding and open interest from the venues...</td></tr>}
           {!busy && rows.length === 0 && <tr><td colSpan={5} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
         </tbody>
       </table>
@@ -106,7 +108,8 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
         <b>Stored history · change over 1h, 4h, 24h</b>
         {storedVenues.length > 0 ? (
           <>
-            <table className="deriv-table fit-table stack-table">
+            {busy && rows.length === 0 && <Reading what="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />}
+      <table className="deriv-table fit-table stack-table">
               <thead>
                 <tr><th>Open interest</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
               </thead>
@@ -123,7 +126,8 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
                 ))}
               </tbody>
             </table>
-            <table className="deriv-table fit-table stack-table">
+            {busy && rows.length === 0 && <Reading what="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />}
+      <table className="deriv-table fit-table stack-table">
               <thead>
                 <tr><th>Funding</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
               </thead>
