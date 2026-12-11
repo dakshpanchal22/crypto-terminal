@@ -47,7 +47,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
     setNewsErr(null);
     fetchNewsFeed(HISTORY_API)
       .then((p) => { if (!dead) { setNews(p.items.length ? p.items : null); setNewsErr(p.error ?? null); } })
-      .catch((e) => { if (!dead) { setNews(null); setNewsErr(String((e as Error)?.message ?? e).slice(0, 90)); } });
+      .catch(() => { if (!dead) { setNews(null); setNewsErr("the news desks did not answer"); } });
     return () => { dead = true; };
   }, [id]);
 
@@ -70,9 +70,9 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
           }).catch(() => { if (!dead) setPoolsTried(true); });
         }
       })
-      .catch((e) => { if (!dead) setErr(String(e.message ?? e)); })
+      .catch(() => { if (!dead) setErr("the CoinGecko read did not land"); })
       .finally(() => { if (!dead) setLoading(false); });
-    cachedJson<unknown>(cgHistoryUrl(id)).then(({ data }) => { if (!dead) setHist(parseHistory(data)); }).catch((e) => { if (!dead) setHistErr(String(e.message ?? e)); });
+    cachedJson<unknown>(cgHistoryUrl(id)).then(({ data }) => { if (!dead) setHist(parseHistory(data)); }).catch(() => { if (!dead) setHistErr("the CoinGecko price history did not land"); });
     return () => { dead = true; };
   }, [id]);
 
