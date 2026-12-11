@@ -116,7 +116,7 @@ import { TABS } from "./tabs";
 describe("sources table", () => {
   it("covers every tab in the nav, so the table cannot drift from the site", () => {
     // TABS is the single list the nav renders from, so this compares the coverage table with the real nav.
-    expect(TABS.length).toBe(14);
+    expect(TABS.length).toBe(13);
     expect(new Set(SOURCES.map((r) => r.key))).toEqual(new Set(TABS.map((t) => t.key)));
     for (const r of SOURCES) { expect(r.limits.length).toBeGreaterThan(10); expect(r.source.length).toBeGreaterThan(3); }
     // and in the same order as the nav, so the table reads like the site
@@ -125,7 +125,7 @@ describe("sources table", () => {
   });
   it("every tab has a route of its own", () => {
     for (const t of TABS) expect(parseRoute(t.href).view).toBe(t.views[0]);
-    expect(new Set(TABS.map((t) => t.views[0])).size).toBe(14);
+    expect(new Set(TABS.map((t) => t.views[0])).size).toBe(13);
   });
 });
 
