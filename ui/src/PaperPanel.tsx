@@ -1,6 +1,7 @@
 // Paper trading panel: fake money only. Nothing here can place a real order.
 import { useEffect, useState } from "react";
 import { equity, newAccount, PaperAccount, placeOrder, staleQuoteError, unrealizedPnl } from "./paper";
+import { BOOK_CHANGED } from "./alerts";
 import { BookCompare } from "./BookCompare";
 
 // The same cost model the fills below use, so a comparison is like for like.
@@ -19,7 +20,11 @@ export function PaperPanel({ symbol, interval, prices, quoteAt }: { symbol: stri
   });
   const [qty, setQty] = useState("0.01");
   const [msg, setMsg] = useState<string | null>(null);
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(acc)), [acc]);
+  // Persist, then tell the chart: it reads the same storage, so there is one book, not a copy.
+  useEffect(() => {
+    localStorage.setItem(KEY, JSON.stringify(acc));
+    window.dispatchEvent(new Event(BOOK_CHANGED));
+  }, [acc]);
 
   const trade = (side: "buy" | "sell") => {
     // A stopped feed leaves the last price in place. Filling against it would book a trade at a price nobody is
