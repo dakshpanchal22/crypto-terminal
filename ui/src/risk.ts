@@ -206,3 +206,87 @@ export function appendSample(samples: EquitySample[], s: EquitySample, cap = 500
   else out.push(s);
   return out.length > cap ? out.slice(out.length - cap) : out;
 }
+
+export interface LiqInput {
+  entry: number;
+  leverage: number;
+  side: "long" | "short";
+  mmrPct: number; // maintenance margin rate, percent of notional
+}
+
+export interface LiqResult {
+  liqPrice: number;
+  distancePct: number; // how far the price has to move against you, percent of entry
+  initialMarginPct: number; // 100 / leverage
+}
+
+/**
+ * Isolated-margin liquidation price for one position, from the usual textbook relation:
+ *   long:  liq = entry * (1 - 1/leverage + mmr)
+ *   short: liq = entry * (1 + 1/leverage - mmr)
+ * This is an ESTIMATE. Every venue applies its own maintenance-margin tiers, margin mode, funding and fees, so a
+ * venue's own number will differ. The panel prints that sentence next to the figure; it is never labelled as a
+ * venue's figure.
+ */
+export function liquidationPrice(i: LiqInput): LiqResult | { error: string } {
+  const { entry, leverage, side } = i;
+  const mmr = (i.mmrPct ?? 0.5) / 100;
+  if (!Number.isFinite(entry) || entry <= 0) return { error: "Entry must be a number above 0." };
+  if (!Number.isFinite(leverage) || leverage <= 0) return { error: "Leverage must be a number above 0." };
+  if (!Number.isFinite(mmr) || mmr < 0 || mmr >= 1) return { error: "Maintenance margin must be between 0 and 100%." };
+  const inv = 1 / leverage;
+  if (mmr >= inv) {
+    return { error: "At this leverage the maintenance margin is at or above the initial margin, so the position would be liquidated on entry." };
+  }
+  const liqPrice = side === "long" ? entry * (1 - inv + mmr) : entry * (1 + inv - mmr);
+  return {
+    liqPrice,
+    distancePct: (Math.abs(entry - liqPrice) / entry) * 100,
+    initialMarginPct: inv * 100,
+  };
+}
+
+export interface RRInput {
+  entry: number;
+  stop: number;
+  target: number;
+  qty: number; // units, from positionSize
+  side: "long" | "short";
+}
+
+export interface RRResult {
+  riskPerUnit: number;
+  rewardPerUnit: number;
+  rewardToRisk: number; // 2 means you stand to make 2 for every 1 risked
+  riskToReward: number; // 0.5 means you risk 1 to make 2
+  riskUsd: number;
+  rewardUsd: number;
+  stopPct: number;
+  targetPct: number;
+}
+
+/** Risk-to-reward in both directions, and the money each side is worth at the given size. */
+export function riskReward(i: RRInput): RRResult | { error: string } {
+  const { entry, stop, target, qty, side } = i;
+  if (![entry, stop, target, qty].every((n) => Number.isFinite(n) && n > 0)) {
+    return { error: "Entry, stop, target and size must be numbers above 0." };
+  }
+  if (side === "long" && !(stop < entry && entry < target)) {
+    return { error: "For a long, the stop sits below entry and the target above it." };
+  }
+  if (side === "short" && !(stop > entry && entry > target)) {
+    return { error: "For a short, the stop sits above entry and the target below it." };
+  }
+  const riskPerUnit = Math.abs(entry - stop);
+  const rewardPerUnit = Math.abs(target - entry);
+  return {
+    riskPerUnit,
+    rewardPerUnit,
+    rewardToRisk: rewardPerUnit / riskPerUnit,
+    riskToReward: riskPerUnit / rewardPerUnit,
+    riskUsd: riskPerUnit * qty,
+    rewardUsd: rewardPerUnit * qty,
+    stopPct: (riskPerUnit / entry) * 100,
+    targetPct: (rewardPerUnit / entry) * 100,
+  };
+}
