@@ -11,6 +11,7 @@ import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview
 import { parseOkxSpot } from "./spotVenues";
 import { num0 } from "./format";
 import { Fresh } from "./Fresh";
+import { Reading } from "./states";
 
 const ETH_RPC = "https://ethereum-rpc.publicnode.com";
 const px = (v: number | null) => (v === null ? "-" : v >= 1 ? `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `$${v.toFixed(4)}`);
@@ -103,6 +104,7 @@ export function NetworkView() {
   const [chainDexErr, setChainDexErr] = useState<string | null>(null);
   const [snap, setSnap] = useState<DefiSnapshot | null>(null);
   const [snapErr, setSnapErr] = useState<string | null>(null);
+  const [snapNonce, setSnapNonce] = useState(0);
 
   useEffect(() => {
     let dead = false;
@@ -182,9 +184,10 @@ export function NetworkView() {
 
   useEffect(() => {
     let dead = false;
-    loadDefiSnapshot().then((d) => { if (!dead) setSnap(d); }).catch((e) => { if (!dead) setSnapErr(String(e?.message ?? e)); });
+    // The request's own error text is not shown: what a reader can use is that no snapshot came back.
+    loadDefiSnapshot().then((d) => { if (!dead) setSnap(d); }).catch(() => { if (!dead) setSnapErr("the request did not come back"); });
     return () => { dead = true; };
-  }, []);
+  }, [snapNonce]);
 
   // Per-chain DEX volume costs about 1.5 MB across five chains, so it is a button rather than part of the first paint.
   const loadChainDex = async () => {
@@ -358,8 +361,13 @@ export function NetworkView() {
               means DefiLlama reports no rate for that pool, which is not the same as a zero rate; a rate too small to
               show at two decimals reads {"<0.01%"} instead of a false zero.
             </div>
-            {snapErr && <div className="warn">DeFi snapshot unavailable: {snapErr}. Lending and yield figures are left blank.</div>}
-            {!snap && !snapErr && <div className="dim">reading the snapshot...</div>}
+            {snapErr && (
+              <div className="warn">
+                DeFi snapshot unavailable: {snapErr}. Lending and yield figures are left blank rather than filled in.{" "}
+                <button onClick={() => { setSnapErr(null); setSnapNonce((n) => n + 1); }}>Try again</button>
+              </div>
+            )}
+            {!snap && !snapErr && <Reading what="the DeFi snapshot" onRetry={() => setSnapNonce((n) => n + 1)} />}
             {snap && (
               <>
                 {lendingProtocols(snap.protocols).length > 0 ? (
