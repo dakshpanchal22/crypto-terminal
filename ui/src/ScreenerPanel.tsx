@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
 import { EmptyNote, Reading } from "./states";
 import { useProviderRetry } from "./retry";
-import { breadth, fetchScreener, formatUsd, heatColor, heatmap, PRESETS, Preset, Row, screen } from "./screener";
+import { breadth, fetchScreener, formatUsd, heatColor, heatmap, PRESETS, Preset, Row, screen, UnreadableAnswer } from "./screener";
 import { pct, pctOf } from "./format";
 import { useOnScreen } from "./polling";
 
@@ -14,6 +14,7 @@ export function ScreenerPanel() {
   const [err, setErr] = useState<string | null>(null);
   const [at, setAt] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [shape, setShape] = useState(false);
   const [preset, setPreset] = useState<Preset>("gainers");
   const [floor, setFloor] = useState(1);
   const [view, setView] = useState<"table" | "map">("table");
@@ -31,11 +32,13 @@ export function ScreenerPanel() {
           setRows(r);
           setAt(Date.now());
           setErr(null);
+          setShape(false);
           setFailAt(null);
         })
         .catch((e) => {
           if (cancelled) return;
-          setErr(String(e?.message ?? e));
+          if (e instanceof UnreadableAnswer) { setShape(true); setErr(null); }
+          else { setErr(String(e?.message ?? e)); setShape(false); }
           setFailAt(Date.now());
         });
     load();
@@ -59,7 +62,13 @@ export function ScreenerPanel() {
         {FLOORS.map(([n], i) => <button key={n} className={i === floor ? "active" : ""} onClick={() => setFloor(i)}>{n}</button>)}
       </div>
       {err && <ReadFailed what="OKX tickers" why={err} onRetry={retry.retryNow} retry={retry} />}
-      {!rows && !err && <Reading what="OKX tickers" onRetry={retry.retryNow} />}
+      {shape && (
+        <p className="small warn">
+          OKX answered, but not in a shape this panel can read. Nothing here is a number, and that is not the same as an empty market.{" "}
+          <button onClick={retry.retryNow}>Retry</button>
+        </p>
+      )}
+      {!rows && !err && !shape && <Reading what="OKX tickers" onRetry={retry.retryNow} />}
       {rows && rows.length === 0 && !err && <EmptyNote what="OKX" />}
       {rows && view === "table" && (
         <>
@@ -96,7 +105,7 @@ export function ScreenerPanel() {
           {b && <p className="small dim">{b.up} up, {b.down} down ({pctOf(b.pctUp, 0)} up) among the {tiles.length} biggest coins by volume. Tile size is roughly volume, color is the 24h move (full color at 10%).</p>}
         </>
       )}
-      <Fresh at={at} every="30 s" failedAt={failAt} />
+      {at !== null && <Fresh at={at} every="30 s" failedAt={failAt} />}
             <p className="small dim">Research only. Small coins on thin volume can swing a lot. Not advice.</p>
     </div>
   );
