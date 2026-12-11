@@ -289,7 +289,7 @@ export function PerpChart({ coin, onCoin }: { coin: string; onCoin: (c: string) 
         {omitted === null ? " Checking whether Binance futures and Bybit answer this browser..." : (() => {
           const down = omitted.filter((o) => o.error);
           const up = omitted.filter((o) => !o.error);
-          const downText = down.map((o) => `${o.venue} (${o.error})`).join(", ");
+          const downText = down.map((o) => o.venue).join(", ");
           if (!up.length) {
             return ` Binance futures and Bybit did not answer this browser when probed just now: ${downText}. So they are not offered here. A browser gets the same failure whether a region blocks the request or the venue refuses it cross-origin, so this page reports the failure and does not name a cause.`;
           }
