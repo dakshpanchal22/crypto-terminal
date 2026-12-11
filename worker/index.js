@@ -16,6 +16,42 @@ async function stat(sym) {
   return { sym, price: last, vol24h: isFinite(vol) ? vol * last : null, chg: isFinite(open) && open > 0 ? (last / open - 1) * 100 : null };
 }
 
+// Row counts for /api/health live in meta instead of being counted from the table.
+//
+// COUNT(*) reads every row it counts, and this Worker's whole allowance is 5,000,000 rows read a day on the
+// free plan, so a count on a polled endpoint is the most expensive thing it can be asked to do. The counter is
+// carried forward by arithmetic (rows this run added, minus rows the retention delete removed) and re-counted
+// exactly once a day, just after the daily allowance resets. A missing or stale counter costs one exact count
+// and repairs itself; nothing in the API changes shape.
+async function readStats(env, key) {
+  try {
+    const r = await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(key).first();
+    if (r) {
+      const o = JSON.parse(r.v);
+      return { count: Number(o.count) || 0, exact_at: Number(o.exact_at) || 0, bucket: Number(o.bucket) || 0 };
+    }
+  } catch (e) { /* a missing counter is rebuilt by the next collector run */ }
+  return { count: 0, exact_at: 0, bucket: 0 };
+}
+
+// Runs a collector's statements, then records the row count they leave behind. Once a day it also takes one
+// exact COUNT(*), which is the only full scan left in the Worker and costs the allowance nothing worth counting.
+async function runWithStats(env, stmts, statsKey, stats, added, ts) {
+  const res = await env.DB.batch(stmts);
+  const delIdx = stmts.length - 1; // the retention delete is the last statement of the batch
+  const deleted = (res[delIdx] && res[delIdx].meta && res[delIdx].meta.changes) || 0;
+  let count = Math.max(0, stats.count + added - deleted);
+  let exactAt = stats.exact_at;
+  if (Date.now() - stats.exact_at > 86400000) {
+    try {
+      const c = await env.DB.prepare(statsKey === 'snap_stats' ? 'SELECT COUNT(*) n FROM snapshots' : 'SELECT COUNT(*) n FROM deriv').first();
+      if (c && Number.isFinite(Number(c.n))) { count = Number(c.n); exactAt = Date.now(); }
+    } catch (e) { /* keep the arithmetic count if the exact one fails */ }
+  }
+  await env.DB.prepare('INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)').bind(statsKey, JSON.stringify({ count, exact_at: exactAt, bucket: ts })).run();
+  return count;
+}
+
 async function snapshot(env) {
   const ts = Math.floor(Date.now() / 300000) * 300; // 5-minute bucket, unix seconds
   const rows = [], errors = [];
@@ -24,10 +60,12 @@ async function snapshot(env) {
     for (const x of res) x.status === 'fulfilled' ? rows.push(x.value) : errors.push(String(x.reason && x.reason.message || x.reason));
     await sleep(350);
   }
+  const stats = await readStats(env, 'snap_stats');
+  const added = stats.bucket === ts ? 0 : rows.length;
   const stmts = rows.map(t => env.DB.prepare('INSERT OR REPLACE INTO snapshots (ts,symbol,price,vol24h,change24h,src) VALUES (?,?,?,?,?,?)').bind(ts, t.sym, t.price, t.vol24h, t.chg, 'coinbase'));
   stmts.push(env.DB.prepare('INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)').bind('last_run', JSON.stringify({ ts, ok: rows.length, failed: errors.length, errors: errors.slice(0, 5) })));
   stmts.push(env.DB.prepare('DELETE FROM snapshots WHERE ts < ?').bind(ts - 30 * 86400));
-  await env.DB.batch(stmts);
+  await runWithStats(env, stmts, 'snap_stats', stats, added, ts);
   return { inserted: rows.length, errors };
 }
 
@@ -154,10 +192,12 @@ async function derivSnapshot(env) {
     }
   } catch (e) { errors.push('coingecko ' + String(e && e.message || e).slice(0, 40)); }
   if (!rows.length) return { inserted: 0, errors };
+  const stats = await readStats(env, 'deriv_stats');
+  const added = stats.bucket === ts ? 0 : rows.length;
   const stmts = rows.map((r) => env.DB.prepare('INSERT OR REPLACE INTO deriv (ts,coin,venue,funding,oi_ccy,oi_usd,mark,src) VALUES (?,?,?,?,?,?,?,?)').bind(ts, r.coin, r.venue, r.funding, r.oi_ccy, r.oi_usd, r.mark, r.src));
   stmts.push(env.DB.prepare('INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)').bind('deriv_run', JSON.stringify({ ts, ok: rows.length, failed: errors.length, venues: [...new Set(rows.map((r) => r.venue))], errors: errors.slice(0, 12) })));
   stmts.push(env.DB.prepare('DELETE FROM deriv WHERE ts < ?').bind(ts - 30 * 86400));
-  await env.DB.batch(stmts);
+  await runWithStats(env, stmts, 'deriv_stats', stats, added, ts);
   return { inserted: rows.length, errors };
 }
 
@@ -966,29 +1006,51 @@ async function futuresRoute(url, ctx) {
   return res;
 }
 
+// The public reads below are identical for every caller, so they are held at the edge for a minute. A browser
+// that is already up to date then costs no database reads at all, and a poll cannot turn into a full scan.
+async function cachedJson(cacheKey, build) {
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const key = new Request('https://krypto-shesha.internal/' + cacheKey);
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) return hit;
+  }
+  const res = await build();
+  if (cache && res.status === 200) { try { await cache.put(key, res.clone()); } catch (e) { /* cache is best effort */ } }
+  return res;
+}
+
 async function handle(req, env, ctx) {
   const url = new URL(req.url);
   const p = url.pathname;
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   if (p === '/api/ask') return ask(req, env);
   if (p === '/api/health') {
-    const r = await env.DB.prepare('SELECT COUNT(*) n, MIN(ts) first, MAX(ts) last FROM snapshots').first();
-    const m = await env.DB.prepare("SELECT v FROM meta WHERE k='last_run'").first();
-    let deriv = null;
-    try {
-      const d = await env.DB.prepare('SELECT COUNT(*) n, MIN(ts) first, MAX(ts) last FROM deriv').first();
-      const dr = await env.DB.prepare("SELECT v FROM meta WHERE k='deriv_run'").first();
-      deriv = { samples: d.n, first: d.first, last: d.last, lastRun: dr ? JSON.parse(dr.v) : null };
-    } catch (e) { deriv = { error: 'deriv table not created yet' }; }
-    return json({ ok: true, snapshots: r.n, first: r.first, last: r.last, lastRun: m ? JSON.parse(m.v) : null, symbols: SYMBOLS, deriv, source: 'Coinbase Exchange 24h stats (USD pairs)' });
+    // Every number here is a counter or a one-row index seek. Nothing on this route reads the whole table:
+    // it used to, twice, and it is the route a browser polls.
+    return cachedJson('health/v2', async () => {
+      const snapStats = await readStats(env, 'snap_stats');
+      const derivStats = await readStats(env, 'deriv_stats');
+      const span = await env.DB.prepare("SELECT (SELECT ts FROM snapshots WHERE symbol='BTC' ORDER BY ts LIMIT 1) AS first, (SELECT ts FROM snapshots WHERE symbol='BTC' ORDER BY ts DESC LIMIT 1) AS last").first();
+      const m = await env.DB.prepare("SELECT v FROM meta WHERE k='last_run'").first();
+      let deriv = null;
+      try {
+        const dspan = await env.DB.prepare('SELECT (SELECT ts FROM deriv ORDER BY ts LIMIT 1) AS first, (SELECT ts FROM deriv ORDER BY ts DESC LIMIT 1) AS last').first();
+        const dr = await env.DB.prepare("SELECT v FROM meta WHERE k='deriv_run'").first();
+        deriv = { samples: derivStats.count, first: dspan ? dspan.first : null, last: dspan ? dspan.last : null, lastRun: dr ? JSON.parse(dr.v) : null };
+      } catch (e) { deriv = { error: 'deriv table not created yet' }; }
+      return json({ ok: true, snapshots: snapStats.count, first: span ? span.first : null, last: span ? span.last : null, lastRun: m ? JSON.parse(m.v) : null, symbols: SYMBOLS, deriv, source: 'Coinbase Exchange 24h stats (USD pairs)' }, 200, { 'cache-control': 'public, max-age=60' });
+    });
   }
   if (p === '/api/history') {
     const symbol = (url.searchParams.get('symbol') || 'BTC').toUpperCase();
     if (!SYMBOLS.includes(symbol)) return json({ error: 'symbol not tracked', tracked: SYMBOLS }, 400);
     const hours = Math.min(Math.max(parseInt(url.searchParams.get('hours') || '24', 10) || 24, 1), 720);
-    const since = Math.floor(Date.now() / 1000) - hours * 3600;
-    const rows = await env.DB.prepare('SELECT ts,price,vol24h,change24h FROM snapshots WHERE symbol=? AND ts>=? ORDER BY ts').bind(symbol, since).all();
-    return json({ symbol, quote: 'USD', hours, source: 'Coinbase Exchange 24h stats, sampled every 5 minutes by Krypto Shesha', points: rows.results }, 200, { 'cache-control': 'public, max-age=60' });
+    return cachedJson('history/v2/' + symbol + '/' + hours, async () => {
+      const since = Math.floor(Date.now() / 1000) - hours * 3600;
+      const rows = await env.DB.prepare('SELECT ts,price,vol24h,change24h FROM snapshots WHERE symbol=? AND ts>=? ORDER BY ts').bind(symbol, since).all();
+      return json({ symbol, quote: 'USD', hours, source: 'Coinbase Exchange 24h stats, sampled every 5 minutes by Krypto Shesha', points: rows.results }, 200, { 'cache-control': 'public, max-age=60' });
+    });
   }
   if (p === '/api/story') return story(req, env);
   if (p === '/api/story/analysis') return storyAnalysis(req, env);
@@ -1005,21 +1067,23 @@ async function handle(req, env, ctx) {
   if (p === '/api/deriv') {
     const coin = (url.searchParams.get('coin') || 'BTC').toUpperCase();
     const hours = Math.min(Math.max(parseInt(url.searchParams.get('hours') || '24', 10) || 24, 1), 720);
-    const since = Math.floor(Date.now() / 1000) - hours * 3600;
-    let rows;
-    try { rows = await env.DB.prepare('SELECT ts,venue,funding,oi_ccy,oi_usd,mark,src FROM deriv WHERE coin=? AND ts>=? ORDER BY venue, ts').bind(coin, since).all(); }
-    catch (e) { return json({ coin, error: 'deriv table not created yet', venues: [] }, 200, { 'cache-control': 'no-store' }); }
-    const byVenue = {};
-    for (const r of rows.results || []) (byVenue[r.venue] = byVenue[r.venue] || []).push(r);
-    const venues = Object.entries(byVenue).map(([venue, pts]) => {
-      const last = pts[pts.length - 1];
-      return {
-        venue, src: last.src, samples: pts.length, last: { ts: last.ts, funding: last.funding, oi_usd: last.oi_usd, oi_ccy: last.oi_ccy, mark: last.mark },
-        oi_usd_change: { h1: changeAt(pts, 1, 'oi_usd'), h4: changeAt(pts, 4, 'oi_usd'), h24: changeAt(pts, 24, 'oi_usd') },
-        funding_change: { h1: changeAt(pts, 1, 'funding'), h4: changeAt(pts, 4, 'funding'), h24: changeAt(pts, 24, 'funding') },
-      };
+    return cachedJson('deriv/v2/' + coin + '/' + hours, async () => {
+      const since = Math.floor(Date.now() / 1000) - hours * 3600;
+      let rows;
+      try { rows = await env.DB.prepare('SELECT ts,venue,funding,oi_ccy,oi_usd,mark,src FROM deriv WHERE coin=? AND ts>=? ORDER BY venue, ts').bind(coin, since).all(); }
+      catch (e) { return json({ coin, error: 'deriv table not created yet', venues: [] }, 200, { 'cache-control': 'no-store' }); }
+      const byVenue = {};
+      for (const r of rows.results || []) (byVenue[r.venue] = byVenue[r.venue] || []).push(r);
+      const venues = Object.entries(byVenue).map(([venue, pts]) => {
+        const last = pts[pts.length - 1];
+        return {
+          venue, src: last.src, samples: pts.length, last: { ts: last.ts, funding: last.funding, oi_usd: last.oi_usd, oi_ccy: last.oi_ccy, mark: last.mark },
+          oi_usd_change: { h1: changeAt(pts, 1, 'oi_usd'), h4: changeAt(pts, 4, 'oi_usd'), h24: changeAt(pts, 24, 'oi_usd') },
+          funding_change: { h1: changeAt(pts, 1, 'funding'), h4: changeAt(pts, 4, 'funding'), h24: changeAt(pts, 24, 'funding') },
+        };
+      });
+      return json({ coin, hours, venues, source: 'Krypto Shesha collector: OKX and Bitget direct, Binance and Bybit republished by CoinGecko' }, 200, { 'cache-control': 'public, max-age=60' });
     });
-    return json({ coin, hours, venues, source: 'Krypto Shesha collector: OKX and Bitget direct, Binance and Bybit republished by CoinGecko' }, 200, { 'cache-control': 'public, max-age=60' });
   }
   const m = p.match(/^\/api\/workspace\/([A-Za-z0-9_-]{16,64})$/);
   if (m) {
