@@ -4,7 +4,7 @@
 // and OKX tickers for the prices used to put costs in dollars.
 import { fmtDay } from "./format";
 import { useEffect, useMemo, useState } from "react";
-import { failureText } from "./format";
+
 import { GAS_SWAP, GAS_TRANSFER, VB_TYPICAL, btcNetworkSummary, gasCostEth, missingSources, parseFeeTiers, parseGasPriceGwei, parseHashrateEhs, parseMempool, parseNextBlock, txCostSat, txCostUsd, type BtcNetwork } from "./onchain";
 import { lendingProtocols, loadDefi as loadDefiSnapshot, type DefiSnapshot } from "./defi";
 import { chainDexUrl, moveClass, parseChainDex, parseChainTvls, parseDexOverview, parseStablecoins, parseTvlHistory, pctText, usdCompact, type ChainDex, type ChainTvl, type DexVolume, type StableSupply, type TvlHistory } from "./defiLive";
@@ -39,7 +39,7 @@ async function getGasPrice(): Promise<{ gwei: number | null; error: string | nul
     if (!r.ok) throw new Error(`http ${r.status}`);
     return { gwei: parseGasPriceGwei(await r.json()), error: null };
   } catch (e) {
-    return { gwei: null, error: failureText(e) };
+    return { gwei: null, error: "no answer" };
   } finally { clearTimeout(t); }
 }
 
@@ -60,7 +60,9 @@ async function loadDefi(): Promise<DefiData> {
   if (defiCache && Date.now() - defiCache.at < DEFI_TTL_MS) return defiCache;
   const errors: string[] = [];
   const grab = async (url: string, what: string): Promise<any> => {
-    try { return await getJson(url, 12_000); } catch (e) { errors.push(`${what}: ${failureText(e, 40)}`); return null; }
+    // Name the figure that is missing, not the browser's or the venue's error text: "no answer" is the fact a reader
+    // can use, and a truncated exception message is not.
+    try { return await getJson(url, 12_000); } catch { errors.push(`${what} did not answer`); return null; }
   };
   const [tvlFeed, chainFeed, dexFeed, stableFeed] = await Promise.all([
     grab("https://api.llama.fi/charts", "TVL history"),
@@ -157,7 +159,7 @@ export function NetworkView() {
         setDefiFailAt(null);
       } catch (e) {
         if (dead) return;
-        setDefiErr(String((e as Error)?.message ?? e).slice(0, 90));
+        setDefiErr("the request did not come back");
         setDefiFailAt(Date.now());
       } finally {
         if (!dead) setDefiBusy(false);
@@ -259,7 +261,8 @@ export function NetworkView() {
           </>
         )}
         <h4>Ethereum</h4>
-        {gas?.error && <div className="warn">Gas price unavailable: {gas.error}</div>}
+        {/* The gas read can fail on its own, so it says so on its own line: unavailable is not a zero gwei. */}
+        {gas?.error && <div className="warn">Gas price unavailable: the RPC did not answer, so there is no gas figure rather than a zero.</div>}
         {gas?.gwei !== null && gas?.gwei !== undefined && (
           <>
             <div className="small">Gas price now: <b>{gas.gwei.toFixed(3)} gwei</b>{ethUsd !== null ? ` (ETH ${px(ethUsd)})` : ""}</div>
@@ -291,7 +294,7 @@ export function NetworkView() {
         {defiBusy && !defi && <div className="dim">Reading DefiLlama...</div>}
         {!defiBusy && !defi && (
           <div className="warn">
-            Could not read DefiLlama: {defiErr ?? "no reason given"}. Nothing below is a zero: these figures are unknown
+            Could not read DefiLlama{defiErr ? `: ${defiErr}` : ""}. Nothing below is a zero: these figures are unknown
             until a read lands, and the ten-minute retry is already running.
           </div>
         )}
