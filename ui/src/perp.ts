@@ -68,7 +68,7 @@ export async function fetchPerpCandles(coin: string, interval: string, limit = 3
       const j = await getJson(`https://www.okx.com/api/v5/market/candles?instId=${inst(coin)}&bar=${bar}&limit=${Math.min(300, Math.max(1, limit))}`);
       const c = parseOkxCandles(j);
       if (c.length) return { candles: c, venue: "OKX", errors };
-    } catch (e) { errors.push(`OKX ${String((e as Error).message || e).slice(0, 40)}`); }
+    } catch { errors.push("OKX did not answer"); }
   }
   const gran = BITGET_GRAN[interval];
   if (gran) {
@@ -76,7 +76,7 @@ export async function fetchPerpCandles(coin: string, interval: string, limit = 3
       const j = await getJson(`https://api.bitget.com/api/v2/mix/market/candles?symbol=${coin}USDT&productType=usdt-futures&granularity=${gran}&limit=${Math.min(1000, Math.max(1, limit))}`);
       const c = parseBitgetCandles(j);
       if (c.length) return { candles: c, venue: "Bitget", errors };
-    } catch (e) { errors.push(`Bitget ${String((e as Error).message || e).slice(0, 40)}`); }
+    } catch { errors.push("Bitget did not answer"); }
   }
   return { candles: [], venue: "", errors: errors.length ? errors : ["no venue answered"] };
 }
@@ -109,7 +109,7 @@ export async function fetchPerpTrades(coin: string): Promise<{ trades: Trade[]; 
       seen.add(id);
       out.push({ id, price, qty, time, isSell: r.side === "sell" });
     }
-  } catch (e) { errors.push(String((e as Error).message || e).slice(0, 40)); }
+  } catch { errors.push("the tape seed did not answer"); }
   out.sort((a, b) => a.time - b.time);
   return { trades: out, windowMs: timeSpanMs(out), errors };
 }
@@ -131,7 +131,7 @@ export async function fetchPerpDepth(coin: string, levels = 400): Promise<{ dept
       return { depth: { bids: d.bids.map((r: string[]) => [r[0], r[1]]), asks: d.asks.map((r: string[]) => [r[0], r[1]]) }, venue: "OKX", errors };
     }
     errors.push("OKX book empty");
-  } catch (e) { errors.push(`OKX ${String((e as Error).message || e).slice(0, 40)}`); }
+  } catch { errors.push("OKX did not answer"); }
   try {
     const j = await getJson(`https://api.bitget.com/api/v2/mix/market/merge-depth?symbol=${coin}USDT&productType=usdt-futures&limit=${Math.min(150, levels)}`);
     const d = j?.data;
@@ -139,7 +139,7 @@ export async function fetchPerpDepth(coin: string, levels = 400): Promise<{ dept
       return { depth: { bids: d.bids.map((r: string[]) => [r[0], r[1]]), asks: d.asks.map((r: string[]) => [r[0], r[1]]) }, venue: "Bitget", errors };
     }
     errors.push("Bitget book empty");
-  } catch (e) { errors.push(`Bitget ${String((e as Error).message || e).slice(0, 40)}`); }
+  } catch { errors.push("Bitget did not answer"); }
   return { depth: null, venue: "", errors };
 }
 
