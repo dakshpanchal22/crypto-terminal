@@ -514,3 +514,35 @@ html[data-theme="light"] .bt-verdict.cost { background: #fff8e8; }
 .more-cue { display: none; position: fixed; right: 10px; bottom: 10px; z-index: 70; padding: 4px 11px;
   font-size: 11px; font-weight: 700; letter-spacing: .3px; color: #0b0f14; background: var(--amber);
   border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .7); pointer-events: none; opacity: .92; }
+
+/* ---- Project dashboard -------------------------------------------------------
+   One screen that answers: what this is, what is done, what is next, what is missing, what build is served, and
+   whether the pipeline is running. Cards on a grid at desktop width, one column on a phone. No card grows a fixed
+   height: a section with four items and a section with nine both read as lists, not as boxes with holes. */
+.dash { padding: 10px 12px 28px; max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.dash-head { background: var(--panel, #0b0f14); border: 1px solid var(--line-2, #27323d); padding: 10px 12px; }
+.dash-head h2 { margin: 0 0 6px; color: var(--amber, #f5a623); font-size: 13px; letter-spacing: 1.2px; text-transform: uppercase; }
+.dash-head p { margin: 4px 0; }
+.dash-head a { color: var(--amber, #f5a623); }
+.dash-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.dash-card { background: var(--panel, #0b0f14); border: 1px solid var(--line-2, #27323d); padding: 9px 11px; min-width: 0; }
+.dash-card h3 { margin: 0 0 6px; padding-bottom: 5px; border-bottom: 1px solid var(--line-2, #27323d); color: var(--amber, #f5a623); font-size: 11.5px; letter-spacing: 1.2px; text-transform: uppercase; }
+.dash-card h4 { margin: 10px 0 4px; color: var(--dim, #7a8794); text-transform: uppercase; letter-spacing: .8px; }
+.dash-card p { margin: 4px 0; }
+.plan-ok h3 { color: #26a69a; }
+.plan-miss h3 { color: #ef5350; }
+.dash-plan, .dash-recent, .dash-commits { margin: 4px 0 0; padding-left: 16px; }
+.dash-plan li { margin: 0 0 7px; }
+.dash-plan li b { font-weight: 600; }
+.dash-commits li, .dash-recent li { margin: 0 0 4px; }
+.dash-commits a { color: var(--amber, #f5a623); text-decoration: none; }
+.dash-tablewrap { overflow-x: auto; }
+.dash-table { font-size: 11.5px; }
+.dash-table th { color: var(--dim, #7a8794); font-weight: normal; border-bottom: 1px solid var(--line-2, #27323d); }
+.dash-table tr.bad td { color: #ef9a9a; }
+@media (max-width: 1100px) { .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) {
+  .dash { padding: 8px 8px 24px; }
+  .dash-grid { grid-template-columns: 1fr; }
+  .dash-table { font-size: 11px; }
+}
