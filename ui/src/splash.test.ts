@@ -34,4 +34,9 @@ describe("canDismiss", () => {
   it("min is shorter than max", () => {
     expect(MIN_MS).toBeLessThan(MAX_MS);
   });
+  it("never holds the terminal for longer than a couple of seconds", () => {
+    // The intro is the first paint, not a gate: even with no market data it must be gone quickly.
+    expect(MAX_MS).toBeLessThanOrEqual(2500);
+    expect(MIN_MS).toBeLessThanOrEqual(1200);
+  });
 });
