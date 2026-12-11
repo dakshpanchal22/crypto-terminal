@@ -14,6 +14,7 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
   const [rows, setRows] = useState<VenueRow[]>([]);
   const [when, setWhen] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,7 +40,7 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
       cancelled = true;
       clearInterval(t);
     };
-  }, [symbol]);
+  }, [symbol, nonce]);
 
   const spread = fundingSpread(rows);
   const base = symbol.replace("USDT", "");
@@ -73,7 +74,7 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
       </table>
       {best && <p className="small dim">Funding {pct(best.fundingRate)} on {best.venue}: {fundingTone(best.fundingRate!)}.</p>}
       {spread !== null && <p className="small dim">Cross-venue funding spread: {pct(spread)} (wide spreads can mean arbitrage or stress).</p>}
-      <Fresh at={when} every="every minute" failedAt={failAt} waiting="funding and open interest from the venues" />
+      <Fresh at={when} every="every minute" failedAt={failAt} waiting="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />
     </div>
   );
 }
