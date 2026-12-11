@@ -18,11 +18,10 @@ export function Fresh({ at, every, staleAfterMs = 180_000, failedAt = null, show
  *  could not be read, why, and offers a retry, so a dead feed never looks like a slow one. Pass `retry` (from
  *  useProviderRetry) and the panel also retries on its own, with a countdown, so a visitor who does nothing is
  *  never stuck in a dead panel. */
-export function ReadFailed({ what, why, onRetry, retry }: { what: string; why?: string | null; onRetry: () => void; retry?: Retry }) {
-  const reason = (why ?? "").trim();
+export function ReadFailed({ what, onRetry, retry }: { what: string; why?: string | null; onRetry: () => void; retry?: Retry }) {
   return (
     <p className="small warn">
-      Could not read {what}{reason ? `: ${reason}` : "."}{" "}
+      Could not read {what}. The request did not come back, so nothing here is current and nothing is a zero.{" "}
       <button onClick={retry ? retry.retryNow : onRetry}>Retry</button>
       {retry && retry.nextInS !== null && (
         <span className="dim"> retrying in {retry.nextInS}s{retry.attempt > 0 ? ` (attempt ${retry.attempt + 1})` : ""}</span>
