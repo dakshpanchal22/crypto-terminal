@@ -32,7 +32,20 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
     let dead = false;
     const go = () => fetch(`${REST}/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-      .then((j) => { if (!dead) { setQuotes(parseTickers(j)); setMsg(null); setAt(Date.now()); readLanded.current = true; } })
+      .then((j) => {
+        if (dead) return;
+        const got = parseTickers(j);
+        const n = Object.keys(got).length;
+        // An answer with no usable pairs is not a healthy read and is not a zero: it says so, and the last good read
+        // stays on screen labelled as the last good read.
+        if (n === 0) {
+          setMsg(readLanded.current
+            ? "The price answer came back with no pair this panel could use, so the prices above are from the last read that landed."
+            : "The price answer came back with no pair this panel could use. That is an empty answer, not a zero, and there is nothing here to show.");
+          return;
+        }
+        setQuotes(got); setMsg(null); setAt(Date.now()); readLanded.current = true;
+      })
       // No raw error text here: "Failed to fetch" is the browser's word, not a fact about the market. The panel says
       // what it can and cannot vouch for, and the retry below re-fetches rather than reloading the page.
       // Two different truths, so two different sentences: with an earlier read in hand the table is stale but real,
@@ -100,9 +113,9 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
           <button className="news-new" onClick={() => setNonce((n) => n + 1)}>Try again</button>
         </p>
       )}
-      {/* Fresh shows the age of the last good read only. The failure itself is said once, in the line above, so the
-          footer does not repeat it with a second Try again. */}
-      <Fresh at={at} every="15 s" waiting="the watchlist prices" onRetry={() => setNonce((n) => n + 1)} />
+      {/* Fresh shows the age of the last good read, and only when a read has landed. With none, the line above is the
+          one thing that says what is happening: the footer used to print a second "still waiting" under it. */}
+      {at !== null && <Fresh at={at} every="15 s" onRetry={() => setNonce((n) => n + 1)} />}
             <p className="small dim">Saved in this browser only. Order book and trades stream for the six default pairs only.</p>
     </div>
   );
