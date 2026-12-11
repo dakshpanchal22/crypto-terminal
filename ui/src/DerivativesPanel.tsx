@@ -58,7 +58,9 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
             <tr key={r.venue}>
               <td>{r.venue}</td>
               {r.error ? (
-                <td colSpan={4} className="dim small">{r.error.includes("restricted") || r.error.includes("country") || r.error.includes("451") ? "blocked in this region" : r.error}</td>
+                // No raw error text: what the browser or the venue said is not a fact a reader can use, and the useful
+                // part is that this venue is missing from the comparison.
+                <td colSpan={4} className="dim small">{r.error.includes("restricted") || r.error.includes("country") || r.error.includes("451") ? "blocked in this region, so it is missing from this comparison" : "no answer, so it is missing from this comparison"}</td>
               ) : (
                 <>
                   <td className={"r " + dirClass(r.fundingRate)}>{pct(r.fundingRate)}</td>
@@ -69,12 +71,27 @@ export function DerivativesPanel({ symbol }: { symbol: string }) {
               )}
             </tr>
           ))}
-          {rows.length === 0 && <tr><td colSpan={5} className="dim">Loading venues...</td></tr>}
+          {/* A first read that failed used to sit on "Loading venues..." forever, which is the state this pass exists
+              to remove. With nothing held, the state line below the table says what happened. */}
+          {rows.length === 0 && !failAt && <tr><td colSpan={5} className="dim">Reading the venues...</td></tr>}
         </tbody>
       </table>
+      {rows.length > 0 && rows.every((r) => r.error) && (
+        <p className="small warn">
+          No venue answered, so nothing here is current and nothing is a zero.{" "}
+          <button onClick={() => setNonce((n) => n + 1)}>Try again</button>
+        </p>
+      )}
+      {rows.length === 0 && failAt && (
+        <p className="small warn">
+          Could not read funding and open interest. The request did not come back, so nothing here is current and
+          nothing is a zero. <button onClick={() => setNonce((n) => n + 1)}>Try again</button>
+        </p>
+      )}
       {best && <p className="small dim">Funding {pct(best.fundingRate)} on {best.venue}: {fundingTone(best.fundingRate!)}.</p>}
       {spread !== null && <p className="small dim">Cross-venue funding spread: {pct(spread)} (wide spreads can mean arbitrage or stress).</p>}
-      <Fresh at={when} every="every minute" failedAt={failAt} waiting="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />
+      {/* Age only: the failure is said once, above. */}
+      <Fresh at={when} every="every minute" waiting="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />
     </div>
   );
 }
