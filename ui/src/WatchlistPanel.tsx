@@ -31,7 +31,9 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
     const go = () => fetch(`${REST}/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
       .then((j) => { if (!dead) { setQuotes(parseTickers(j)); setMsg(null); setAt(Date.now()); setFailAt(null); } })
-      .catch((e) => { if (!dead) { setMsg("Prices unavailable: " + String(e.message ?? e)); setFailAt(Date.now()); } });
+      // No raw error text here: "Failed to fetch" is the browser's word, not a fact about the market. The panel says
+      // what it can and cannot vouch for, and the retry below re-fetches rather than reloading the page.
+      .catch(() => { if (!dead) { setMsg("Prices did not come back. The prices above are from the last read that landed, and nothing on this screen is current."); setFailAt(Date.now()); } });
     go();
     const t = setInterval(go, 15000);
     return () => { dead = true; clearInterval(t); };
@@ -83,7 +85,12 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
       </tbody></table>
       {syms.length === 0 && <p className="dim small">Empty list. Add a pair below.</p>}
       <div className="toolbar"><input aria-label="Add pair" placeholder="Add pair, e.g. LINKUSDT" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} style={{ width: 150 }} /><button onClick={() => void add()}>add</button></div>
-      {msg && <p className="small down">{msg}</p>}
+      {msg && (
+        <p className="small warn">
+          {msg}{" "}
+          <button className="news-new" onClick={() => setNonce((n) => n + 1)}>Try again</button>
+        </p>
+      )}
       <Fresh at={at} every="15 s" failedAt={failAt} waiting="the watchlist prices" onRetry={() => setNonce((n) => n + 1)} />
             <p className="small dim">Saved in this browser only. Order book and trades stream for the six default pairs only.</p>
     </div>
