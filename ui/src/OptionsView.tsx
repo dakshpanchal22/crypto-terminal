@@ -149,7 +149,9 @@ export function OptionsView() {
           <span>DVOL <b>{f1(ds.last, 1)}</b></span>
           <span>Past-year percentile <b>{ds.percentile === null ? "n/a" : ord(ds.percentile)}</b></span>
           <span>Past-year range <b>{ds.low === null ? "n/a" : `${f1(ds.low, 1)} to ${f1(ds.high, 1)}`}</b></span>
-          <span>Daily closes used <b>{ds.points}</b></span>
+          {/* Zero is a claim. With the volatility index unread there are no closes to count, and printing 0 would say
+              the index has no history rather than that the read did not land. */}
+          <span>Daily closes used <b>{dvolErr ? "unknown, the read did not land" : ds.points}</b></span>
         </div>
         <div className="toolbar" style={{ gap: 24, flexWrap: "wrap" }}>
           {dvolYear.length > 0 && <Spark pts={dvolYear.map((d) => d.v)} label={`Deribit ${ccy} volatility index (DVOL), daily close, past year`} />}
