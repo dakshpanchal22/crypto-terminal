@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absorb, cascade, cascadeTone, fillsPerMinute, formatUsd, Liq, parseGate, parseGateDetail, parseOkx, parseOkxDetail, readBuffer, sampleSpan, spanText, summarize, tone, type VenueBuffer } from "./liquidations";
+import { absorb, cascade, cascadeTone, fillsPerMinute, formatUsd, Liq, parseGate, parseGateDetail, parseOkx, parseOkxDetail, readBuffer, sampleSpan, spanText, summarize, tone, type VenueBuffer, liqVerdict } from "./liquidations";
 
 describe("parsers", () => {
   it("parses OKX liquidations using contract value", () => {
@@ -246,5 +246,20 @@ describe("the cascade read is unchanged", () => {
     const c = cascade(liqs, now);
     expect(c.verdict).toBe("forced");
     expect(c.side).toBe("long");
+  });
+});
+
+describe("which line the venue table earns", () => {
+  // The empty branch cannot be forced in a browser: both venues keep answering with their last records, so the panel
+  // never receives an empty answer. The decision is tested here instead, and the report says so.
+  it("calls an all-failed read all-failed, not empty", () => {
+    expect(liqVerdict([{ error: "no answer" }, { error: "no answer" }])).toBe("all-failed");
+  });
+  it("calls zero venues answered-with-nothing empty", () => {
+    expect(liqVerdict([])).toBe("empty");
+  });
+  it("says nothing when at least one venue brought fills", () => {
+    expect(liqVerdict([{ error: "no answer" }, {}])).toBeNull();
+    expect(liqVerdict([{}, {}])).toBeNull();
   });
 });
