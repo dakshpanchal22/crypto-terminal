@@ -38,6 +38,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
   const [rows, setRows] = useState<FundingVenue[]>([]);
   const [when, setWhen] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [failures, setFailures] = useState<string[]>([]);
   const [busy, setBusy] = useState(true);
   const [stored, setStored] = useState<StoredDeriv | null>(null);
   const [storedErr, setStoredErr] = useState<string | null>(null);
@@ -49,13 +50,13 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
     if (!onScreen) return;
     // Funding and open interest belong to one coin. Drop the last coin's rows and its stored snapshot on a switch,
     // so a slow or failed read can never leave them on screen under the new symbol.
-    setRows([]); setWhen(null); setFailAt(null); setBusy(true); setStored(null); setStoredErr(null);
+    setRows([]); setWhen(null); setFailAt(null); setFailures([]); setBusy(true); setStored(null); setStoredErr(null);
     const loadStored = () => fetchStoredDeriv(HISTORY_API, base)
       .then((d) => { if (!dead) { setStored(d); setStoredErr(d.error); } })
       .catch((e) => { if (!dead) setStoredErr(String((e as Error)?.message ?? e).slice(0, 80)); });
     const load = () => {
       fetchFundingOi(base)
-        .then((r) => { if (!dead) { setRows(r); setWhen(Date.now()); setBusy(false); setFailAt(null); } })
+        .then((r) => { if (!dead) { setRows(r.rows); setFailures(r.failures); setWhen(Date.now()); setBusy(false); setFailAt(null); } })
         .catch(() => { if (!dead) { setBusy(false); setFailAt(Date.now()); } });
       loadStored();
     };
@@ -90,11 +91,11 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
               <td className="r" data-label="OI">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small oi-ccy">{num(r.oiCcy, 0)} {base}</span>}</td>
             </tr>
           ))}
-          {!busy && rows.length === 0 && failAt !== null && (
+          {!busy && rows.length === 0 && (failAt !== null || failures.length > 0) && (
             <tr><td colSpan={5} className="warn">No venue answered, so nothing here is current and nothing is a zero.{" "}
               <button onClick={() => setNonce((n) => n + 1)}>Try again</button></td></tr>
           )}
-          {!busy && rows.length === 0 && failAt === null && (
+          {!busy && rows.length === 0 && failAt === null && failures.length === 0 && (
             <tr><td colSpan={5} className="dim">The venues answered, and none of them reported a usable funding or open-interest figure just now. That is an empty result, not a failure.{" "}
               <button onClick={() => setNonce((n) => n + 1)}>Try again</button></td></tr>
           )}
