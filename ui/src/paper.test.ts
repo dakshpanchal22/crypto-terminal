@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { equity, markPrice, newAccount, placeOrder, unrealizedPnl } from "./paper";
+import { equity, markPrice, newAccount, placeOrder, staleQuoteError, unrealizedPnl } from "./paper";
 
 const free = { feeBps: 0, slippageBps: 0 };
 const ok = (r: any) => {
@@ -55,5 +55,16 @@ describe("markPrice", () => {
     expect(markPrice(undefined, "BTCUSDT", 48000)).toBe(48000);
     expect(markPrice({}, "BTCUSDT", null)).toBe(0);
     expect(markPrice({ BTCUSDT: NaN }, "BTCUSDT", 48000)).toBe(48000);
+  });
+});
+
+describe("a stale quote", () => {
+  it("refuses a fill and says how old the print is", () => {
+    expect(staleQuoteError(null)).toBeNull();
+    expect(staleQuoteError(30_000)).toBeNull();
+    expect(staleQuoteError(60_000)).toBeNull();
+    const m = staleQuoteError(90_000);
+    expect(m).toContain("stale quote");
+    expect(m).toContain("90s");
   });
 });
