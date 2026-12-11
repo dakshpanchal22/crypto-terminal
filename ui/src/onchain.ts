@@ -133,7 +133,9 @@ export function missingSources(
   if (n.hashrateEhs === null) missing.push("hashrate");
   if (missing.length === 4) out.push("mempool.space did not answer, so every Bitcoin row below is blank rather than estimated.");
   else if (missing.length) out.push(`mempool.space answered without ${missing.join(", ")}, so those rows are blank rather than estimated.`);
-  if (gas.gwei === null) out.push(`the Ethereum gas node did not answer${gas.error ? ` (${gas.error})` : ""}, so gas is blank rather than a guess.`);
+  if (gas.gwei === null) out.push(gas.error && gas.error !== "no answer"
+    ? `the Ethereum gas node did not answer (${gas.error}), so gas is blank rather than a guess.`
+    : "the Ethereum gas node did not answer, so gas is blank rather than a guess.");
   const noBtc = prices.btc === null;
   const noEth = prices.eth === null;
   if (noBtc && noEth) out.push("OKX did not answer, so there is no USD price for BTC or ETH and no dollar cost for a transaction.");
