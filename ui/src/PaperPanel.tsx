@@ -1,6 +1,6 @@
 // Paper trading panel: fake money only. Nothing here can place a real order.
 import { useEffect, useState } from "react";
-import { equity, newAccount, PaperAccount, placeOrder, unrealizedPnl } from "./paper";
+import { equity, newAccount, PaperAccount, placeOrder, staleQuoteError, unrealizedPnl } from "./paper";
 import { BookCompare } from "./BookCompare";
 
 // The same cost model the fills below use, so a comparison is like for like.
@@ -9,7 +9,7 @@ const COSTS = { feeBps: 10, slippageBps: 5 };
 const KEY = "ct-paper-v1";
 const f = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-export function PaperPanel({ symbol, interval, prices }: { symbol: string; interval: string; prices: Record<string, number> }) {
+export function PaperPanel({ symbol, interval, prices, quoteAt }: { symbol: string; interval: string; prices: Record<string, number>; quoteAt: number | null }) {
   const [acc, setAcc] = useState<PaperAccount>(() => {
     try {
       return JSON.parse(localStorage.getItem(KEY) ?? "") as PaperAccount;
@@ -22,6 +22,10 @@ export function PaperPanel({ symbol, interval, prices }: { symbol: string; inter
   useEffect(() => localStorage.setItem(KEY, JSON.stringify(acc)), [acc]);
 
   const trade = (side: "buy" | "sell") => {
+    // A stopped feed leaves the last price in place. Filling against it would book a trade at a price nobody is
+    // quoting, so the panel refuses and says how old the print is.
+    const stale = staleQuoteError(quoteAt === null ? null : Date.now() - quoteAt);
+    if (stale) { setMsg(stale); return; }
     const r = placeOrder(acc, symbol, side, Number(qty), prices[symbol] ?? 0, COSTS, Date.now());
     if ("error" in r) setMsg(r.error);
     else {
