@@ -109,7 +109,7 @@ async function getJson(url: string): Promise<any> {
   }
 }
 
-export async function fetchSpot(symbol: string): Promise<{ quotes: Quote[]; errors: string[] }> {
+export async function fetchSpot(symbol: string): Promise<{ quotes: Quote[]; errors: string[]; silent: string[] }> {
   const b = baseOf(symbol);
   const jobs: [string, string, (j: any) => Quote | null][] = [
     ["OKX", `https://www.okx.com/api/v5/market/ticker?instId=${b}-USDT`, parseOkx],
@@ -121,9 +121,14 @@ export async function fetchSpot(symbol: string): Promise<{ quotes: Quote[]; erro
   const res = await Promise.allSettled(jobs.map(([, u, p]) => getJson(u).then(p)));
   const quotes: Quote[] = [];
   const errors: string[] = [];
+  // "Answered with nothing usable" is not the same as "did not answer": a venue that replies with an empty or
+  // unparseable payload is an empty result, and a panel that calls it a failure sends the visitor looking for a
+  // network problem that is not there.
+  const silent: string[] = [];
   res.forEach((r, i) => {
-    if (r.status === "fulfilled" && r.value) quotes.push(r.value);
-    else errors.push(jobs[i][0]);
+    if (r.status !== "fulfilled") { errors.push(jobs[i][0]); return; }
+    if (r.value) quotes.push(r.value);
+    else silent.push(jobs[i][0]);
   });
-  return { quotes, errors };
+  return { quotes, errors, silent };
 }
