@@ -5,8 +5,7 @@ import type { Route } from "./router";
 export type Tab = { key: string; label: string; href: string; views: Route["view"][] };
 
 export const TABS: Tab[] = [
-  { key: "F0", label: "Dashboard", href: "#/dashboard", views: ["dashboard"] },
-  { key: "F1", label: "Terminal", href: "#/terminal", views: ["terminal"] },
+  { key: "F1", label: "Terminal", href: "#/", views: ["terminal"] },
   { key: "F2", label: "Assets", href: "#/assets", views: ["assets", "asset"] },
   { key: "F3", label: "Exchanges", href: "#/exchanges", views: ["exchanges"] },
   { key: "F4", label: "DEX", href: "#/dex", views: ["dex"] },
