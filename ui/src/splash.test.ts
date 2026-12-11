@@ -34,9 +34,12 @@ describe("canDismiss", () => {
   it("min is shorter than max", () => {
     expect(MIN_MS).toBeLessThan(MAX_MS);
   });
-  it("never holds the terminal for longer than a couple of seconds", () => {
-    // The intro is the first paint, not a gate: even with no market data it must be gone quickly.
-    expect(MAX_MS).toBeLessThanOrEqual(2500);
+  it("keeps the brand moment short and treats the maximum as a trap-preventer", () => {
     expect(MIN_MS).toBeLessThanOrEqual(1200);
+    // The maximum is only there so a broken app cannot trap a visitor; on a slow connection the intro should stay
+    // until the app is ready rather than drop to a blank page, so it is not a two second target.
+    expect(MAX_MS).toBeGreaterThanOrEqual(8000);
+    expect(MAX_MS).toBeLessThanOrEqual(15000);
+    expect(canDismiss(MAX_MS, false)).toBe(true);
   });
 });
