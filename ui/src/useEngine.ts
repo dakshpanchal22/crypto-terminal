@@ -15,6 +15,7 @@ export interface EngineData {
   depth: Depth | null;
   trades: Trade[];
   lastPrice: number | null; // newest trade price for the selected symbol
+  lastTradeAt: number | null; // when that print happened (ms), so a panel can tell a fresh quote from a stale one
 }
 
 export function useEngine(symbol: string): EngineData {
@@ -24,7 +25,7 @@ export function useEngine(symbol: string): EngineData {
   const symbolRef = useRef(symbol);
   symbolRef.current = symbol;
 
-  const [data, setData] = useState<EngineData>({ connected: false, tickers: {}, depth: null, trades: [], lastPrice: null });
+  const [data, setData] = useState<EngineData>({ connected: false, tickers: {}, depth: null, trades: [], lastPrice: null, lastTradeAt: null });
   const connected = useRef(false);
   // Hosted mode streams six pairs; a custom pair selected elsewhere gets its own book and trades via an extra stream.
   const extra = HOSTED && !HOSTED_SYMBOLS.includes(symbol) ? symbol : null;
@@ -85,6 +86,7 @@ export function useEngine(symbol: string): EngineData {
         depth: depths.current[s] ?? null,
         trades: [...t],
         lastPrice: t.length ? t[0].price : null,
+        lastTradeAt: t.length ? t[0].time : null,
       });
     }, 250);
 
