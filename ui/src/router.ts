@@ -1,11 +1,9 @@
-// Tiny hash router: #/ (the project dashboard), #/terminal (the chart), #/assets, #/asset/<id>, #/coverage.
-export type Route = { view: "dashboard" } | { view: "terminal" } | { view: "assets" } | { view: "asset"; id: string } | { view: "coverage" } | { view: "exchanges" } | { view: "dex" } | { view: "defi" } | { view: "options" } | { view: "wallet" } | { view: "futures" } | { view: "orderflow" } | { view: "spot" } | { view: "network" } | { view: "basis" };
+// Tiny hash router: #/ (terminal), #/assets, #/asset/<id>, #/coverage.
+export type Route = { view: "terminal" } | { view: "assets" } | { view: "asset"; id: string } | { view: "coverage" } | { view: "exchanges" } | { view: "dex" } | { view: "defi" } | { view: "options" } | { view: "wallet" } | { view: "futures" } | { view: "orderflow" } | { view: "spot" } | { view: "network" } | { view: "basis" };
 
 export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#\/?/, "");
   const [head, ...rest] = h.split("/");
-  if (head === "dashboard") return { view: "dashboard" };
-  if (head === "terminal") return { view: "terminal" };
   if (head === "assets") return { view: "assets" };
   if (head === "coverage") return { view: "coverage" };
   if (head === "exchanges") return { view: "exchanges" };
@@ -23,8 +21,6 @@ export function parseRoute(hash: string): Route {
     try { id = decodeURIComponent(id); } catch { /* keep raw */ }
     return id ? { view: "asset", id } : { view: "assets" };
   }
-  // An unknown or empty hash lands on the project dashboard: it is the page that says what this is. The chart
-  // terminal is one click from there (#/terminal) and does not mount until it is asked for.
-  return { view: "dashboard" };
+  return { view: "terminal" };
 }
 export const assetHref = (id: string) => `#/asset/${encodeURIComponent(id)}`;
