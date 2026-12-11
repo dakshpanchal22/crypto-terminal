@@ -87,7 +87,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
               <td className="r" data-label="OI">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small oi-ccy">{num(r.oiCcy, 0)} {base}</span>}</td>
             </tr>
           ))}
-          {busy && rows.length === 0 && <tr><td colSpan={5} className="dim">Loading funding and open interest...</td></tr>}
+          {busy && rows.length === 0 && <tr><td colSpan={5} className="dim">Reading funding and open interest from the venues...</td></tr>}
           {!busy && rows.length === 0 && <tr><td colSpan={5} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
         </tbody>
       </table>
