@@ -101,7 +101,9 @@ describe("profile", () => {
 
 describe("router", () => {
   it("parses hashes", () => {
-    expect(parseRoute("")).toEqual({ view: "terminal" });
+    // The landing page is the project dashboard; the chart terminal is one click away at #/terminal.
+    expect(parseRoute("")).toEqual({ view: "dashboard" });
+    expect(parseRoute("#/terminal")).toEqual({ view: "terminal" });
     expect(parseRoute("#/assets")).toEqual({ view: "assets" });
     expect(parseRoute("#/coverage")).toEqual({ view: "coverage" });
     expect(parseRoute("#/asset/wrapped-bitcoin")).toEqual({ view: "asset", id: "wrapped-bitcoin" });
