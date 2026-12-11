@@ -1,6 +1,6 @@
 // Risk panel: position-size calculator and exposure of the paper account (fake money).
 import { useEffect, useRef, useState } from "react";
-import { appendSample, bookRisk, exposure, maxDrawdown, positionSize, type EquitySample } from "./risk";
+import { appendSample, bookRisk, exposure, liquidationPrice, maxDrawdown, positionSize, riskReward, type EquitySample } from "./risk";
 import { equity as paperEquity, PaperAccount } from "./paper";
 import { useOnScreen } from "./polling";
 
@@ -15,6 +15,12 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
   // Per side, percent. The venues' taker rates differ (0.02% to 0.10%), and the size depends on it, so the
   // rate is an input with a visible default rather than a number buried in the maths.
   const [fee, setFee] = useState("0.10");
+  const [side, setSide] = useState<"long" | "short">("long");
+  const [target, setTarget] = useState("");
+  const [lev, setLev] = useState("10");
+  // The maintenance margin is the one number in the liquidation estimate that differs by venue and by size, so it is
+  // an input with a visible default rather than a constant buried in the maths.
+  const [mmr, setMmr] = useState("0.5");
   const [acc, setAcc] = useState<PaperAccount | null>(null);
   const onScreen = useOnScreen();
 
@@ -64,7 +70,22 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
   const entryN = Number(entry || price);
   const feePct = Number(fee);
   const feeBps = Number.isFinite(feePct) && feePct >= 0 && feePct < 5 ? feePct * 100 : 10;
-  const r = positionSize({ equity: Number(eq), riskPct: Number(risk), entry: entryN, stop: Number(stop), feeBps });
+  // When a target is typed, the sizing uses it as its reward multiple so the "target" printed by the sizing line is
+  // the trader's own target rather than an assumed 2R.
+  const targetN = Number(target);
+  const stopN = Number(stop);
+  const targetR = Number.isFinite(targetN) && targetN > 0 && Number.isFinite(stopN) && stopN > 0 && stopN !== entryN
+    ? Math.abs(targetN - entryN) / Math.abs(entryN - stopN)
+    : undefined;
+  const r = positionSize({ equity: Number(eq), riskPct: Number(risk), entry: entryN, stop: stopN, feeBps, targetR });
+  const sized = !("error" in r);
+  // The stop decides the side in the sizing maths, so a direction that contradicts it is reported rather than
+  // silently sizing one way and printing a liquidation the other way.
+  const sideConflict = sized && r.side !== side;
+  const liq = liquidationPrice({ entry: entryN, leverage: Number(lev), side, mmrPct: Number(mmr) });
+  const rr = sized && Number.isFinite(targetN) && targetN > 0 && !sideConflict
+    ? riskReward({ entry: entryN, stop: stopN, target: targetN, qty: r.qty, side })
+    : null;
   const e = acc ? exposure(acc.positions, prices, paperEquity(acc, prices)) : null;
   const book = acc ? bookRisk(acc, prices) : null;
   const dd = maxDrawdown(samples);
@@ -84,6 +105,34 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
           <div>{r.side.toUpperCase()} {f(r.qty, 6)} (about ${f(r.notional)}), leverage needed {f(r.leverageNeeded)}x</div>
           <div className="dim">Risk ${f(r.riskUsd)}, stop {f(r.stopDistancePct)}% away, fees ${f(r.feesRoundTrip)} at {f(feeBps / 100, 2)}% a side, 2R target {f(r.target)}</div>
           {r.leverageNeeded > 1 && <div className="warn">Needs leverage. A wider stop or smaller risk avoids it.</div>}
+        </div>
+      )}
+      <div className="toolbar risk-form">
+        <label>Direction
+          <select value={side} onChange={(x) => setSide(x.target.value as "long" | "short")}>
+            <option value="long">Long</option>
+            <option value="short">Short</option>
+          </select>
+        </label>
+        <label>Target <input value={target} onChange={(x) => setTarget(x.target.value)} /></label>
+        <label>Leverage <input value={lev} onChange={(x) => setLev(x.target.value)} /></label>
+        <label>Maint. margin % <input value={mmr} onChange={(x) => setMmr(x.target.value)} /></label>
+      </div>
+      {sideConflict && <p className="small warn">A {r.side} is implied by the stop: {r.side === "long" ? "below" : "above"} entry. The sizing uses that side.</p>}
+      {price > 0 && <p className="small dim">Live book {symbol} {f(price)}. An empty entry uses it.</p>}
+      <h4>Liquidation</h4>
+      {"error" in liq ? <p className="small warn">{liq.error}</p> : (
+        <div className="small">
+          <div>{side === "long" ? "Long" : "Short"} at {f(Number(lev), 1)}x from {f(entryN)} liquidates near <b>{f(liq.liqPrice)}</b>, {f(liq.distancePct, 2)}% against you.</div>
+          <div className="dim">Estimate, not a venue's figure: isolated margin, a {f(Number(mmr), 2)}% maintenance margin that you set, fees and funding ignored. Each venue applies its own tiers and margin mode, so its own number will differ.</div>
+        </div>
+      )}
+      <h4>Risk to reward</h4>
+      {!rr ? <p className="small dim">Enter a target price above entry for a long, or below it for a short.</p>
+        : "error" in rr ? <p className="small warn">{rr.error}</p> : (
+        <div className="small">
+          <div>Reward to risk <b>{f(rr.rewardToRisk, 2)}</b> (risk to reward 1:{f(rr.riskToReward, 2)}) at {f(rr.rewardPerUnit, 2)} to {f(rr.riskPerUnit, 2)} per {symbol.replace(/(USDT|USDC|USD)$/i, "")}.</div>
+          <div className="dim">At {f(sized ? r.qty : 0, 6)} {symbol.replace(/(USDT|USDC|USD)$/i, "")}: risk {f(rr.riskUsd)}, reward {f(rr.rewardUsd)}. Stop {f(rr.stopPct, 2)}% away, target {f(rr.targetPct, 2)}%.</div>
         </div>
       )}
       <h4>Paper exposure</h4>
