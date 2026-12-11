@@ -10,6 +10,7 @@ import { wrapIndicator, wrapLegend } from "./legend";
 import { heikinAshi, rebasePct, vwap, type ChartType } from "../chartTools";
 import type { Indicators } from "../workspace";
 import { CHART_COLORS, type Theme } from "../theme";
+import type { ChartMarks } from "../alerts";
 import { VpPanel, type VpData } from "./VpPanel";
 import { backtest, dayOf, priorDayLevels } from "./vpstrategy";
 import { atr, footprintBins, fmtFull, fmtPrice, fmtTimeLabel, fmtVol, indexToTime, INTERVAL_SECONDS, makeScale, kagi, kagiThick, profileStats, spreadLabels, lineBreak, niceTicks, pointFigure, priceRange, renko, timeToIndex, volumeProfile } from "./math";
@@ -31,6 +32,8 @@ type Props = {
   compact?: boolean; syncId?: string; trades?: Trade[];
   /** Where these candles came from. The spot terminal keeps its Binance wording; the perp chart says its own. */
   sourceNote?: string;
+  /** Fills, the open paper position and live alert levels, read from the same book the panels keep. */
+  marks?: ChartMarks;
 };
 const syncBus = new EventTarget();
 type SyncMsg = { src: string; t: number | null; group: string };
@@ -44,7 +47,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
 ];
 
 export function ChartCanvas(p: Props) {
-  const { candles: allCandles, chartType, ind, theme, interval, symbol, compare, reachedStart, loadingOlder, onNeedOlder } = p;
+  const { candles: allCandles, chartType, ind, theme, interval, symbol, compare, reachedStart, loadingOlder, onNeedOlder, marks } = p;
   const [replayT, setReplayT] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -180,7 +183,7 @@ export function ChartCanvas(p: Props) {
   useEffect(() => { if (!p.syncId) return; const f = (e: Event) => { const d = (e as CustomEvent<SyncMsg>).detail; if (d.group !== p.syncId || d.src === me.current) return; ext.current = d.t; request(); }; syncBus.addEventListener("sync", f); return () => syncBus.removeEventListener("sync", f); }, [p.syncId, request]);
   useEffect(() => { pz.current = { zoom: 1, shift: 0 }; setManualPx(false); view.current.init = false; view.current.firstTime = 0; pending.current = null; mid.current = null; measureRef.current = null; setSelected(null); undoSt.current = []; redoSt.current = []; setDrawings(loadDrawings(symbol)); }, [symbol, interval]);
   useEffect(() => { try { localStorage.setItem(LOG_KEY, log ? "1" : "0"); } catch { /* ignore */ } request(); }, [log, request]);
-  useEffect(() => { request(); }, [theme, chartType, ind, drawings, selected, tool, compare, vpData, request]);
+  useEffect(() => { request(); }, [theme, chartType, ind, drawings, selected, tool, compare, vpData, request, marks]);
   useEffect(() => { const el = wrap.current; if (!el) return; const ro = new ResizeObserver(() => setSize({ w: el.clientWidth })); ro.observe(el); setSize({ w: el.clientWidth }); return () => ro.disconnect(); }, []);
 
   const applyPz = (r: { min: number; max: number }) => { const { zoom, shift } = pz.current; if (zoom === 1 && shift === 0) return r; const c = (r.min + r.max) / 2 + shift * (r.max - r.min), h = ((r.max - r.min) / 2) * zoom; return { min: log ? Math.max(c - h, r.min * 0.01) : c - h, max: c + h }; };
@@ -565,6 +568,28 @@ export function ChartCanvas(p: Props) {
         if (sel) { dot(g, A.x, A.y, B.x, B.y); if (d.c) dot(g, C.x, C.y, C.x, C.y); }
       };
       for (const d of drawings) renderD(d, d.id === selected);
+      // Marks derived from the paper book and the live alert rules: a fill sits where it happened, an open
+      // position draws its entry, and a live price rule draws its level until it fires.
+      if (marks) {
+        g.font = "9px monospace"; g.textAlign = "left";
+        for (const fm of marks.fills) {
+          const x = Math.round(xOf(timeToIndex(times, Math.round(fm.time / 1000), step)));
+          const y = sc.y(fm.price);
+          if (!Number.isFinite(x) || !Number.isFinite(y) || x < -20 || x > plotW + 20) continue;
+          g.fillStyle = fm.side === "buy" ? col.up : col.down;
+          g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x - 4, y + 2); g.lineTo(x + 4, y + 2); g.closePath(); g.fill();
+          g.fillText(`${fm.side === "buy" ? "BUY" : "SELL"} ${fm.qty} @ ${fmtPrice(fm.price)}`, Math.min(x + 6, plotW - 130), y - 8);
+        }
+        for (const lv of marks.levels) {
+          const y = sc.y(lv.price);
+          if (!(y > 0 && y < MAIN_H)) continue;
+          const c = lv.tone === "alert" ? col.a : lv.tone === "liq" ? col.down : col.up;
+          g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1;
+          g.setLineDash([5, 4]); line(0, y, plotW, y); g.setLineDash([]);
+          tag(g, plotW, y, lv.label, c, col.bg);
+        }
+        g.textAlign = "left";
+      }
       const pend = pending.current, m = mouse.current;
       if (tool && tool !== "measure" && pend && m) {
         const mp: Pt = { t: indexToTime(times, idxAt(m.x), step), p: sc.p(m.y) }, need = POINTS[tool as DrawKind];
