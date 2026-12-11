@@ -19,6 +19,7 @@ export interface SizeResult {
   stopDistancePct: number;
   target: number; // price at targetR
   feesRoundTrip: number;
+  feesOverMove: number; // round-trip fees divided by the stop distance; above 1 means fees cost more than the move
 }
 
 /** Size so that a stop-out loses riskPct of equity INCLUDING round-trip fees. */
@@ -46,6 +47,9 @@ export function positionSize(i: SizeInput): SizeResult | { error: string } {
     stopDistancePct: (dist / entry) * 100,
     target: target > 0 ? target : 0,
     feesRoundTrip: qty * feePerUnit,
+    // Round-trip fees divided by the stop distance, per unit. Above 1 the fees cost more than the move the stop
+    // allows, so the trade has to travel further than its own stop before it is even.
+    feesOverMove: feePerUnit / dist,
   };
 }
 
@@ -228,9 +232,17 @@ export interface LiqResult {
  * venue's own number will differ. The panel prints that sentence next to the figure; it is never labelled as a
  * venue's figure.
  */
+export const DEFAULT_MMR_PCT = 0.5;
+
+/** A blank maintenance margin is not 0%: an empty field means the documented default applies, and the panel says so. */
+export function mmrFromInput(v: string): number {
+  const t = (v ?? "").trim();
+  return t === "" ? DEFAULT_MMR_PCT : Number(t);
+}
+
 export function liquidationPrice(i: LiqInput): LiqResult | { error: string } {
   const { entry, leverage, side } = i;
-  const mmr = (i.mmrPct ?? 0.5) / 100;
+  const mmr = (i.mmrPct ?? DEFAULT_MMR_PCT) / 100;
   if (!Number.isFinite(entry) || entry <= 0) return { error: "Entry must be a number above 0." };
   if (!Number.isFinite(leverage) || leverage <= 0) return { error: "Leverage must be a number above 0." };
   if (!Number.isFinite(mmr) || mmr < 0 || mmr >= 1) return { error: "Maintenance margin must be between 0 and 100%." };
