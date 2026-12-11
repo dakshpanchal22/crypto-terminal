@@ -131,7 +131,11 @@ const okxInst = (base: string) => `${base}-USDT-SWAP`;
 const bitgetSym = (base: string) => `${base}USDT`;
 
 /** Everything the browser can reach for one coin: OKX and Bitget direct, plus CoinGecko's aggregate list. */
-export async function fetchFundingOi(base: string): Promise<FundingVenue[]> {
+/** Rows that reported something, plus the venues that were asked directly and errored. A panel needs both to tell
+ *  "the venues answered with nothing" apart from "no venue answered", which are different facts. */
+export interface FundingReport { rows: FundingVenue[]; failures: string[] }
+
+export async function fetchFundingOi(base: string): Promise<FundingReport> {
   const okx = row("OKX", "direct"), bit = row("Bitget", "direct");
   const tasks: Promise<unknown>[] = [
     getJson(`https://www.okx.com/api/v5/public/funding-rate?instId=${okxInst(base)}`).then((j) => parseOkxFunding(j, okx)).catch((e) => { okx.error = short(e); }),
@@ -148,7 +152,8 @@ export async function fetchFundingOi(base: string): Promise<FundingVenue[]> {
   // direct rows win over the aggregate copy of the same venue
   const direct = [okx, bit].filter((r) => r.funding !== null || r.oiUsd !== null || r.oiCcy !== null);
   const names = new Set(direct.map((r) => r.venue.toLowerCase()));
-  return [...direct, ...agg.filter((r) => !names.has(r.venue.toLowerCase()))];
+  const failures = [okx, bit].filter((r) => !!r.error && !direct.includes(r)).map((r) => r.venue);
+  return { rows: [...direct, ...agg.filter((r) => !names.has(r.venue.toLowerCase()))], failures };
 }
 
 function short(e: unknown): string {
