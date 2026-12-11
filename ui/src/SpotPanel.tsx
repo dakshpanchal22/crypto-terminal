@@ -77,7 +77,11 @@ export function SpotPanel({ symbol }: { symbol: string }) {
           <p className="small dim">{verdict(c)}</p>
         </>
       )}
-      {errors.length > 0 && <p className="small dim">Unavailable: {errors.join(", ")}.</p>}
+      {errors.length > 0 && (
+        <p className="small dim">
+          {errors.join(" and ")} did not answer this time. The table above is read from the venues that did, so a missing row is that venue, not a gap in the market. <button onClick={() => setRetry((n) => n + 1)}>Try again</button>
+        </p>
+      )}
       <Fresh at={at} every="10 s" failedAt={failAt} />
             <p className="small dim">Research only. Ignores fees, transfer time and depth.</p>
     </div>
