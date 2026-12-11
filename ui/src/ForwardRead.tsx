@@ -22,12 +22,14 @@ export function ForwardRead() {
     setBusy(true); setErr(null);
     try {
       const p = await fetchBrief(HISTORY_API);
-      if (p.error) { setErr(p.error); return; }
+      // No raw error text from the service: what it said in its own words is not something a reader can act on, and
+      // the useful fact is that no reading came back.
+      if (p.error) { setErr("The model service did not return a reading. That is an unanswered request, not an empty one, and nothing here is current."); return; }
       const c: Cached = { at: p.generated ?? Date.now(), payload: p };
       setData(c);
       try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* full storage just means no cache */ }
     } catch (e) {
-      setErr(String((e as Error)?.message ?? e).slice(0, 90));
+      setErr("The reading did not come back. Nothing here is current, and that is not the same as a model with nothing to say.");
     } finally { setBusy(false); }
   };
 
@@ -41,7 +43,11 @@ export function ForwardRead() {
       <div className="toolbar">
         <button onClick={run} disabled={busy}>{busy ? "Asking the model..." : data ? "Regenerate" : "Generate reading"}</button>
       </div>
-      {err && <p className="small down">{err}</p>}
+      {err && (
+        <p className="small warn">
+          {err} <button onClick={run} disabled={busy}>Try again</button>
+        </p>
+      )}
       {!data && !busy && !err && <p className="small dim">No reading yet. Generate one: the model reads the current headlines and writes what they imply, with its confidence and its reasoning.</p>}
       {m && (
         <div className="small" style={{ display: "grid", gap: 4 }}>
