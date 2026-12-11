@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Fresh } from "./Fresh";
 import { cleanPair, isPair, parseTickers, type Quote } from "./chartTools";
 import { loadLists, saveLists, type Watchlists } from "./workspace";
@@ -16,7 +16,9 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
   const [msg, setMsg] = useState<string | null>(null);
   const [at, setAt] = useState<number | null>(null);
   const [nonce, setNonce] = useState(0);
-  const [failAt, setFailAt] = useState<number | null>(null);
+  // A ref, not the state value: the poll closure is created once per effect run, so reading `at` here would compare
+  // against whatever it was when the effect started. The ref always says whether any read has ever landed.
+  const readLanded = useRef(false);
   const syms = lists[active] ?? [];
   const key = syms.join(",");
   const onScreen = useOnScreen();
@@ -30,10 +32,17 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
     let dead = false;
     const go = () => fetch(`${REST}/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-      .then((j) => { if (!dead) { setQuotes(parseTickers(j)); setMsg(null); setAt(Date.now()); setFailAt(null); } })
+      .then((j) => { if (!dead) { setQuotes(parseTickers(j)); setMsg(null); setAt(Date.now()); readLanded.current = true; } })
       // No raw error text here: "Failed to fetch" is the browser's word, not a fact about the market. The panel says
       // what it can and cannot vouch for, and the retry below re-fetches rather than reloading the page.
-      .catch(() => { if (!dead) { setMsg("Prices did not come back. The prices above are from the last read that landed, and nothing on this screen is current."); setFailAt(Date.now()); } });
+      // Two different truths, so two different sentences: with an earlier read in hand the table is stale but real,
+      // with none it is empty and must not be read as a market at zero.
+      .catch(() => {
+        if (dead) return;
+        setMsg(readLanded.current
+          ? "Prices did not come back. The prices above are from the last read that landed, and nothing on this screen is current."
+          : "Prices did not come back, so there is nothing here to show. That is an unanswered request, not a zero.");
+      });
     go();
     const t = setInterval(go, 15000);
     return () => { dead = true; clearInterval(t); };
@@ -91,7 +100,9 @@ export function WatchlistPanel({ selected, onSelect }: { selected: string; onSel
           <button className="news-new" onClick={() => setNonce((n) => n + 1)}>Try again</button>
         </p>
       )}
-      <Fresh at={at} every="15 s" failedAt={failAt} waiting="the watchlist prices" onRetry={() => setNonce((n) => n + 1)} />
+      {/* Fresh shows the age of the last good read only. The failure itself is said once, in the line above, so the
+          footer does not repeat it with a second Try again. */}
+      <Fresh at={at} every="15 s" waiting="the watchlist prices" onRetry={() => setNonce((n) => n + 1)} />
             <p className="small dim">Saved in this browser only. Order book and trades stream for the six default pairs only.</p>
     </div>
   );
