@@ -1,6 +1,7 @@
 // Spot comparison panel: the same coin on five exchanges (public data).
 import { useEffect, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
+import { EmptyNote, Reading } from "./states";
 import { compare, deviations, fetchSpot, Quote, verdict } from "./spot";
 import { price, pct } from "./format";
 import { useOnScreen } from "./polling";
@@ -46,9 +47,14 @@ export function SpotPanel({ symbol }: { symbol: string }) {
       <h3>Spot across exchanges <span className="dim">(OKX, Gate, Bitget, Kraken, Coinbase)</span></h3>
       {/* An empty table is not an answer: when no venue replied, say so and offer the retry. */}
       {(!c || c.quotes.length === 0) && (errors.length > 0 || failAt) && (
-        <ReadFailed what="the spot order book" why={errors.join(", ")} onRetry={() => setRetry((n) => n + 1)} />
+        errors.length >= 5
+          ? <ReadFailed what="any of the five spot venues" onRetry={() => setRetry((n) => n + 1)} />
+          : <p className="small warn">Some venues did not answer this time ({errors.join(", ")}). The rest of the table is read from the venues that did. <button onClick={() => setRetry((n) => n + 1)}>Try again</button></p>
       )}
-      {(!c || c.quotes.length === 0) && errors.length === 0 && !failAt && <p className="dim">reading the spot order book...</p>}
+      {(!c || c.quotes.length === 0) && errors.length === 0 && !failAt && (
+        <Reading what="the spot order book from five venues" onRetry={() => setRetry((n) => n + 1)} />
+      )}
+      {c && c.quotes.length === 0 && errors.length === 0 && !failAt && <EmptyNote what="All five spot venues" />}
       {c && c.quotes.length > 0 && (
         <>
           <table className="small fit-table">
