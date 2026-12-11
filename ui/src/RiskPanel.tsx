@@ -1,6 +1,6 @@
 // Risk panel: position-size calculator and exposure of the paper account (fake money).
 import { useEffect, useRef, useState } from "react";
-import { appendSample, bookRisk, exposure, liquidationPrice, maxDrawdown, positionSize, riskReward, type EquitySample } from "./risk";
+import { appendSample, bookRisk, DEFAULT_MMR_PCT, exposure, liquidationPrice, maxDrawdown, mmrFromInput, positionSize, riskReward, type EquitySample } from "./risk";
 import { equity as paperEquity, PaperAccount } from "./paper";
 import { useOnScreen } from "./polling";
 
@@ -83,7 +83,11 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
   // The stop decides the side in the sizing maths, so a direction that contradicts it is reported rather than
   // silently sizing one way and printing a liquidation the other way.
   const sideConflict = sized && r.side !== side;
-  const liq = liquidationPrice({ entry: entryN, leverage: Number(lev), side, mmrPct: Number(mmr) });
+  // A blank field is not a 0% maintenance margin: Number("") is 0, which moved the liquidation price while the
+  // panel claimed the visitor had set 0.00%. An empty field means the documented default.
+  const mmrBlank = mmr.trim() === "";
+  const mmrPct = mmrFromInput(mmr);
+  const liq = liquidationPrice({ entry: entryN, leverage: Number(lev), side, mmrPct });
   const rr = sized && Number.isFinite(targetN) && targetN > 0 && !sideConflict
     ? riskReward({ entry: entryN, stop: stopN, target: targetN, qty: r.qty, side })
     : null;
@@ -115,6 +119,7 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
           <div>{r.side.toUpperCase()} {f(r.qty, 6)} {base} (about ${f(r.notional)}), leverage needed {f(r.leverageNeeded)}x</div>
           <div className="dim">Risk ${f(r.riskUsd)}, stop {f(r.stopDistancePct)}% away, fees ${f(r.feesRoundTrip)} at {f(feeBps / 100, 2)}% a side, target {f(r.target)} ({f(targetR ?? 2, 2)}R)</div>
           {r.leverageNeeded > 1 && <div className="warn">Needs leverage. A wider stop or smaller risk avoids it.</div>}
+          {r.feesOverMove > 1 && <div className="warn">Fees on the round trip are {f(r.feesOverMove, 1)}x the stop distance: ${f(r.feesRoundTrip)} of the ${f(r.riskUsd)} you risk is fees, not the move, so the trade has to travel well past its stop before it is even.</div>}
         </div>
       )}
       {sideConflict && <p className="small warn">A {r.side} is implied by the stop: {r.side === "long" ? "below" : "above"} entry. The sizing uses that side.</p>}
@@ -123,7 +128,7 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
       {"error" in liq ? <p className="small warn">{liq.error}</p> : (
         <div className="small">
           <div>{side === "long" ? "Long" : "Short"} at {f(Number(lev), 1)}x from {f(entryN)} liquidates near <b>{f(liq.liqPrice)}</b>, {f(liq.distancePct, 2)}% against you.</div>
-          <div className="dim">Estimate, not a venue's figure: isolated margin, a {f(Number(mmr), 2)}% maintenance margin that you set, fees and funding ignored. Each venue applies its own tiers and margin mode, so its own number will differ.</div>
+          <div className="dim">Estimate, not a venue's figure: isolated margin, a {f(mmrPct, 2)}% maintenance margin {mmrBlank ? `(the ${DEFAULT_MMR_PCT}% default: you left the field empty)` : "that you set"}, fees and funding ignored. Each venue applies its own tiers and margin mode, so its own number will differ.</div>
         </div>
       )}
       <h4>Risk to reward</h4>
