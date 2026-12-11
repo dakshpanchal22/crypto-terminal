@@ -95,6 +95,10 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
       <h3>Risk tools</h3>
       <div className="small dim">Position size: how much to buy so a stop-out costs only your chosen risk, fees included.</div>
       <div className="toolbar risk-form">
+        <label>Equity <input value={eq} onChange={(x) => setEq(x.target.value)} /></label>
+        <label>Risk % <input value={risk} onChange={(x) => setRisk(x.target.value)} /></label>
+        <label>Entry <input placeholder={price ? f(price) : ""} value={entry} onChange={(x) => setEntry(x.target.value)} /></label>
+        <label>Stop <input value={stop} onChange={(x) => setStop(x.target.value)} /></label>
         <label>Direction
           <select value={side} onChange={(x) => setSide(x.target.value as "long" | "short")}>
             <option value="long">Long</option>
@@ -102,19 +106,13 @@ export function RiskPanel({ symbol, price, prices }: { symbol: string; price: nu
           </select>
         </label>
         <label>Target <input value={target} onChange={(x) => setTarget(x.target.value)} /></label>
+        <label>Fee % a side <input value={fee} onChange={(x) => setFee(x.target.value)} /></label>
         <label>Leverage <input value={lev} onChange={(x) => setLev(x.target.value)} /></label>
         <label>Maint. margin % <input value={mmr} onChange={(x) => setMmr(x.target.value)} /></label>
       </div>
-      <div className="toolbar risk-form">
-        <label>Equity <input value={eq} onChange={(x) => setEq(x.target.value)} /></label>
-        <label>Risk % <input value={risk} onChange={(x) => setRisk(x.target.value)} /></label>
-        <label>Entry <input placeholder={price ? f(price) : ""} value={entry} onChange={(x) => setEntry(x.target.value)} /></label>
-        <label>Stop <input value={stop} onChange={(x) => setStop(x.target.value)} /></label>
-        <label>Fee % a side <input value={fee} onChange={(x) => setFee(x.target.value)} /></label>
-      </div>
       {stop === "" ? <p className="small dim">Enter a stop price for {symbol}.</p> : "error" in r ? <p className="small warn">{r.error}</p> : (
         <div className="small">
-          <div>{r.side.toUpperCase()} {f(r.qty, 6)} (about ${f(r.notional)}), leverage needed {f(r.leverageNeeded)}x</div>
+          <div>{r.side.toUpperCase()} {f(r.qty, 6)} {base} (about ${f(r.notional)}), leverage needed {f(r.leverageNeeded)}x</div>
           <div className="dim">Risk ${f(r.riskUsd)}, stop {f(r.stopDistancePct)}% away, fees ${f(r.feesRoundTrip)} at {f(feeBps / 100, 2)}% a side, target {f(r.target)} ({f(targetR ?? 2, 2)}R)</div>
           {r.leverageNeeded > 1 && <div className="warn">Needs leverage. A wider stop or smaller risk avoids it.</div>}
         </div>
