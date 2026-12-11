@@ -26,6 +26,7 @@ export function FuturesView() {
   const [coin, setCoin] = useState("BTC");
   const [seen, setSeen] = useState(0);
   const [failAt, setFailAt] = useState<number | null>(null);
+  const [nonce, setNonce] = useState(0);
   const [proxied, setProxied] = useState<boolean | null>(null);
   // True while the table is showing the browser-only rows and the proxy's two extra columns have not arrived yet.
   const [partial, setPartial] = useState(false);
@@ -44,7 +45,7 @@ export function FuturesView() {
     load();
     const t = setInterval(load, REFRESH_MS);
     return () => { dead = true; clearInterval(t); };
-  }, []);
+  }, [nonce]);
 
   // When every visible cell in one of the proxy columns is waiting, printing the whole sentence in each of them
   // reads as a rendering fault rather than a wait. Then the note goes once under that column's header and the
@@ -137,7 +138,7 @@ export function FuturesView() {
       )}
 
       {partial && <p className="dim small">Open-interest change and the long/short account split are fetched through the Krypto Shesha proxy and take a few seconds, where the venues' own numbers above arrive in well under one. A cell reading "via proxy, a few seconds", or a column headed with that note and cells reading "…", is waiting on that fetch, not stuck.</p>}
-      <Fresh at={seen || null} every="60 s" failedAt={failAt} waiting="futures data from the venues" />
+      <Fresh at={seen || null} every="60 s" failedAt={failAt} waiting="futures data from the venues" onRetry={() => setNonce((n) => n + 1)} />
       <div className="small dim">
         Funding is the rate per interval as the venue publishes it, annualised as rate x (24 / interval) x 365 so a 0.01% per 8h reads as 10.95% a year.
         Basis is the venue's mark price against its own spot where this browser can read it, and against OKX spot otherwise.
