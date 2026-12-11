@@ -1,0 +1,42 @@
+{
+  "updated": "2026-12-11T17:12:00+05:30",
+  "what": "Krypto Shesha is a crypto market research terminal: public market data read from this browser, no orders, no keys, no advice.",
+  "focus": "The network-states pass: every panel must show one true line while it loads, when it fails and when the answer is empty, and offer a retry that re-fetches. Spot, screener, funding and news are proven. The rest are being forced one at a time.",
+  "done": [
+    { "title": "Spot venues: all three states proven", "evidence": "First load, capped, failure and empty forced and captured on the served bundle; the retry recovers." },
+    { "title": "Screener: all three states proven, including an answer it cannot parse", "evidence": "A body without a data array is reported as an unreadable answer with its own line and a retry, not as an empty market." },
+    { "title": "Funding and open interest: three endings", "evidence": "All venues failed, all answered with nothing usable, and a mix. Each says which one it is; raw venue errors are not printed." },
+    { "title": "News: capped, failure and empty proven", "evidence": "The header counts stories or says nothing, so no state is printed twice. An empty answer reads as empty, not as a broken feed." },
+    { "title": "A capped first load offers a retry everywhere it can", "evidence": "Watchlist, order flow, futures, derivatives, funding, screener and news all carry Try again once the 12s cap passes." },
+    { "title": "Risk tools reviewed", "evidence": "Position sizing, liquidation distance and the refusal to put a venue's name on an estimate were checked by hand." }
+  ],
+  "inProgress": [
+    { "title": "Network-states pass, remaining panels", "detail": "Liquidations, derivatives, network, options, futures, asset profile, forward read, risk, paper and alerts have not been forced yet. A state that has not been forced is not built." }
+  ],
+  "next": [
+    { "title": "Finish the states pass in order", "detail": "Liquidations, derivatives, network, options, futures, asset profile, forward read, risk, paper, alerts. Force each source to fail and to hang, fix what forcing finds, capture what a visitor sees." },
+    { "title": "Then the paper and alerts review", "detail": "Paper trading and alerts are the two screens a visitor can change state on, so they get the same treatment once the read-only panels are done." }
+  ],
+  "missing": [
+    { "title": "Kraken error rate is not measured", "detail": "Kraken failed often enough for a visitor to notice. A live probe of 6 pairs and 6 concurrent requests all returned 200 in 165-193ms and no retry-after, so the rate could not be reproduced or measured. The panel now shows one line and a retry while the other four venues stay up. Not fixed, because there is no measurement to fix against." },
+    { "title": "Options reads one venue", "detail": "Deribit only, BTC and ETH only. Greeks are computed here from Deribit's mark IV with a zero rate, and max pain and skew are heuristics." },
+    { "title": "Network has gaps", "detail": "Per-chain DEX volume and lending yields are not built. DefiLlama's all-chains TVL and its per-chain sum disagree and both are printed rather than one being picked." },
+    { "title": "Spot venues: no fees, no depth, one quote currency", "detail": "Coinbase quotes USD while the others quote USDT, so it is kept out of the cross-venue gap. Fees, depth and routing are not modelled." },
+    { "title": "Basis: the fee is an assumption", "detail": "Carry needs funding to stay positive, which it does not. Execution, borrow cost and the basis moving between legs are not modelled." },
+    { "title": "Mobile is checked in a narrow browser, not on a phone", "detail": "Layout is verified at phone width in the browser. It has not been opened on a real handset." }
+  ],
+  "tests": {
+    "count": 802,
+    "files": 56,
+    "at": "2026-12-11T17:08:00+05:30",
+    "how": "vitest against the .ts sources, run locally before the commit this page was built from. Not re-run in your browser."
+  },
+  "recent": [
+    { "at": "2026-12-11T17:09:00+05:30", "what": "Watchlist: one failure voice, and an unanswered first read no longer claims a stale table." },
+    { "at": "2026-12-11T13:35:00+05:30", "what": "Watchlist: a failed read stopped printing the browser's own error text and gained a retry." },
+    { "at": "2026-12-11T13:30:00+05:30", "what": "News: the header counts stories or says nothing, so the panel no longer says the same state twice." },
+    { "at": "2026-12-11T13:05:00+05:30", "what": "News: the waiting line and the empty line, and an empty answer is not a feed error." },
+    { "at": "2026-12-11T12:20:00+05:30", "what": "Order flow, futures, derivatives and watchlist: a capped first load now offers a retry." },
+    { "at": "2026-12-11T11:45:00+05:30", "what": "Funding: three distinct endings, and raw venue errors removed from the missing-venues sentence." }
+  ]
+}
