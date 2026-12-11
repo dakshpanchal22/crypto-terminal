@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendSample, bookRisk, exposure, maxDrawdown, positionSize, SizeResult } from "./risk";
+import { appendSample, bookRisk, exposure, liquidationPrice, maxDrawdown, positionSize, riskReward, SizeResult } from "./risk";
 import { newAccount, placeOrder, type PaperAccount } from "./paper";
 
 const ok = (r: any): SizeResult => {
@@ -167,5 +167,65 @@ describe("equity samples", () => {
     const capped = appendSample(Array.from({ length: 5 }, (_, i) => ({ t: i * 1_000_000, equity: 100 + i })), { t: 9_000_000, equity: 200 }, 5);
     expect(capped.length).toBe(5);
     expect(capped[capped.length - 1].equity).toBe(200);
+  });
+});
+
+describe("liquidationPrice", () => {
+  it("a 10x long from 47,000 with a 0.5% maintenance margin liquidates at 42,535", () => {
+    const r = liquidationPrice({ entry: 47000, leverage: 10, side: "long", mmrPct: 0.5 }) as any;
+    expect("error" in r).toBe(false);
+    expect(r.liqPrice).toBeCloseTo(42535, 6);
+    expect(r.distancePct).toBeCloseTo(9.5, 9);
+    expect(r.initialMarginPct).toBeCloseTo(10, 9);
+  });
+
+  it("the same 10x short liquidates the other way, at 51,465", () => {
+    const r = liquidationPrice({ entry: 47000, leverage: 10, side: "short", mmrPct: 0.5 }) as any;
+    expect(r.liqPrice).toBeCloseTo(51465, 6);
+    expect(r.distancePct).toBeCloseTo(9.5, 9);
+  });
+
+  it("a long is liquidated below entry and a short above it", () => {
+    expect((liquidationPrice({ entry: 100, leverage: 5, side: "long", mmrPct: 0.5 }) as any).liqPrice).toBeLessThan(100);
+    expect((liquidationPrice({ entry: 100, leverage: 5, side: "short", mmrPct: 0.5 }) as any).liqPrice).toBeGreaterThan(100);
+  });
+
+  it("refuses a maintenance margin at or above the initial margin instead of printing a nonsense price", () => {
+    const r = liquidationPrice({ entry: 100, leverage: 200, side: "long", mmrPct: 0.6 });
+    expect("error" in r).toBe(true);
+  });
+
+  it("refuses zero leverage and a non-positive entry", () => {
+    expect("error" in liquidationPrice({ entry: 100, leverage: 0, side: "long", mmrPct: 0.5 })).toBe(true);
+    expect("error" in liquidationPrice({ entry: 0, leverage: 10, side: "long", mmrPct: 0.5 })).toBe(true);
+  });
+});
+
+describe("riskReward", () => {
+  // The worked example in the report: 10,000 equity, 1% risk, 47,000 entry, 46,000 stop, 50,000 target, 0.10% a side.
+  const sized = positionSize({ equity: 10000, riskPct: 1, entry: 47000, stop: 46000, feeBps: 10, targetR: 3 }) as any;
+
+  it("reports 3 to 1 in both directions from the sized quantity", () => {
+    const r = riskReward({ entry: 47000, stop: 46000, target: 50000, qty: sized.qty, side: "long" }) as any;
+    expect(r.rewardToRisk).toBeCloseTo(3, 9);
+    expect(r.riskToReward).toBeCloseTo(1 / 3, 9);
+    expect(r.riskUsd).toBeCloseTo(1000 * sized.qty, 9);
+    expect(r.rewardUsd).toBeCloseTo(3000 * sized.qty, 9);
+    expect(r.riskUsd).toBeCloseTo(91.49, 1);
+    expect(r.rewardUsd).toBeCloseTo(274.47, 1);
+    expect(r.stopPct).toBeCloseTo((1000 / 47000) * 100, 9);
+    expect(r.targetPct).toBeCloseTo((3000 / 47000) * 100, 9);
+  });
+
+  it("rejects a target on the wrong side of entry for the direction", () => {
+    expect("error" in riskReward({ entry: 100, stop: 99, target: 98, qty: 1, side: "long" })).toBe(true);
+    expect("error" in riskReward({ entry: 100, stop: 101, target: 102, qty: 1, side: "short" })).toBe(true);
+  });
+
+  it("sizes a short the same way with the stop above entry", () => {
+    const r = riskReward({ entry: 100, stop: 105, target: 90, qty: 2, side: "short" }) as any;
+    expect(r.rewardToRisk).toBeCloseTo(2, 9);
+    expect(r.riskUsd).toBeCloseTo(10, 9);
+    expect(r.rewardUsd).toBeCloseTo(20, 9);
   });
 });
