@@ -90,7 +90,14 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
               <td className="r" data-label="OI">{r.oiUsd !== null ? usd(r.oiUsd) : r.oiCcy !== null ? num(r.oiCcy, 0) + " " + base : "-"}{r.oiUsd !== null && r.oiCcy !== null && <span className="dim small oi-ccy">{num(r.oiCcy, 0)} {base}</span>}</td>
             </tr>
           ))}
-          {!busy && rows.length === 0 && <tr><td colSpan={5} className="dim">No venue answered. Nothing is filled in when a source does not report.</td></tr>}
+          {!busy && rows.length === 0 && failAt !== null && (
+            <tr><td colSpan={5} className="warn">No venue answered, so nothing here is current and nothing is a zero.{" "}
+              <button onClick={() => setNonce((n) => n + 1)}>Try again</button></td></tr>
+          )}
+          {!busy && rows.length === 0 && failAt === null && (
+            <tr><td colSpan={5} className="dim">The venues answered, and none of them reported a usable funding or open-interest figure just now. That is an empty result, not a failure.{" "}
+              <button onClick={() => setNonce((n) => n + 1)}>Try again</button></td></tr>
+          )}
         </tbody>
       </table>
       <div className="small" style={{ display: "grid", gap: 2, marginTop: 4 }}>
@@ -102,14 +109,13 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
       </div>
       {spread && <p className="small dim">Funding spread {pct(spread.spread)}: {spread.high.venue} pays the most ({pct(spread.high.funding)}), {spread.low.venue} the least ({pct(spread.low.funding)}). A wide spread is a positioning difference, not a trade signal.</p>}
       {totalOi > 0 && <p className="small dim">Open interest across the {rows.filter((r) => r.oiUsd !== null).length} rows that report it: {usd(totalOi)}. Sum of the venues shown, not the whole market.</p>}
-      {missing.length > 0 && <p className="small dim">No data from {missing.map((m) => m.venue).join(", ")} right now{missing.some((m) => m.error) ? ` (${missing.filter((m) => m.error).map((m) => `${m.venue}: ${m.error}`).join("; ")})` : ""}.</p>}
+      {missing.length > 0 && <p className="small dim">No data from {missing.map((m) => m.venue).join(", ")} right now. A venue that did not report is left blank, not filled with a zero.</p>}
 
       <div className="small" style={{ display: "grid", gap: 4, marginTop: 8 }}>
         <b>Stored history · change over 1h, 4h, 24h</b>
         {storedVenues.length > 0 ? (
           <>
-            {busy && rows.length === 0 && <Reading what="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />}
-      <table className="deriv-table fit-table stack-table">
+            <table className="deriv-table fit-table stack-table">
               <thead>
                 <tr><th>Open interest</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
               </thead>
@@ -126,8 +132,7 @@ export function FundingOiPanel({ symbol }: { symbol: string }) {
                 ))}
               </tbody>
             </table>
-            {busy && rows.length === 0 && <Reading what="funding and open interest from the venues" onRetry={() => setNonce((n) => n + 1)} />}
-      <table className="deriv-table fit-table stack-table">
+            <table className="deriv-table fit-table stack-table">
               <thead>
                 <tr><th>Funding</th><th className="r">Now</th>{WINDOWS.map((w) => <th key={w} className="r">{WINDOW_LABEL[w]}</th>)}</tr>
               </thead>
