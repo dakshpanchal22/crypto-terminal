@@ -6,6 +6,7 @@
 import { fmtDateTime } from "./format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fresh, ReadFailed } from "./Fresh";
+import { Reading } from "./states";
 import { parseTickers } from "./chartTools";
 import { ago, baseOf, fetchBrief, fetchNewsFeed, fetchStoryAnalysis, type BriefPayload, type FeedSource, type NewsItem, type StoryPayload } from "./news";
 import { assetFilters, clusterStories, corroboration, diffSnapshot, marketMoves, missingMoves, parseSnapshot, publicationOrder, sourceQuality, takeSnapshot, type NewsSnapshot, type StoryCluster } from "./newsDesk";
@@ -218,8 +219,8 @@ export function NewsPanel({ symbol }: { symbol: string }) {
           <button className="news-new" onClick={markChecked}>mark checked</button>
         </p>
       )}
-      {busy && items.length === 0 && <p className="dim">Loading headlines...</p>}
-      {!busy && items.length === 0 && <p className="small dim">{err ? `Feed error: ${err}` : "No headlines came back from any source right now."}</p>}
+      {busy && items.length === 0 && <Reading what="headlines from the news desks" onRetry={() => setTick((t) => t + 1)} />}
+      {!busy && items.length === 0 && !failed && <p className="small dim">No headlines came back from any source right now. That is an empty result, not a failure.</p>}
       {items.length > 0 && shown.length === 0 && <p className="small dim">Nothing matches that filter right now.</p>}
       {failed && !items.length && (
         <ReadFailed
