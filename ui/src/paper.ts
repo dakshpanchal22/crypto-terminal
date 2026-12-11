@@ -27,6 +27,16 @@ export interface Fill {
   realized: number;
 }
 
+/** A quote older than this is not a price a fill can be trusted to, so the panel refuses rather than filling stale. */
+export const MAX_QUOTE_AGE_MS = 60_000;
+
+/** Null when the quote is fresh enough to fill against, otherwise the sentence the panel shows instead of filling. */
+export function staleQuoteError(quoteAgeMs: number | null): string | null {
+  if (quoteAgeMs === null || !Number.isFinite(quoteAgeMs)) return null;
+  if (quoteAgeMs <= MAX_QUOTE_AGE_MS) return null;
+  return `The last print is ${Math.round(quoteAgeMs / 1000)}s old, so there is no fill at a stale quote. Wait for a fresh price.`;
+}
+
 export interface CostOptions {
   feeBps: number;
   slippageBps: number;
