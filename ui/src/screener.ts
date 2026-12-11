@@ -93,13 +93,18 @@ export function breadth(rows: Row[]): { up: number; down: number; pctUp: number 
   return { up, down, pctUp: total ? (up / total) * 100 : 0 };
 }
 
+/** The venue answered, but not with the shape this panel reads. That is not an empty market. */
+export class UnreadableAnswer extends Error {}
+
 export async function fetchScreener(): Promise<Row[]> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 12000);
   try {
     const r = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SPOT", { signal: ctrl.signal });
     if (!r.ok) throw new Error(String(r.status));
-    return parseOkxSpot(await r.json());
+    const j = await r.json();
+    if (!Array.isArray(j?.data)) throw new UnreadableAnswer("shape");
+    return parseOkxSpot(j);
   } finally {
     clearTimeout(t);
   }
