@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { toProtocols, toChains, toStables, categoryTotals } from "./defi";
 import { parseDexPools, poolFlags, dexUrl, parseNetworks, type DexPool } from "./dex";
 import { parseExchanges } from "./exchanges";
-import { headlinesFor, profileSections } from "./profile";
+import { parseTickers, headlinesFor, profileSections } from "./profile";
 import { streamUrl } from "./hosted";
 import { parseRoute } from "./router";
 import { usdShort, pct } from "./format";
@@ -70,4 +70,41 @@ describe("exchanges, news, order book stream, router", () => {
   });
   it("routes", () => { expect(parseRoute("#/exchanges")).toEqual({ view: "exchanges" }); expect(parseRoute("#/dex")).toEqual({ view: "dex" }); expect(parseRoute("#/defi")).toEqual({ view: "defi" }); });
   it("formats", () => { expect(usdShort(2.5e9)).toBe("$2.50B"); expect(usdShort(null)).toBe("n/a"); expect(pct(-1.234)).toBe("-1.23%"); });
+});
+
+describe("parseTickers", () => {
+  const row = (market: string, base: string, target: string, usd: number | null, vol: number | null) => ({
+    market: { name: market }, base, target,
+    converted_last: usd === null ? undefined : { usd },
+    converted_volume: vol === null ? undefined : { usd: vol },
+    trust_score: "green",
+  });
+
+  it("keeps the venue, the pair and what that venue reports", () => {
+    const v = parseTickers({ tickers: [row("Binance", "BTC", "USDT", 46700, 900000000)] });
+    expect(v).toHaveLength(1);
+    expect(v[0]).toMatchObject({ market: "Binance", pair: "BTC/USDT", priceUsd: 46700, volumeUsd: 900000000, trust: "green" });
+  });
+
+  it("ranks by the volume each venue reports, biggest first", () => {
+    const v = parseTickers({ tickers: [row("Small", "BTC", "USDT", 1, 10), row("Big", "BTC", "USDT", 1, 10000)] });
+    expect(v.map((x) => x.market)).toEqual(["Big", "Small"]);
+  });
+
+  it("keeps a venue that reports no volume but sorts it last, and drops rows with no venue or pair", () => {
+    const v = parseTickers({ tickers: [row("NoVol", "BTC", "USD", 1, null), row("HasVol", "BTC", "USDT", 1, 5), { market: { name: "" }, base: "BTC", target: "USD" }] });
+    expect(v.map((x) => x.market)).toEqual(["HasVol", "NoVol"]);
+    expect(v).toHaveLength(2);
+  });
+
+  it("collapses the same venue and pair listed twice and caps the table", () => {
+    expect(parseTickers({ tickers: [row("Binance", "BTC", "USDT", 1, 5), row("Binance", "BTC", "USDT", 2, 6)] })).toHaveLength(1);
+    const many = Array.from({ length: 30 }, (_, i) => row(`V${i}`, "BTC", "USDT", 1, i));
+    expect(parseTickers({ tickers: many })).toHaveLength(12);
+  });
+
+  it("returns nothing for a shape it does not recognise", () => {
+    expect(parseTickers(null)).toEqual([]);
+    expect(parseTickers({ nope: 1 })).toEqual([]);
+  });
 });
