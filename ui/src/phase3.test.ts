@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { toProtocols, toChains, toStables, categoryTotals } from "./defi";
 import { parseDexPools, poolFlags, dexUrl, parseNetworks, type DexPool } from "./dex";
 import { parseExchanges } from "./exchanges";
-import { parseProtocol, shortUsd, parseTickers, headlinesFor, profileSections } from "./profile";
+import { parseHolders, parseProtocol, shortUsd, parseTickers, headlinesFor, profileSections } from "./profile";
 import { streamUrl } from "./hosted";
 import { parseRoute } from "./router";
 import { usdShort, pct } from "./format";
@@ -149,5 +149,25 @@ describe("parseProtocol", () => {
     expect(shortUsd(13_598_807_721)).toBe("$13.60B");
     expect(shortUsd(940_200_000)).toBe("$940.2M");
     expect(shortUsd(12_400)).toBe("$12.4K");
+  });
+});
+
+describe("parseHolders", () => {
+  it("reads the holder count and the share the ten largest addresses hold", () => {
+    const token = { holders_count: "1000", total_supply: "1000", decimals: "0" };
+    const holders = { items: [{ value: "100" }, { value: "50" }] };
+    const h = parseHolders(token, holders);
+    expect(h).toMatchObject({ count: 1000, chain: "Ethereum" });
+    expect(h!.top10Pct).toBeCloseTo(15, 6);
+  });
+
+  it("says nothing rather than zero when the explorer did not report a count", () => {
+    // Number(null) is 0, which would read as a token with no holders. That is a wrong fact, not a missing one.
+    expect(parseHolders({ holders_count: null, total_supply: "10" }, null)).toBeNull();
+  });
+
+  it("keeps the count when the top-holder list did not land", () => {
+    const h = parseHolders({ holders_count: "42", total_supply: "1000" }, null);
+    expect(h).toMatchObject({ count: 42, top10Pct: null });
   });
 });
