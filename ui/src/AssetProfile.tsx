@@ -4,9 +4,10 @@ import { fetchNewsFeed, ago, type NewsItem } from "./news";
 import { HISTORY_API } from "./hosted";
 import { assetHref } from "./router";
 import {
-  cachedJson, cgCoinUrl, cgHistoryUrl, cgTickersUrl, gtNetworksUrl, gtPoolsUrl, toProfileView, parseHistory, parsePools, parseTickers, networkMap, profileSections,
+  cachedJson, cgCoinUrl, cgHistoryUrl, cgTickersUrl, gtNetworksUrl, gtPoolsUrl, llamaProtocolUrl, toProfileView, parseHistory, parsePools, parseTickers, parseProtocol, networkMap, profileSections,
   headlinesFor, type ProfileView, type PricePoint, type Pool,
   type Venue,
+  type Protocol,
 } from "./profile";
 import { dirClass, pct } from "./format";
 
@@ -43,6 +44,8 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
   const [newsErr, setNewsErr] = useState<string | null>(null);
   const [venues, setVenues] = useState<Venue[] | null>(null);
   const [venuesTried, setVenuesTried] = useState(false);
+  const [protocol, setProtocol] = useState<Protocol | null>(null);
+  const [protocolTried, setProtocolTried] = useState(false);
   // A profile that shows no headlines has to say whether the desks had nothing or the read failed. Those are
   // different facts, and only one of them is about the asset.
   useEffect(() => {
@@ -63,6 +66,10 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
         const v = toProfileView(data);
         if (!v) { setErr("CoinGecko returned data in an unexpected shape."); return; }
         setProfile(v); setFetchedAt(fetchedAt);
+        // DeFiLlama is asked with the CoinGecko id as the slug, and only used when the protocol it returns is this asset.
+        cachedJson<unknown>(llamaProtocolUrl(id), 30 * 60_000)
+          .then(({ data }) => { if (!dead) { setProtocol(parseProtocol(data, v.symbol, v.name)); setProtocolTried(true); } })
+          .catch(() => { if (!dead) setProtocolTried(true); });
         // DEX pools: first listed contract on a network GeckoTerminal covers.
         if (v.platforms.length) {
           cachedJson<unknown>(gtNetworksUrl, 3600_000).then(({ data: nets }) => {
@@ -80,7 +87,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
     return () => { dead = true; };
   }, [id]);
 
-  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null, venues, venuesTried });
+  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null, venues, venuesTried, protocol, protocolTried });
   const twins = reg && regAsset ? sameSymbol(reg, regAsset) : [];
   const name = profile?.name ?? regAsset?.name ?? id;
 
@@ -147,6 +154,22 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
             </tbody></table>
           ) : <div className="dim">CoinGecko lists no venues for this asset.</div>}
           <p className="small dim">Which venues list the asset and what each one reports, from CoinGecko's ticker list. Not a consolidated order book, and a listing is not a promise that the venue is tradeable for you.</p>
+        </div>
+      )}
+
+      {protocolTried && (
+        <div className="panel">
+          <h3>Protocol <small>DeFiLlama, matched by symbol or name</small></h3>
+          {protocol && protocol.tvlUsd !== null ? (
+            <>
+              <div className="kv">
+                <div><span className="dim">Total value locked</span><b>{big(protocol.tvlUsd)}</b></div>
+                <div><span className="dim">7 days</span><b className={dirClass(protocol.tvl7dPct)}>{pct(protocol.tvl7dPct)}</b></div>
+                <div><span className="dim">Chains</span><b>{protocol.chains.length || "-"}</b></div>
+              </div>
+              <p className="small dim">{protocol.chains.length ? `Deployed on ${protocol.chains.slice(0, 8).join(", ")}${protocol.chains.length > 8 ? ` and ${protocol.chains.length - 8} more` : ""}. ` : ""}TVL is what DeFiLlama reports for the protocol as a whole, not activity on this asset's own chain.</p>
+            </>
+          ) : <div className="dim">No DeFiLlama protocol matches this asset by symbol or name, so there is no protocol-level figure to show.</div>}
         </div>
       )}
 
