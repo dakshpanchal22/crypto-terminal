@@ -50,7 +50,7 @@ export function toProfileView(raw: unknown): ProfileView | null {
 
 export type SectionStatus = "available" | "partial" | "unavailable";
 export type Section = { n: number; title: string; status: SectionStatus; source: string; note: string };
-export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null; venues?: Venue[] | null; venuesTried?: boolean; protocol?: Protocol | null; protocolTried?: boolean };
+export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null; venues?: Venue[] | null; venuesTried?: boolean; protocol?: Protocol | null; protocolTried?: boolean; holders?: Holders | null; holdersTried?: boolean };
 
 /** Headlines that mention the asset by full name (whole word) or by an upper-case ticker of 3+ letters. Short or common tickers are not matched alone. */
 export function headlinesFor<T extends { title: string }>(items: T[], name: string, symbol: string): T[] {
@@ -76,7 +76,10 @@ export function profileSections(c: SectionCtx): Section[] {
       (c.venues?.length ?? 0) > 0 ? `${c.venues!.length} venues listed, ranked by the volume each venue reports.` : c.venuesTried ? "CoinGecko lists no venues for this asset." : "The venue list has not been read yet."),
     S(6, "DEX pools", c.poolCount === null ? "unavailable" : c.poolCount > 0 ? "available" : "partial", "GeckoTerminal", c.poolCount === null ? (c.poolsTried ? "Pool lookup failed or the network is not covered." : "Needs a contract address on a supported network.") : c.poolCount > 0 ? `${c.poolCount} pools found.` : "No pools found for this contract."),
     S(7, "Supply information", have(!!p && (p.supply.circulating !== null || p.supply.total !== null), false), "CoinGecko", ""),
-    S(8, "Holder distribution", "unavailable", "none", "Needs an on-chain indexer. Not built."),
+    S(8, "Holder distribution", have(!!c.holders && c.holders.count !== null, !!c.holdersTried), "Blockscout",
+      c.holders && c.holders.count !== null
+        ? `${c.holders.count.toLocaleString("en-US")} holders on ${c.holders.chain}${c.holders.top10Pct === null ? "" : `, and the ten largest addresses hold ${c.holders.top10Pct.toFixed(1)}% of supply`}. One chain only, from a public explorer with no key.`
+        : c.holdersTried ? "No public explorer answer for this contract, so holder distribution is not shown. A keyed explorer would be needed." : "The holder read has not run yet."),
     S(9, "On-chain activity", have(!!c.protocol && c.protocol.tvlUsd !== null, !!c.protocolTried), "DeFiLlama",
       c.protocol && c.protocol.tvlUsd !== null
         ? `${c.protocol.name} total value locked ${shortUsd(c.protocol.tvlUsd)}${c.protocol.tvl7dPct === null ? "" : `, ${c.protocol.tvl7dPct >= 0 ? "+" : ""}${c.protocol.tvl7dPct.toFixed(1)}% over 7 days`}. Protocol-level, not per-chain adapters.`
@@ -184,6 +187,34 @@ export function shortUsd(n: number): string {
   if (a >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
   if (a >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
   return `$${n.toFixed(0)}`;
+}
+
+/** Blockscout's public instance for Ethereum answers without a key, which is what makes holder counts possible here.
+ *  It covers one chain only: a token that lives on another chain gets no holder line rather than a wrong one. */
+export const bsTokenUrl = (address: string) => `https://eth.blockscout.com/api/v2/tokens/${encodeURIComponent(address)}`;
+export const bsHoldersUrl = (address: string) => `https://eth.blockscout.com/api/v2/tokens/${encodeURIComponent(address)}/holders`;
+
+export type Holders = { count: number | null; top10Pct: number | null; chain: string };
+
+export function parseHolders(token: unknown, holders: unknown): Holders | null {
+  if (!token || typeof token !== "object") return null;
+  const t = token as Record<string, any>;
+  const countRaw = typeof t.holders_count === "string" ? Number(t.holders_count) : null;
+  const supplyRaw = typeof t.total_supply === "string" ? Number(t.total_supply) : null;
+  const count = countRaw !== null && Number.isFinite(countRaw) ? countRaw : null;
+  const supply = supplyRaw !== null && Number.isFinite(supplyRaw) && supplyRaw > 0 ? supplyRaw : null;
+  const items = holders && typeof holders === "object" ? (holders as { items?: unknown }).items : null;
+  let top = 0;
+  let seen = 0;
+  if (Array.isArray(items)) {
+    for (const it of items.slice(0, 10)) {
+      const raw = (it as Record<string, any>)?.value;
+      const v = typeof raw === "string" ? Number(raw) : null;
+      if (v !== null && Number.isFinite(v)) { top += v; seen += 1; }
+    }
+  }
+  if (count === null && seen === 0) return null;
+  return { count, top10Pct: supply !== null && seen > 0 ? (top / supply) * 100 : null, chain: "Ethereum" };
 }
 
 export const gtNetworksUrl = "https://api.geckoterminal.com/api/v2/networks";
