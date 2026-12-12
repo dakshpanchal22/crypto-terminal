@@ -50,7 +50,7 @@ export function toProfileView(raw: unknown): ProfileView | null {
 
 export type SectionStatus = "available" | "partial" | "unavailable";
 export type Section = { n: number; title: string; status: SectionStatus; source: string; note: string };
-export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null; venues?: Venue[] | null; venuesTried?: boolean; protocol?: Protocol | null; protocolTried?: boolean; holders?: Holders | null; holdersTried?: boolean };
+export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null; venues?: Venue[] | null; venuesTried?: boolean; venuesErr?: boolean; protocol?: Protocol | null; protocolTried?: boolean; holders?: Holders | null; holdersTried?: boolean };
 
 /** Headlines that mention the asset by full name (whole word) or by an upper-case ticker of 3+ letters. Short or common tickers are not matched alone. */
 export function headlinesFor<T extends { title: string }>(items: T[], name: string, symbol: string): T[] {
@@ -72,8 +72,11 @@ export function profileSections(c: SectionCtx): Section[] {
     S(2, "Market data", have(hasMarket), "CoinGecko", hasMarket ? "Aggregated by the provider, not independently verified." : "No market data returned."),
     S(3, "Price history", have(c.priceHistoryPoints > 1), "CoinGecko", c.priceHistoryPoints > 1 ? `${c.priceHistoryPoints} daily points, provider-aggregated.` : "No price history returned."),
     S(4, "Chart", have(c.priceHistoryPoints > 1, false), "CoinGecko", "Line chart of provider price history. Not exchange candles."),
-    S(5, "Exchanges", have((c.venues?.length ?? 0) > 0, !!c.venuesTried), "CoinGecko tickers",
-      (c.venues?.length ?? 0) > 0 ? `${c.venues!.length} venues listed, ranked by the volume each venue reports.` : c.venuesTried ? "CoinGecko lists no venues for this asset." : "The venue list has not been read yet."),
+    S(5, "Exchanges", have((c.venues?.length ?? 0) > 0, !!c.venuesTried && !c.venuesErr), "CoinGecko tickers",
+      (c.venues?.length ?? 0) > 0
+        ? `${c.venues!.length} venues listed, ranked by the volume each venue reports.`
+        : c.venuesErr ? "The ticker read did not land on this visit, so this says nothing about whether the asset is listed."
+        : c.venuesTried ? "CoinGecko lists no venues for this asset." : "The venue list has not been read yet."),
     S(6, "DEX pools", c.poolCount === null ? "unavailable" : c.poolCount > 0 ? "available" : "partial", "GeckoTerminal", c.poolCount === null ? (c.poolsTried ? "Pool lookup failed or the network is not covered." : "Needs a contract address on a supported network.") : c.poolCount > 0 ? `${c.poolCount} pools found.` : "No pools found for this contract."),
     S(7, "Supply information", have(!!p && (p.supply.circulating !== null || p.supply.total !== null), false), "CoinGecko", ""),
     S(8, "Holder distribution", have(!!c.holders && c.holders.count !== null, !!c.holdersTried), "Blockscout",
@@ -86,7 +89,7 @@ export function profileSections(c: SectionCtx): Section[] {
         : c.protocolTried ? "No DeFiLlama protocol matches this asset, so there is no TVL to show. Per-chain activity would need chain adapters, which are not built." : "The DeFiLlama read has not run yet."),
     S(10, "Token contract", have(!!p && p.platforms.length > 0), "CoinGecko", p && p.platforms.length ? "Addresses only. Permissions, proxy and mint checks are not built." : "No contract address (native coin or unknown)."),
     S(11, "Network information", have(!!p && p.platforms.length > 0, false), "CoinGecko", "Network ids only."),
-    S(12, "Historical events", "unavailable", "none", "Not built."),
+    S(12, "Historical events", "unavailable", "none", "No free structured feed of listing dates, upgrades and incidents exists that this terminal can trust, so it shows the genesis date and the news desk instead."),
     S(13, "News", c.newsCount == null ? "unavailable" : c.newsCount > 0 ? "available" : "partial", "seven public RSS desks, read by the Krypto Shesha Worker", c.newsCount == null ? "Feeds could not be loaded." : c.newsCount > 0 ? `${c.newsCount} recent headlines mention this asset by name or ticker. Headlines only, no sentiment.` : "No recent headlines mention this asset."),
     S(14, "Protocol relationships", have(!!c.protocol && c.protocol.chains.length > 0, !!c.protocolTried), "DeFiLlama",
       c.protocol && c.protocol.chains.length ? `Chains this protocol is deployed on: ${c.protocol.chains.slice(0, 6).join(", ")}${c.protocol.chains.length > 6 ? ` and ${c.protocol.chains.length - 6} more` : ""}. Parent and sibling protocols are not mapped.` : c.protocolTried ? "No protocol record to read relationships from." : "The DeFiLlama read has not run yet."),
