@@ -50,7 +50,7 @@ export function toProfileView(raw: unknown): ProfileView | null {
 
 export type SectionStatus = "available" | "partial" | "unavailable";
 export type Section = { n: number; title: string; status: SectionStatus; source: string; note: string };
-export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null };
+export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null; venues?: Venue[] | null; venuesTried?: boolean };
 
 /** Headlines that mention the asset by full name (whole word) or by an upper-case ticker of 3+ letters. Short or common tickers are not matched alone. */
 export function headlinesFor<T extends { title: string }>(items: T[], name: string, symbol: string): T[] {
@@ -72,7 +72,8 @@ export function profileSections(c: SectionCtx): Section[] {
     S(2, "Market data", have(hasMarket), "CoinGecko", hasMarket ? "Aggregated by the provider, not independently verified." : "No market data returned."),
     S(3, "Price history", have(c.priceHistoryPoints > 1), "CoinGecko", c.priceHistoryPoints > 1 ? `${c.priceHistoryPoints} daily points, provider-aggregated.` : "No price history returned."),
     S(4, "Chart", have(c.priceHistoryPoints > 1, false), "CoinGecko", "Line chart of provider price history. Not exchange candles."),
-    S(5, "Exchanges", "unavailable", "none", "Per-asset listings are not built. Cross-exchange prices for a pair are on the Exchanges tab."),
+    S(5, "Exchanges", have((c.venues?.length ?? 0) > 0, !!c.venuesTried), "CoinGecko tickers",
+      (c.venues?.length ?? 0) > 0 ? `${c.venues!.length} venues listed, ranked by the volume each venue reports.` : c.venuesTried ? "CoinGecko lists no venues for this asset." : "The venue list has not been read yet."),
     S(6, "DEX pools", c.poolCount === null ? "unavailable" : c.poolCount > 0 ? "available" : "partial", "GeckoTerminal", c.poolCount === null ? (c.poolsTried ? "Pool lookup failed or the network is not covered." : "Needs a contract address on a supported network.") : c.poolCount > 0 ? `${c.poolCount} pools found.` : "No pools found for this contract."),
     S(7, "Supply information", have(!!p && (p.supply.circulating !== null || p.supply.total !== null), false), "CoinGecko", ""),
     S(8, "Holder distribution", "unavailable", "none", "Needs an on-chain indexer. Not built."),
@@ -109,6 +110,38 @@ export async function cachedJson<T>(url: string, ttlMs = TTL): Promise<{ data: T
 
 export const cgCoinUrl = (id: string) => `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(id)}?localization=false&tickers=false&community_data=false&developer_data=false&sparkline=false`;
 export const cgHistoryUrl = (id: string, days = 365) => `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(id)}/market_chart?vs_currency=usd&days=${days}&interval=daily`;
+/** CoinGecko's ticker list for one asset: which venues it trades on, with the price and volume each reports. */
+export const cgTickersUrl = (id: string) => `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(id)}/tickers?page=1&order=volume_desc&depth=false`;
+
+export type Venue = { market: string; pair: string; priceUsd: number | null; volumeUsd: number | null; trust: string | null };
+
+/** Ranked by the 24h volume each venue reports, biggest first. A venue that reports no volume is kept but sorts last,
+ *  because a venue with no volume figure is still a venue the asset is listed on. */
+export function parseTickers(raw: unknown, max = 12): Venue[] {
+  const list = raw && typeof raw === "object" ? (raw as { tickers?: unknown }).tickers : null;
+  if (!Array.isArray(list)) return [];
+  const out: Venue[] = [];
+  const seen = new Set<string>();
+  for (const t of list) {
+    const row = (t ?? {}) as Record<string, any>;
+    const market = typeof row.market?.name === "string" ? row.market.name : "";
+    const base = typeof row.base === "string" ? row.base : "";
+    const target = typeof row.target === "string" ? row.target : "";
+    if (!market || !base || !target) continue;
+    const key = `${market}|${base}|${target}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      market,
+      pair: `${base}/${target}`,
+      priceUsd: num(row.converted_last?.usd) ?? num(row.last),
+      volumeUsd: num(row.converted_volume?.usd),
+      trust: typeof row.trust_score === "string" ? row.trust_score : null,
+    });
+  }
+  return out.sort((a, b) => (b.volumeUsd ?? -1) - (a.volumeUsd ?? -1)).slice(0, max);
+}
+
 export const gtNetworksUrl = "https://api.geckoterminal.com/api/v2/networks";
 export const gtPoolsUrl = (net: string, addr: string) => `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${encodeURIComponent(addr)}/pools?page=1`;
 
