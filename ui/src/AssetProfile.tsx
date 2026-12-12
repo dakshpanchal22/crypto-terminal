@@ -4,8 +4,9 @@ import { fetchNewsFeed, ago, type NewsItem } from "./news";
 import { HISTORY_API } from "./hosted";
 import { assetHref } from "./router";
 import {
-  cachedJson, cgCoinUrl, cgHistoryUrl, gtNetworksUrl, gtPoolsUrl, toProfileView, parseHistory, parsePools, networkMap, profileSections,
+  cachedJson, cgCoinUrl, cgHistoryUrl, cgTickersUrl, gtNetworksUrl, gtPoolsUrl, toProfileView, parseHistory, parsePools, parseTickers, networkMap, profileSections,
   headlinesFor, type ProfileView, type PricePoint, type Pool,
+  type Venue,
 } from "./profile";
 import { dirClass, pct } from "./format";
 
@@ -40,6 +41,8 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
   const [loading, setLoading] = useState(true);
   const [news, setNews] = useState<NewsItem[] | null>(null);
   const [newsErr, setNewsErr] = useState<string | null>(null);
+  const [venues, setVenues] = useState<Venue[] | null>(null);
+  const [venuesTried, setVenuesTried] = useState(false);
   // A profile that shows no headlines has to say whether the desks had nothing or the read failed. Those are
   // different facts, and only one of them is about the asset.
   useEffect(() => {
@@ -73,10 +76,11 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
       .catch(() => { if (!dead) setErr("the CoinGecko read did not land"); })
       .finally(() => { if (!dead) setLoading(false); });
     cachedJson<unknown>(cgHistoryUrl(id)).then(({ data }) => { if (!dead) setHist(parseHistory(data)); }).catch(() => { if (!dead) setHistErr("the CoinGecko price history did not land"); });
+    cachedJson<unknown>(cgTickersUrl(id)).then(({ data }) => { if (!dead) { setVenues(parseTickers(data)); setVenuesTried(true); } }).catch(() => { if (!dead) setVenuesTried(true); });
     return () => { dead = true; };
   }, [id]);
 
-  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null });
+  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null, venues, venuesTried });
   const twins = reg && regAsset ? sameSymbol(reg, regAsset) : [];
   const name = profile?.name ?? regAsset?.name ?? id;
 
@@ -131,6 +135,18 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
           <table><thead><tr><th>Pool</th><th>DEX</th><th>Liquidity</th><th>24h volume</th></tr></thead><tbody>
             {pools.slice(0, 10).map((p) => <tr key={p.address}><td>{p.name}</td><td>{p.dex}</td><td>{big(p.liquidityUsd)}</td><td>{big(p.volume24hUsd)}</td></tr>)}
           </tbody></table>
+        </div>
+      )}
+
+      {venuesTried && (
+        <div className="panel">
+          <h3>Venues <small>CoinGecko ticker list, ranked by the volume each venue reports</small></h3>
+          {venues && venues.length > 0 ? (
+            <table><thead><tr><th>Venue</th><th>Pair</th><th>Last</th><th>24h volume</th><th>Trust</th></tr></thead><tbody>
+              {venues.map((v) => <tr key={`${v.market}|${v.pair}`}><td>{v.market}</td><td className="mono">{v.pair}</td><td>{money(v.priceUsd)}</td><td>{big(v.volumeUsd)}</td><td className="dim">{v.trust ?? "-"}</td></tr>)}
+            </tbody></table>
+          ) : <div className="dim">CoinGecko lists no venues for this asset.</div>}
+          <p className="small dim">Which venues list the asset and what each one reports, from CoinGecko's ticker list. Not a consolidated order book, and a listing is not a promise that the venue is tradeable for you.</p>
         </div>
       )}
 
