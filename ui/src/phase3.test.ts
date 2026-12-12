@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { toProtocols, toChains, toStables, categoryTotals } from "./defi";
 import { parseDexPools, poolFlags, dexUrl, parseNetworks, type DexPool } from "./dex";
 import { parseExchanges } from "./exchanges";
-import { parseTickers, headlinesFor, profileSections } from "./profile";
+import { parseProtocol, shortUsd, parseTickers, headlinesFor, profileSections } from "./profile";
 import { streamUrl } from "./hosted";
 import { parseRoute } from "./router";
 import { usdShort, pct } from "./format";
@@ -106,5 +106,42 @@ describe("parseTickers", () => {
   it("returns nothing for a shape it does not recognise", () => {
     expect(parseTickers(null)).toEqual([]);
     expect(parseTickers({ nope: 1 })).toEqual([]);
+  });
+});
+
+describe("parseProtocol", () => {
+  const raw = (name: string, symbol: string, tvl: number[], chains: Record<string, number>) => ({
+    name, symbol, tvl: tvl.map((v, i) => ({ date: i, totalLiquidityUSD: v })), currentChainTvls: chains, mcap: 1,
+  });
+
+  it("reads the latest TVL and the 7-day change", () => {
+    const p = parseProtocol(raw("Aave", "AAVE", [100, 100, 100, 100, 100, 100, 100, 100, 110], { Ethereum: 1 }), "AAVE", "Aave");
+    expect(p).not.toBeNull();
+    expect(p!.tvlUsd).toBe(110);
+    expect(p!.tvl7dPct).toBeCloseTo(10, 5);
+  });
+
+  it("refuses a protocol that is a different asset with the same slug", () => {
+    // DeFiLlama's slug happens to equal the CoinGecko id often enough that a mismatch must be rejected, not shown.
+    expect(parseProtocol(raw("Wrapped Bitcoin", "WBTC", [1], {}), "BTC", "Bitcoin")).toBeNull();
+  });
+
+  it("accepts a name match when the symbol is reported differently", () => {
+    expect(parseProtocol(raw("Bitcoin", "BTC", [1], {}), "BTC", "Bitcoin")).not.toBeNull();
+  });
+
+  it("counts chains once, dropping the staking and borrowed variants", () => {
+    const p = parseProtocol(raw("Aave", "AAVE", [1], { Ethereum: 1, "Ethereum-staking": 2, "Ethereum-borrowed": 3, Polygon: 4 }), "AAVE", "Aave");
+    expect(p!.chains).toEqual(["Ethereum", "Polygon"]);
+  });
+
+  it("leaves the 7-day change null when there is not a week of history", () => {
+    expect(parseProtocol(raw("Aave", "AAVE", [100, 110], {}), "AAVE", "Aave")!.tvl7dPct).toBeNull();
+  });
+
+  it("formats a dollar figure in one short form", () => {
+    expect(shortUsd(13_598_807_721)).toBe("$13.60B");
+    expect(shortUsd(940_200_000)).toBe("$940.2M");
+    expect(shortUsd(12_400)).toBe("$12.4K");
   });
 });
