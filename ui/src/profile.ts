@@ -163,8 +163,11 @@ export function parseProtocol(raw: unknown, symbol: string, name: string): Proto
   const tvl = Array.isArray(r.tvl) ? r.tvl : [];
   const last = tvl.length ? num(tvl[tvl.length - 1]?.totalLiquidityUSD) : null;
   const weekAgo = tvl.length > 7 ? num(tvl[tvl.length - 8]?.totalLiquidityUSD) : null;
+  // currentChainTvls mixes real chains with per-chain breakdowns ("Ethereum-staking") and bare categories
+  // ("staking", "pool2", "borrowed"). The suffixes come off, and a key that is only a category is not a chain.
   const chains = Object.keys((r.currentChainTvls ?? {}) as Record<string, unknown>)
     .map((k) => k.replace(/-(staking|pool2|borrowed|vesting|offers)$/i, ""))
+    .filter((k) => !/^(staking|pool2|borrowed|vesting|offers)$/i.test(k))
     .filter((v, i, a) => a.indexOf(v) === i)
     .slice(0, 12);
   return {
