@@ -50,7 +50,7 @@ export function toProfileView(raw: unknown): ProfileView | null {
 
 export type SectionStatus = "available" | "partial" | "unavailable";
 export type Section = { n: number; title: string; status: SectionStatus; source: string; note: string };
-export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null; venues?: Venue[] | null; venuesTried?: boolean };
+export type SectionCtx = { profile: ProfileView | null; priceHistoryPoints: number; poolCount: number | null; poolsTried: boolean; newsCount?: number | null; venues?: Venue[] | null; venuesTried?: boolean; protocol?: Protocol | null; protocolTried?: boolean };
 
 /** Headlines that mention the asset by full name (whole word) or by an upper-case ticker of 3+ letters. Short or common tickers are not matched alone. */
 export function headlinesFor<T extends { title: string }>(items: T[], name: string, symbol: string): T[] {
@@ -77,12 +77,16 @@ export function profileSections(c: SectionCtx): Section[] {
     S(6, "DEX pools", c.poolCount === null ? "unavailable" : c.poolCount > 0 ? "available" : "partial", "GeckoTerminal", c.poolCount === null ? (c.poolsTried ? "Pool lookup failed or the network is not covered." : "Needs a contract address on a supported network.") : c.poolCount > 0 ? `${c.poolCount} pools found.` : "No pools found for this contract."),
     S(7, "Supply information", have(!!p && (p.supply.circulating !== null || p.supply.total !== null), false), "CoinGecko", ""),
     S(8, "Holder distribution", "unavailable", "none", "Needs an on-chain indexer. Not built."),
-    S(9, "On-chain activity", "unavailable", "none", "Needs per-chain adapters. Not built."),
+    S(9, "On-chain activity", have(!!c.protocol && c.protocol.tvlUsd !== null, !!c.protocolTried), "DeFiLlama",
+      c.protocol && c.protocol.tvlUsd !== null
+        ? `${c.protocol.name} total value locked ${shortUsd(c.protocol.tvlUsd)}${c.protocol.tvl7dPct === null ? "" : `, ${c.protocol.tvl7dPct >= 0 ? "+" : ""}${c.protocol.tvl7dPct.toFixed(1)}% over 7 days`}. Protocol-level, not per-chain adapters.`
+        : c.protocolTried ? "No DeFiLlama protocol matches this asset, so there is no TVL to show. Per-chain activity would need chain adapters, which are not built." : "The DeFiLlama read has not run yet."),
     S(10, "Token contract", have(!!p && p.platforms.length > 0), "CoinGecko", p && p.platforms.length ? "Addresses only. Permissions, proxy and mint checks are not built." : "No contract address (native coin or unknown)."),
     S(11, "Network information", have(!!p && p.platforms.length > 0, false), "CoinGecko", "Network ids only."),
     S(12, "Historical events", "unavailable", "none", "Not built."),
     S(13, "News", c.newsCount == null ? "unavailable" : c.newsCount > 0 ? "available" : "partial", "seven public RSS desks, read by the Krypto Shesha Worker", c.newsCount == null ? "Feeds could not be loaded." : c.newsCount > 0 ? `${c.newsCount} recent headlines mention this asset by name or ticker. Headlines only, no sentiment.` : "No recent headlines mention this asset."),
-    S(14, "Protocol relationships", "unavailable", "none", "Not built."),
+    S(14, "Protocol relationships", have(!!c.protocol && c.protocol.chains.length > 0, !!c.protocolTried), "DeFiLlama",
+      c.protocol && c.protocol.chains.length ? `Chains this protocol is deployed on: ${c.protocol.chains.slice(0, 6).join(", ")}${c.protocol.chains.length > 6 ? ` and ${c.protocol.chains.length - 6} more` : ""}. Parent and sibling protocols are not mapped.` : c.protocolTried ? "No protocol record to read relationships from." : "The DeFiLlama read has not run yet."),
     S(15, "Data quality", "partial", "Krypto Shesha", "Shows fetch time and source. No cross-source reconciliation yet."),
     S(16, "Source attribution", "available", "Krypto Shesha", "Listed below."),
   ];
@@ -140,6 +144,43 @@ export function parseTickers(raw: unknown, max = 12): Venue[] {
     });
   }
   return out.sort((a, b) => (b.volumeUsd ?? -1) - (a.volumeUsd ?? -1)).slice(0, max);
+}
+
+/** DeFiLlama keys protocols by its own slug, so a slug that happens to equal the CoinGecko id can still be a
+ *  different asset: the row is used only when the protocol's own symbol or name matches the asset. */
+export const llamaProtocolUrl = (slug: string) => `https://api.llama.fi/protocol/${encodeURIComponent(slug)}`;
+
+export type Protocol = { name: string; symbol: string; tvlUsd: number | null; tvl7dPct: number | null; chains: string[]; mcapUsd: number | null };
+
+export function parseProtocol(raw: unknown, symbol: string, name: string): Protocol | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, any>;
+  const pName = typeof r.name === "string" ? r.name : "";
+  const pSym = typeof r.symbol === "string" ? r.symbol.toUpperCase() : "";
+  const want = symbol.toUpperCase();
+  const matches = (pSym !== "" && pSym === want) || (pName !== "" && pName.toLowerCase() === name.toLowerCase());
+  if (!matches) return null;
+  const tvl = Array.isArray(r.tvl) ? r.tvl : [];
+  const last = tvl.length ? num(tvl[tvl.length - 1]?.totalLiquidityUSD) : null;
+  const weekAgo = tvl.length > 7 ? num(tvl[tvl.length - 8]?.totalLiquidityUSD) : null;
+  const chains = Object.keys((r.currentChainTvls ?? {}) as Record<string, unknown>)
+    .map((k) => k.replace(/-(staking|pool2|borrowed|vesting|offers)$/i, ""))
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .slice(0, 12);
+  return {
+    name: pName, symbol: pSym, tvlUsd: last,
+    tvl7dPct: last !== null && weekAgo !== null && weekAgo !== 0 ? ((last - weekAgo) / weekAgo) * 100 : null,
+    chains, mcapUsd: num(r.mcap),
+  };
+}
+
+/** Compact dollar figure for a sentence: 1.36B, 940.2M, 12.4K. */
+export function shortUsd(n: number): string {
+  const a = Math.abs(n);
+  if (a >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+  if (a >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toFixed(0)}`;
 }
 
 export const gtNetworksUrl = "https://api.geckoterminal.com/api/v2/networks";
