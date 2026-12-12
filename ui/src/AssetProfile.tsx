@@ -45,6 +45,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
   const [newsErr, setNewsErr] = useState<string | null>(null);
   const [venues, setVenues] = useState<Venue[] | null>(null);
   const [venuesTried, setVenuesTried] = useState(false);
+  const [venuesErr, setVenuesErr] = useState(false);
   const [protocol, setProtocol] = useState<Protocol | null>(null);
   const [protocolTried, setProtocolTried] = useState(false);
   const [holders, setHolders] = useState<Holders | null>(null);
@@ -94,11 +95,11 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
       .catch(() => { if (!dead) setErr("the CoinGecko read did not land"); })
       .finally(() => { if (!dead) setLoading(false); });
     cachedJson<unknown>(cgHistoryUrl(id)).then(({ data }) => { if (!dead) setHist(parseHistory(data)); }).catch(() => { if (!dead) setHistErr("the CoinGecko price history did not land"); });
-    cachedJson<unknown>(cgTickersUrl(id)).then(({ data }) => { if (!dead) { setVenues(parseTickers(data)); setVenuesTried(true); } }).catch(() => { if (!dead) setVenuesTried(true); });
+    cachedJson<unknown>(cgTickersUrl(id)).then(({ data }) => { if (!dead) { setVenues(parseTickers(data)); setVenuesTried(true); } }).catch(() => { if (!dead) { setVenuesErr(true); setVenuesTried(true); } });
     return () => { dead = true; };
   }, [id]);
 
-  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null, venues, venuesTried, protocol, protocolTried, holders, holdersTried });
+  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null, venues, venuesTried, venuesErr, protocol, protocolTried, holders, holdersTried });
   const twins = reg && regAsset ? sameSymbol(reg, regAsset) : [];
   const name = profile?.name ?? regAsset?.name ?? id;
 
@@ -163,7 +164,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
             <table><thead><tr><th>Venue</th><th>Pair</th><th>Last</th><th>24h volume</th><th>Trust</th></tr></thead><tbody>
               {venues.map((v) => <tr key={`${v.market}|${v.pair}`}><td>{v.market}</td><td className="mono">{v.pair}</td><td>{money(v.priceUsd)}</td><td>{big(v.volumeUsd)}</td><td className="dim">{v.trust ?? "-"}</td></tr>)}
             </tbody></table>
-          ) : <div className="dim">CoinGecko lists no venues for this asset.</div>}
+          ) : <div className="dim">{venuesErr ? "The CoinGecko ticker read did not land on this visit, so this says nothing about whether the asset is listed." : "CoinGecko lists no venues for this asset."}</div>}
           <p className="small dim">Which venues list the asset and what each one reports, from CoinGecko's ticker list. Not a consolidated order book, and a listing is not a promise that the venue is tradeable for you.</p>
         </div>
       )}
