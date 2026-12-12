@@ -135,6 +135,12 @@ describe("parseProtocol", () => {
     expect(p!.chains).toEqual(["Ethereum", "Polygon"]);
   });
 
+  it("does not call a bare category a chain", () => {
+    // DeFiLlama reports "staking", "pool2" and "borrowed" alongside real chains; they are breakdowns, not places.
+    const p = parseProtocol(raw("Aave", "AAVE", [1], { Ethereum: 1, staking: 2, pool2: 3, borrowed: 4, Arbitrum: 5 }), "AAVE", "Aave");
+    expect(p!.chains).toEqual(["Ethereum", "Arbitrum"]);
+  });
+
   it("leaves the 7-day change null when there is not a week of history", () => {
     expect(parseProtocol(raw("Aave", "AAVE", [100, 110], {}), "AAVE", "Aave")!.tvl7dPct).toBeNull();
   });
