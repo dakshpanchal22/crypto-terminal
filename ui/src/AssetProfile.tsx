@@ -4,10 +4,11 @@ import { fetchNewsFeed, ago, type NewsItem } from "./news";
 import { HISTORY_API } from "./hosted";
 import { assetHref } from "./router";
 import {
-  cachedJson, cgCoinUrl, cgHistoryUrl, cgTickersUrl, gtNetworksUrl, gtPoolsUrl, llamaProtocolUrl, toProfileView, parseHistory, parsePools, parseTickers, parseProtocol, networkMap, profileSections,
+  cachedJson, cgCoinUrl, cgHistoryUrl, cgTickersUrl, gtNetworksUrl, gtPoolsUrl, bsTokenUrl, bsHoldersUrl, llamaProtocolUrl, toProfileView, parseHistory, parsePools, parseTickers, parseProtocol, parseHolders, networkMap, profileSections,
   headlinesFor, type ProfileView, type PricePoint, type Pool,
   type Venue,
   type Protocol,
+  type Holders,
 } from "./profile";
 import { dirClass, pct } from "./format";
 
@@ -46,6 +47,8 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
   const [venuesTried, setVenuesTried] = useState(false);
   const [protocol, setProtocol] = useState<Protocol | null>(null);
   const [protocolTried, setProtocolTried] = useState(false);
+  const [holders, setHolders] = useState<Holders | null>(null);
+  const [holdersTried, setHoldersTried] = useState(false);
   // A profile that shows no headlines has to say whether the desks had nothing or the read failed. Those are
   // different facts, and only one of them is about the asset.
   useEffect(() => {
@@ -70,6 +73,14 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
         cachedJson<unknown>(llamaProtocolUrl(id), 30 * 60_000)
           .then(({ data }) => { if (!dead) { setProtocol(parseProtocol(data, v.symbol, v.name)); setProtocolTried(true); } })
           .catch(() => { if (!dead) setProtocolTried(true); });
+        // Holder distribution comes from Blockscout's keyless Ethereum instance, and only for a token with an
+        // Ethereum contract: another chain would get a wrong answer rather than no answer.
+        const eth = v.platforms.find((x) => /^ethereum$/i.test(x.network));
+        if (eth) {
+          Promise.all([cachedJson<unknown>(bsTokenUrl(eth.address), 30 * 60_000), cachedJson<unknown>(bsHoldersUrl(eth.address), 30 * 60_000)])
+            .then(([t, h]) => { if (!dead) { setHolders(parseHolders(t.data, h.data)); setHoldersTried(true); } })
+            .catch(() => { if (!dead) setHoldersTried(true); });
+        } else if (!dead) setHoldersTried(true);
         // DEX pools: first listed contract on a network GeckoTerminal covers.
         if (v.platforms.length) {
           cachedJson<unknown>(gtNetworksUrl, 3600_000).then(({ data: nets }) => {
@@ -87,7 +98,7 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
     return () => { dead = true; };
   }, [id]);
 
-  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null, venues, venuesTried, protocol, protocolTried });
+  const sections = profileSections({ profile, priceHistoryPoints: hist.length, poolCount: pools ? pools.length : null, poolsTried, newsCount: news && profile ? headlinesFor(news, profile.name, profile.symbol).length : null, venues, venuesTried, protocol, protocolTried, holders, holdersTried });
   const twins = reg && regAsset ? sameSymbol(reg, regAsset) : [];
   const name = profile?.name ?? regAsset?.name ?? id;
 
@@ -170,6 +181,21 @@ export function AssetProfile({ id, reg }: { id: string; reg: Registry | null }) 
               <p className="small dim">{protocol.chains.length ? `Deployed on ${protocol.chains.slice(0, 8).join(", ")}${protocol.chains.length > 8 ? ` and ${protocol.chains.length - 8} more` : ""}. ` : ""}TVL is what DeFiLlama reports for the protocol as a whole, not activity on this asset's own chain.</p>
             </>
           ) : <div className="dim">No DeFiLlama protocol matches this asset by symbol or name, so there is no protocol-level figure to show.</div>}
+        </div>
+      )}
+
+      {holdersTried && (
+        <div className="panel">
+          <h3>Holders <small>Blockscout, Ethereum, no key</small></h3>
+          {holders && holders.count !== null ? (
+            <>
+              <div className="kv">
+                <div><span className="dim">Holders</span><b>{fmt(holders.count, 0)}</b></div>
+                <div><span className="dim">Top 10 hold</span><b>{holders.top10Pct === null ? "-" : `${holders.top10Pct.toFixed(1)}%`}</b></div>
+              </div>
+              <p className="small dim">Holder count and the share held by the ten largest addresses, read from the public Blockscout explorer for Ethereum. One chain only, and a contract address can hold tokens on behalf of many people, so this is concentration at the address level, not ownership.</p>
+            </>
+          ) : <div className="dim">The public explorer had no answer for this contract, so holders are not shown. A keyed explorer would be needed for a fuller picture.</div>}
         </div>
       )}
 
